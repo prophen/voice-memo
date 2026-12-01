@@ -11,8 +11,8 @@ export function Brand({ stacked = false }: { stacked?: boolean }) {
             : "/thoughtjar/horizontal-trim.png"
         }
         alt="Thoughtjar"
-        width={stacked ? 698 : 1227}
-        height={stacked ? 972 : 608}
+        width={stacked ? 702 : 1230}
+        height={stacked ? 973 : 609}
       />
     </Link>
   );
