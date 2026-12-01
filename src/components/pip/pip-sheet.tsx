@@ -4,8 +4,6 @@ import {
   ArrowLeft,
   Check,
   MessageCircle,
-  Pause,
-  Play,
   Mic,
   MicOff,
   Minus,
@@ -77,7 +75,7 @@ function PipHero({
     return () => cancelAnimationFrame(frame);
   }, [phase, levels]);
   return (
-    <div className={`pip-hero${compact ? "compact" : ""}`} data-phase={phase}>
+    <div className={`pip-hero${compact ? " compact" : ""}`} data-phase={phase}>
       <div className="pip-fly" ref={glow}>
         <span className="pip-halo" aria-hidden="true" />
         <PipArt size={compact ? 72 : 120} />
@@ -129,8 +127,7 @@ function YourWave() {
 
 function PipAnswer({ answer }: { answer: Answer }) {
   const { setOpen } = usePip();
-  const { voice } = usePip();
-  const { audio, busy, error, speak, failed } = useSpeech(answer.answer, voice);
+  const { audio, busy, error, speak, failed } = useSpeech(answer.answer);
   return (
     <div className="pip-msg">
       <span className="pip-avatar small">
@@ -354,22 +351,6 @@ function Footer() {
 
 function VoiceSettings() {
   const pip = usePip();
-  const preview = useRef<HTMLAudioElement | null>(null);
-  const [playing, setPlaying] = useState<LiveVoice | null>(null);
-  useEffect(() => () => preview.current?.pause(), []);
-  function play(voice: LiveVoice) {
-    preview.current?.pause();
-    if (playing === voice) {
-      setPlaying(null);
-      return;
-    }
-    const sample = new Audio(`/thoughtjar/voices/${voice}.mp3`);
-    preview.current = sample;
-    sample.onended = () => setPlaying(null);
-    sample.onerror = () => setPlaying(null);
-    setPlaying(voice);
-    void sample.play().catch(() => setPlaying(null));
-  }
   return (
     <div className="pip-body pip-settings">
       <button
@@ -384,7 +365,7 @@ function VoiceSettings() {
       <p className="note">
         {pip.call.active
           ? "You can change the voice after this conversation ends."
-          : "Pip talks and reads answers in this voice. Your choice is saved on this device."}
+          : "Used when you talk to Pip. Your choice is saved on this device."}
       </p>
       <div
         className="pip-voices"
@@ -392,36 +373,18 @@ function VoiceSettings() {
         aria-labelledby="pip-voice-heading"
       >
         {liveVoices.map((voice: LiveVoice) => (
-          <div key={voice} className="pip-voice">
-            <button
-              type="button"
-              className="pip-preview"
-              aria-label={
-                playing === voice
-                  ? `Stop ${capitalize(voice)} preview`
-                  : `Hear ${capitalize(voice)} say hi`
-              }
-              onClick={() => play(voice)}
-            >
-              {playing === voice ? (
-                <Pause size={14} fill="currentColor" aria-hidden="true" />
-              ) : (
-                <Play size={14} fill="currentColor" aria-hidden="true" />
-              )}
-            </button>
-            <label>
-              <input
-                type="radio"
-                name="pip-voice"
-                value={voice}
-                checked={pip.voice === voice}
-                disabled={pip.call.active}
-                onChange={() => pip.setVoice(voice)}
-              />
-              <span>{capitalize(voice)}</span>
-              {pip.voice === voice && <Check size={18} aria-hidden="true" />}
-            </label>
-          </div>
+          <label key={voice} className="pip-voice">
+            <input
+              type="radio"
+              name="pip-voice"
+              value={voice}
+              checked={pip.voice === voice}
+              disabled={pip.call.active}
+              onChange={() => pip.setVoice(voice)}
+            />
+            <span>{capitalize(voice)}</span>
+            {pip.voice === voice && <Check size={18} aria-hidden="true" />}
+          </label>
         ))}
       </div>
       <h3>Conversation</h3>
