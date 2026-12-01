@@ -7,3 +7,20 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Commit completed tasks
+
+- Automatically create a Git commit when a requested task is complete, after running the checks appropriate to the change. This is standing authorization; do not ask for confirmation to commit.
+- Inspect the working tree before starting. Stage only changes belonging to the completed task, including its documentation and tests. Preserve unrelated or unfinished work; do not include it merely to make the tree clean.
+- Use a concise, descriptive commit message and report the commit hash and validation results. If checks or committing fail, explain the blocker and do not claim completion.
+- Do not push or deploy solely because a task is complete unless the user also requested it.
+
+## “Deploy” means synchronize Git and production
+
+- A request to deploy authorizes the necessary validation, task commits, push to the appropriate remote release branch, production deployment, and verification. Do not request separate confirmation for these steps.
+- Identify the actual production deployment target and release branch from the current project configuration and deployment records. Do not assume the current branch is the production branch or that a Git push deploys this app.
+- Commit all completed changes intended for the release and push them before deploying. Do not deploy uncommitted source or include unrelated unfinished changes. When the working tree contains unrelated work, build from an isolated clean checkout of the intended release commit.
+- Build a fresh deployment artifact from that exact committed revision using the current production workflow. The current edge workflow uses `npm run edge:prepare`; consult `docs/EDGE-MIGRATION.md` for deployment details rather than following historical server deployment instructions.
+- Verify that the remote release branch contains the deployed commit, the production deployment succeeds, and the live site passes the relevant health/smoke checks. Record the source commit SHA with the deployment where supported; otherwise retain a release record mapping the deployment ID to that SHA.
+- Report the production URL, deployed commit SHA, deployment ID when available, and verification results. Do not call deployment complete if the remote Git revision and production source revision differ or cannot be verified. If a push, deployment, or verification fails, report the actual Git and production states and the remaining blocker.
+- Never force-push, discard unrelated changes, or rewrite shared history to achieve synchronization.
