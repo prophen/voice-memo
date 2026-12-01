@@ -65,6 +65,7 @@ export function MemoLibrary() {
     <main id="main" className="wrap page">
       <h1 className="sr-only">Your memos</h1>
       <Recorder empty={empty} onProcessing={setProcessing} />
+      <MorningRewind />
       <section aria-labelledby="log-heading">
         <div className="log-head">
           <h2 id="log-heading">Your memos</h2>
@@ -235,7 +236,6 @@ export function MemoLibrary() {
           </nav>
         )}
       </section>
-      <MorningRewind />
     </main>
   );
 }

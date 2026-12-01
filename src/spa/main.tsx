@@ -5,8 +5,10 @@ import { api, TRPCReactProvider } from "~/trpc/react";
 import { Shell } from "~/components/shell";
 import { PipProvider } from "~/components/pip/pip-provider";
 import { Login } from "~/components/login";
+import { Settings } from "~/components/settings";
 import { MemoLibrary } from "~/components/memo-library";
 import { MemoDetail } from "~/components/memo-detail";
+import { PrivacyPolicy } from "~/components/privacy-policy";
 import { Landing } from "~/components/landing";
 import { usePathname, useRouter, Link } from "./navigation";
 import "~/styles/globals.css";
@@ -46,17 +48,17 @@ function Shared({ token }: { token: string }) {
     </main>
   );
 }
-function Private({ id }: { id?: string }) {
+function Private({ id, settings = false }: { id?: string; settings?: boolean }) {
   const me = api.auth.me.useQuery(undefined, { retry: false, staleTime: 0 });
   const router = useRouter();
   const signedOut =
     me.error?.data?.code === "UNAUTHORIZED" ||
     me.error?.data?.code === "FORBIDDEN";
   // Home shows the landing page to signed-out visitors; memo pages sign in.
-  const landing = !id && signedOut;
+  const landing = !id && !settings && signedOut;
   useEffect(() => {
-    if (signedOut && id) router.replace("/login");
-  }, [signedOut, id, router]);
+    if (signedOut && (id || settings)) router.replace("/login");
+  }, [signedOut, id, settings, router]);
   if (landing) return <Landing />;
   if (me.isLoading && !id) return <main id="main" className="wrap page" />;
   if (me.isLoading)
@@ -75,13 +77,14 @@ function Private({ id }: { id?: string }) {
         <Link href="/login">Sign in</Link>
       </main>
     );
-  return <Shell edge>{id ? <MemoDetail id={id} /> : <MemoLibrary />}</Shell>;
+  return <Shell edge>{settings ? <Settings /> : id ? <MemoDetail id={id} /> : <MemoLibrary />}</Shell>;
 }
 function App() {
   const path = usePathname();
   useEffect(() => {
-    if (path !== "/login") document.title = "Thoughtjar";
+    if (path !== "/login") document.title = path === "/privacy" ? "Privacy policy · Thoughtjar" : "Thoughtjar";
   }, [path]);
+  if (path === "/privacy") return <PrivacyPolicy />;
   if (path === "/login")
     return (
       <Login
@@ -92,6 +95,7 @@ function App() {
       />
     );
   if (path === "/") return <Private />;
+  if (path === "/settings") return <Private settings />;
   const memo = /^\/memos\/([^/]+)\/?$/.exec(path);
   if (memo && z.string().uuid().safeParse(memo[1]).success)
     return <Private key={memo[1]} id={memo[1]} />;

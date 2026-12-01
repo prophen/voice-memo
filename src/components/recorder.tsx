@@ -13,6 +13,7 @@ import {
   MAX_AUDIO_BYTES,
   MAX_DURATION_MS,
 } from "~/lib/memo";
+import { openMicrophone, microphoneError } from "~/lib/microphone";
 type Stage =
   | "idle"
   | "starting"
@@ -56,6 +57,7 @@ export function Recorder({
   const objectUrl = useRef<string | null>(null);
   const mounted = useRef(true);
   const busy = useRef(false);
+  const microphoneRequest = useRef<AbortController | null>(null);
   const uploadedId = useRef<string | null>(null);
   const reservedId = useRef<string | null>(null);
   const discardUpload = api.memos.discardUpload.useMutation();
@@ -73,6 +75,7 @@ export function Recorder({
     mounted.current = true;
     return () => {
       mounted.current = false;
+      microphoneRequest.current?.abort();
       if (recorder.current) {
         recorder.current.onstop = null;
         if (recorder.current.state !== "inactive") recorder.current.stop();
@@ -82,13 +85,18 @@ export function Recorder({
     };
   }, []);
   useEffect(() => {
-    if (stage === "idle") return;
+    if (
+      stage === "idle" ||
+      stage === "starting" ||
+      (!capture && stage !== "recording" && stage !== "finalizing")
+    )
+      return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [stage]);
+  }, [stage, capture]);
   async function discard() {
     if (busy.current) return;
     busy.current = true;
@@ -133,7 +141,9 @@ export function Recorder({
         throw new Error(
           "This browser cannot record a supported audio format. Try Chrome or Safari.",
         );
-      const media = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const request = new AbortController();
+      microphoneRequest.current = request;
+      const media = await openMicrophone(request.signal);
       if (!mounted.current) {
         media.getTracks().forEach((track) => track.stop());
         return;
@@ -254,15 +264,79 @@ export function Recorder({
       releaseHardware();
       if (mounted.current) {
         setStage("idle");
-        setError(
-          caught instanceof DOMException && caught.name === "NotAllowedError"
-            ? "Microphone access was denied. Allow it in your browser and try again."
-            : caught instanceof Error
-              ? caught.message
-              : "Could not start recording.",
-        );
+        setError(microphoneError(caught));
       }
     } finally {
+      busy.current = false;
+    }
+  }
+  async function importAudio(file: File) {
+    if (busy.current) return;
+    setError(null);
+    const aliases: Record<string, (typeof audioTypes)[number]> = {
+      "audio/x-m4a": "audio/mp4",
+      "audio/x-wav": "audio/wav",
+    };
+    const type = aliases[file.type] ?? file.type;
+    const contentType = audioTypes.find((value) => value === type);
+    if (!contentType || !file.size || file.size > MAX_AUDIO_BYTES) {
+      setError("Choose an MP3, M4A, WAV, Ogg, or WebM audio file up to 15 MB.");
+      return;
+    }
+    busy.current = true;
+    setStage("finalizing");
+    const url = URL.createObjectURL(file);
+    const element = new Audio();
+    try {
+      const durationMs = await new Promise<number>((resolve, reject) => {
+        const timer = setTimeout(
+          () =>
+            finish(
+              new Error("Could not read this audio file. Try another file."),
+            ),
+          12000,
+        );
+        function finish(error?: Error) {
+          clearTimeout(timer);
+          element.onloadedmetadata = null;
+          element.onerror = null;
+          if (error) reject(error);
+          else resolve(Math.round(element.duration * 1000));
+        }
+        element.onloadedmetadata = () => finish();
+        element.onerror = () =>
+          finish(new Error("This browser cannot read this audio file."));
+        element.preload = "metadata";
+        element.src = url;
+      });
+      if (
+        !Number.isFinite(durationMs) ||
+        durationMs <= 0 ||
+        durationMs > MAX_DURATION_MS
+      )
+        throw new Error(
+          "Choose an audio file with a readable duration of up to 15 minutes.",
+        );
+      if (!mounted.current) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      objectUrl.current = url;
+      setCapture({ blob: file, contentType, durationMs, url });
+      setElapsed(durationMs);
+      setQuiet(false);
+      setStage("review");
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      if (mounted.current) {
+        setError(
+          error instanceof Error ? error.message : "Could not open audio.",
+        );
+        setStage("idle");
+      }
+    } finally {
+      element.removeAttribute("src");
+      element.load();
       busy.current = false;
     }
   }
@@ -419,6 +493,20 @@ export function Recorder({
           prompt appears, check the microphone permission beside the address
           bar.
         </p>
+      )}
+      {stage === "idle" && (
+        <label className="btn audio-upload">
+          Upload audio
+          <input
+            type="file"
+            accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void importAudio(file);
+            }}
+          />
+        </label>
       )}
       {quiet && capture && (
         <p className="note" role="status">

@@ -94,7 +94,7 @@ try {
   assert.equal((await dispatch('/api/health')).status, 200);
   const htmlResponse = await dispatch('/login'); const html = await htmlResponse.text();
   assert.equal(htmlResponse.status, 200); assert(html.includes('id="root"')); assert(!html.includes('starting page'));
-  for (const route of ['/', '/memos/' + randomUUID()]) assert.equal((await dispatch(route)).status, 200);
+  for (const route of ['/', '/settings', '/memos/' + randomUUID()]) assert.equal((await dispatch(route)).status, 200);
   for (const route of ['/not-a-route', '/assets/missing.js', '/share/bad-token', '/share/' + randomUUID()]) assert.equal((await dispatch(route)).status, 404);
   const js = /src="([^"]+\.js)"/.exec(html)[1];
   const asset = await dispatch(js); assert(asset.headers.get('cache-control').includes('immutable'));
@@ -139,8 +139,8 @@ try {
   assert.equal((await dispatch('/share/' + shared.data.token)).status, 404);
   const answer = await rpc('memos.ask', { question: 'What about the demo?', timezone: 'America/Los_Angeles' }, true); assert.equal(answer.status, 200, JSON.stringify(answer)); assert(answer.data.sources.length > 0);
   const day = { start: '2026-11-29T08:00:00.000Z', end: '2026-11-30T08:00:00.000Z', timezone: 'America/Los_Angeles' };
-  assert.equal((await rpc('memos.digest', day, true)).status, 200); const count = completions;
-  assert.equal((await rpc('memos.digest', day, true)).status, 200); assert.equal(completions, count);
+  assert.equal((await rpc('memos.digest', day)).status, 200); const count = completions;
+  assert.equal((await rpc('memos.digest', day)).status, 200); assert.equal(completions, count);
   const question = await (await voice({ action: 'presign', contentType: 'audio/webm', size: 10 })).json();
   await outbound(new Request(question.url, { method: 'PUT', body: '0123456789' }));
   assert.equal((await (await voice({ action: 'transcribe', ticket: question.ticket })).json()).text, transcript);

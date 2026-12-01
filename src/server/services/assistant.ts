@@ -152,9 +152,9 @@ export async function dailyDigest(
   end: string,
   timezone: string,
 ) {
-  const sources = await library(ownerId, start, end);
+  const sources = (await library(ownerId, start, end)).filter((source) => Date.parse(source.created_at) < Date.parse(end));
   const yesterday = sources.filter(
-    (s) => s.created_at >= start && s.created_at < end,
+    (s) => Date.parse(s.created_at) >= Date.parse(start) && Date.parse(s.created_at) < Date.parse(end),
   );
   if (!yesterday.length)
     return {
@@ -162,7 +162,7 @@ export async function dailyDigest(
       sources: [],
     };
   const fingerprint = createHash("sha256")
-    .update(JSON.stringify(sources.map((s) => [s.id, s.updated_at])))
+    .update("rewind-v2:" + JSON.stringify(yesterday.map((s) => [s.id, s.updated_at])))
     .digest("hex");
   const dayKey = `${start}:${end}:${timezone}`;
   return digestOnce(`${ownerId}:${dayKey}:${fingerprint}`, async () => {
@@ -174,9 +174,9 @@ export async function dailyDigest(
       return JSON.parse(cached.content) as Answer;
     await reserveModelOperation(ownerId);
     const result = await answerFromMemos(
-      `Give a warm, short morning recap of memos created from ${start} (inclusive) to ${end} (exclusive). Then mention at most three possible loose threads from earlier memos, checking newer memos for follow-ups. Clearly distinguish yesterday's recap from older loose threads. Do not present older events as yesterday's.`,
-      sources,
-      `Timezone: ${timezone}. Today begins ${end}. Keep the recap under 200 words.`,
+      `Give a warm, short morning recap of memos created from ${start} (inclusive) to ${end} (exclusive). All memos belong to the same person: address them as you, never one user or another user. Summarize only the specified day. Use the explicit local calendar date, never today or yesterday. Do not state memo counts.`,
+      yesterday,
+      `Timezone: ${timezone}. Recap date: ${new Date(start).toLocaleDateString("en-US", { timeZone: timezone, year: "numeric", month: "long", day: "numeric" })}. Keep the recap under 150 words.`,
     );
     await query(
       "INSERT INTO daily_digests (owner_id, day_key, fingerprint, content) VALUES (?, ?, ?, ?) ON CONFLICT(owner_id, day_key) DO UPDATE SET fingerprint = excluded.fingerprint, content = excluded.content",

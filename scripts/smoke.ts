@@ -81,7 +81,8 @@ try {
       body: JSON.stringify({ json: data }),
       redirect: "manual",
     });
-  assert.equal((await fetch(base, { redirect: "manual" })).status, 307);
+  assert.equal((await fetch(base, { redirect: "manual" })).status, 200);
+  assert.equal((await fetch(`${base}/settings`, { redirect: "manual" })).status, 307);
   assert.equal((await fetch(`${base}/api/trpc/auth.me`)).status, 401);
   const loginPage = await fetch(`${base}/login`);
   assert.equal(loginPage.status, 200);
@@ -103,7 +104,7 @@ try {
   );
   assert.equal(
     (
-      await fetch(base, {
+      await fetch(`${base}/settings`, {
         headers: { cookie: "memo_session=legacy.passcode.cookie" },
         redirect: "manual",
       })
@@ -150,7 +151,8 @@ try {
   const logout = await post("auth.logout", undefined, { cookie });
   assert.equal(logout.status, 200);
   assert(logout.headers.get("set-cookie")?.includes("Max-Age=0"));
-  assert.equal((await fetch(base, { redirect: "manual" })).status, 307);
+  assert.equal((await fetch(base, { redirect: "manual" })).status, 200);
+  assert.equal((await fetch(`${base}/settings`, { redirect: "manual" })).status, 307);
   console.log(
     "Production HTTP smoke passed: page gate, account form, invalid inputs, origin checks, legacy-cookie rejection, and logout cookie clearing.",
   );

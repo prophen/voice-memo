@@ -118,7 +118,7 @@ export const memosRouter = createTRPCRouter({
           return duration >= 23 * 3600_000 && duration <= 25 * 3600_000;
         }, "Choose a single local day."),
     )
-    .mutation(({ input, ctx }) =>
+    .query(({ input, ctx }) =>
       dailyDigest(ctx.user.id, input.start, input.end, input.timezone),
     ),
   deleteDraft: protectedProcedure

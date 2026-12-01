@@ -11,6 +11,8 @@ export const audioTypes = [
   "audio/webm",
   "audio/ogg;codecs=opus",
   "audio/ogg",
+  "audio/mpeg",
+  "audio/wav",
 ] as const;
 export const uploadInput = z.object({
   contentType: z.enum(audioTypes),
@@ -18,7 +20,7 @@ export const uploadInput = z.object({
   durationMs: z.number().int().positive().max(MAX_DURATION_MS),
 });
 export function audioExtension(type: string) {
-  return type.startsWith("audio/mp4")
+  return type === "audio/mpeg" ? "mp3" : type === "audio/wav" ? "wav" : type.startsWith("audio/mp4")
     ? "m4a"
     : type.startsWith("audio/ogg")
       ? "ogg"

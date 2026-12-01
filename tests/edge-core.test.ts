@@ -65,17 +65,22 @@ describe("question upload tickets", () => {
     });
   });
 });
-describe("Pacific daily digest", () => {
-  it("uses yesterday in Pacific time rather than the browser's timezone", () => {
-    expect(digestDay(new Date("2026-12-01T03:00:00Z"))).toEqual({
+describe("Local daily digest", () => {
+  it("uses the previous calendar day in the chosen timezone", () => {
+    expect(digestDay(new Date("2026-12-01T03:00:00Z"), "America/Los_Angeles")).toEqual({
       start: "2026-11-29T08:00:00.000Z",
       end: "2026-11-30T08:00:00.000Z",
       timezone: "America/Los_Angeles",
     });
   });
+  it("does not call the current local day yesterday east of Pacific time", () => {
+    expect(digestDay(new Date("2026-12-01T03:00:00Z"), "Asia/Tokyo")).toEqual({
+      start: "2026-11-29T15:00:00.000Z", end: "2026-11-30T15:00:00.000Z", timezone: "Asia/Tokyo",
+    });
+  });
   it("handles 23- and 25-hour daylight-saving days", () => {
-    const spring = digestDay(new Date("2026-03-09T18:00:00Z"));
-    const fall = digestDay(new Date("2026-11-02T18:00:00Z"));
+    const spring = digestDay(new Date("2026-03-09T18:00:00Z"), "America/Los_Angeles");
+    const fall = digestDay(new Date("2026-11-02T18:00:00Z"), "America/Los_Angeles");
     expect(Date.parse(spring.end) - Date.parse(spring.start)).toBe(
       23 * 3600000,
     );

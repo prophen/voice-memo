@@ -6,7 +6,7 @@ export const sampleMemo = {
   durationMs: 42962,
   title: "Exploring Saturday Market Before Committing",
   summary:
-    "The speaker reflects on the idea of starting a bakery and decides against signing a lease for a physical space at this time. Instead, they propose testing the waters by participating in a Saturday market, selling a few items to gauge interest. This approach allows for valuable insights without a significant financial commitment.",
+    "Test the bakery idea at a Saturday market before committing to a lease.",
   pullQuote: "If the sourdough sells out by 10, that's the answer.",
   tags: [
     "bakery",

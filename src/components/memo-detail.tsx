@@ -68,6 +68,7 @@ export function MemoDetail({ id }: { id: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
+  const [playbackAttempt, setPlaybackAttempt] = useState(0);
   const [playbackFailed, setPlaybackFailed] = useState(false);
   const data = memo.data;
   const unauthorized = [
@@ -93,6 +94,7 @@ export function MemoDetail({ id }: { id: string }) {
     try {
       const result = await playback.refetch();
       if (result.error) setPlaybackFailed(true);
+      else setPlaybackAttempt((attempt) => attempt + 1);
     } catch {
       setPlaybackFailed(true);
     }
@@ -180,7 +182,7 @@ export function MemoDetail({ id }: { id: string }) {
             </h2>
             {audioUrl && (
               <AudioPlayer
-                key={audioUrl}
+                key={`${audioUrl}:${playbackAttempt}`}
                 src={audioUrl}
                 contentType={data.audioContentType}
                 durationMs={data.durationMs}
@@ -193,25 +195,29 @@ export function MemoDetail({ id }: { id: string }) {
                 Loading audio…
               </p>
             )}
-            <div className="player-foot">
-              <button
-                className="link-btn"
-                disabled={playback.isFetching}
-                onClick={refreshAudio}
-              >
-                {playback.isFetching
-                  ? "Refreshing link…"
-                  : "Refresh audio link"}
-              </button>
-              {(playbackFailed ||
-                playback.error ||
-                (!audioUrl && !playback.isFetching)) && (
-                <p className="note" role="status">
-                  {playback.error?.message ??
-                    "Audio could not load. Retry with Refresh audio link. If it still fails, the original upload may be incomplete."}
-                </p>
-              )}
-            </div>
+            {(playbackFailed ||
+              playback.error ||
+              (!audioUrl && !playback.isFetching)) && (
+              <div className="player-foot">
+                <button
+                  className="link-btn"
+                  disabled={playback.isFetching}
+                  onClick={refreshAudio}
+                >
+                  {playback.isFetching
+                    ? "Refreshing link…"
+                    : "Refresh audio link"}
+                </button>
+                {(playbackFailed ||
+                  playback.error ||
+                  (!audioUrl && !playback.isFetching)) && (
+                  <p className="note" role="status">
+                    {playback.error?.message ??
+                      "Audio could not load. Retry with Refresh audio link. If it still fails, the original upload may be incomplete."}
+                  </p>
+                )}
+              </div>
+            )}
           </section>
           {data.status !== "ready" && (
             <section className="processing" aria-live="polite">
@@ -431,11 +437,7 @@ export function MemoDetail({ id }: { id: string }) {
                 {quoteAt >= 0 && data.pullQuote ? (
                   <>
                     {data.transcript.slice(0, quoteAt)}
-                    <mark id="quote">
-                      <span className="sr-only">Quote start: </span>
-                      {data.pullQuote}
-                      <span className="sr-only"> Quote end.</span>
-                    </mark>
+                    <mark id="quote">{data.pullQuote}</mark>
                     {data.transcript.slice(quoteAt + data.pullQuote.length)}
                   </>
                 ) : (

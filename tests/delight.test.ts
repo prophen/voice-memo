@@ -92,6 +92,30 @@ describe("grounded voice answers", () => {
     const requests = JSON.stringify(mocks.completion.mock.calls);
     expect(requests).toContain("59");
   });
+  it("reuses the saved recap when today gains memos and excludes today from generation", async () => {
+    let cached: { fingerprint: string; content: string } | undefined;
+    let today = { ...source, id: "today", created_at: "2026-11-30T10:00:00.000Z" };
+    mocks.query.mockImplementation(async (sql: string, args: string[]) => {
+      if (sql.includes("FROM memos")) return [source, today];
+      if (sql.startsWith("SELECT content")) return cached ? [cached] : [];
+      if (sql.startsWith("INSERT INTO daily_digests")) {
+        cached = { fingerprint: args[2]!, content: args[3]! };
+        return [];
+      }
+      return [{ operations: 1 }];
+    });
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [{ id: source.id, quote: source.transcript, relevance: 10 }] }))
+      .mockResolvedValueOnce(response({ answer: "You planned the demo on November 29.", sourceIds: [source.id] }));
+    const first = await dailyDigest("alice", "2026-11-29T00:00:00.000Z", "2026-11-30T00:00:00.000Z", "UTC");
+    today = { ...today, updated_at: "2026-11-30T11:00:00.000Z" };
+    const second = await dailyDigest("alice", "2026-11-29T00:00:00.000Z", "2026-11-30T00:00:00.000Z", "UTC");
+    expect(second).toEqual(first);
+    expect(mocks.completion).toHaveBeenCalledTimes(2);
+    const call = mocks.completion.mock.calls[0]![0] as { messages: { content: string }[] };
+    const request = JSON.parse(call.messages[1]!.content) as { memos: { id: string }[] };
+    expect(request.memos.map((memo) => memo.id)).toEqual([source.id]);
+  });
   it("does not generate or bill for an empty yesterday", async () => {
     mocks.query.mockResolvedValue([
       { ...source, created_at: "2026-11-28T12:00:00.000Z" },
