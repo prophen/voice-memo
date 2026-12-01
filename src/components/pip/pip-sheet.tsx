@@ -19,6 +19,7 @@ import { useSpeech } from "~/components/use-speech";
 import { liveVoices, type LiveVoice } from "~/lib/live";
 import type { Answer } from "~/server/services/assistant";
 import { usePip, type PipPhase } from "./pip-provider";
+import { approach } from "./smooth";
 
 const DOCKED = "(min-width: 900px)";
 const phaseText: Record<PipPhase, string> = {
@@ -68,8 +69,10 @@ function PipHero({
     }
     let frame = 0;
     let smooth = 0;
-    const loop = () => {
-      smooth += (levels().pip - smooth) * 0.35;
+    let previous = performance.now();
+    const loop = (now: number) => {
+      smooth = approach(smooth, levels().pip, now - previous, 40);
+      previous = now;
       glow.current?.style.setProperty("--pip-level", smooth.toFixed(3));
       frame = requestAnimationFrame(loop);
     };
@@ -102,10 +105,17 @@ function YourWave({ quiet }: { quiet: boolean }) {
     let frame = 0;
     let last = 0;
     let smooth = 0;
+    let previousFrame = performance.now();
     const loop = (now: number) => {
       // Rise quickly, fall gently, so bars glide instead of jumping.
       const raw = quiet ? 0 : levels().you;
-      smooth += (raw - smooth) * (raw > smooth ? 0.45 : 0.12);
+      smooth = approach(
+        smooth,
+        raw,
+        now - previousFrame,
+        raw > smooth ? 30 : 130,
+      );
+      previousFrame = now;
       const level = smooth;
       if (now - last > 90) {
         recent.unshift(level);
