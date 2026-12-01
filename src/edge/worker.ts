@@ -5,6 +5,7 @@ import { serveAudio } from "~/server/http/audio";
 import { serveLive } from "~/server/http/live";
 import { serveVoice } from "~/server/http/voice";
 import { z } from "zod";
+import { audioRange } from "~/lib/audio-range";
 import { sharedMemo } from "~/server/services/shares";
 import { logFailure } from "~/server/diagnostics";
 const security = {
@@ -35,7 +36,9 @@ async function route(request: Request) {
       ? serveVoice(request)
       : methodNotAllowed("POST");
   if (path === "/api/live")
-    return request.method === "POST" ? serveLive(request) : methodNotAllowed("POST");
+    return request.method === "POST"
+      ? serveLive(request)
+      : methodNotAllowed("POST");
   const audio = /^\/api\/audio\/([^/]+)$/.exec(path);
   if (audio)
     return request.method === "GET"
@@ -53,7 +56,10 @@ async function route(request: Request) {
       display: "standalone",
       background_color: "#FFF8EC",
       theme_color: "#FFF8EC",
-      icons: [{ src: "/icon.png", sizes: "512x512", type: "image/png" }, { src: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+      icons: [
+        { src: "/icon.png", sizes: "512x512", type: "image/png" },
+        { src: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+      ],
     });
   const file = assets[path];
   let status = 200;
@@ -86,6 +92,34 @@ async function route(request: Request) {
   };
   if (immutable && request.headers.get("if-none-match") === asset.etag)
     return new Response(null, { status: 304, headers });
+  // Media players (iPhone Safari above all) need byte ranges to play audio.
+  if (file && asset.type.startsWith("audio/")) {
+    const bytes = Uint8Array.from(atob(asset.body), (c) => c.charCodeAt(0));
+    const size = bytes.byteLength;
+    const range = audioRange(request.headers.get("range"), size);
+    const audioHeaders = {
+      "Content-Type": asset.type,
+      "Cache-Control": "public, max-age=3600",
+      "Accept-Ranges": "bytes",
+      ETag: asset.etag,
+    };
+    if (range === false)
+      return new Response(null, {
+        status: 416,
+        headers: { ...audioHeaders, "Content-Range": `bytes */${size}` },
+      });
+    const slice = range ? bytes.subarray(range.start, range.end + 1) : bytes;
+    return new Response(request.method === "HEAD" ? null : slice, {
+      status: range ? 206 : 200,
+      headers: {
+        ...audioHeaders,
+        "Content-Length": String(slice.byteLength),
+        ...(range
+          ? { "Content-Range": `bytes ${range.start}-${range.end}/${size}` }
+          : {}),
+      },
+    });
+  }
   const body =
     request.method === "HEAD"
       ? null

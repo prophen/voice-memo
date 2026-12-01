@@ -1664,3 +1664,367 @@ body:has(.login-main) {
     background: ButtonText;
   }
 }
+
+/* Landing page (signed-out home). Uses the theme tokens, so dark mode follows. */
+.wrap-wide {
+  width: min(1080px, calc(100% - 32px));
+  margin-inline: auto;
+}
+
+.landing .topbar-inner {
+  width: min(1080px, calc(100% - 32px));
+}
+
+.landing .topbar-actions {
+  flex-shrink: 0;
+}
+
+.landing .topbar-actions .btn {
+  white-space: nowrap;
+}
+
+.landing-navlink {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-decoration: none;
+  padding-inline: 8px;
+}
+
+.landing h2 {
+  font-size: 28px;
+}
+
+.landing-hero {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 48px;
+  align-items: center;
+  padding-block: 32px 72px;
+}
+
+.landing-hero h1 {
+  font-size: 56px;
+  line-height: 1.05;
+  margin-block: 14px 16px;
+}
+
+.landing-eyebrow {
+  display: inline-block;
+  background: var(--chip);
+  color: var(--secondary-text);
+  border-radius: var(--r-chip);
+  padding: 4px 10px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.landing-lead {
+  color: var(--muted);
+  font-size: 1.1875rem;
+  max-width: 34em;
+}
+
+.landing-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 26px;
+}
+
+.landing-cta .btn {
+  padding-inline: 20px;
+}
+
+.landing-note,
+.landing-sub,
+.landing-mood,
+.landing-footer {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.landing-note {
+  margin-top: 14px;
+}
+
+.landing-phone {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 20px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 28px;
+  box-shadow: 0 24px 50px -20px rgba(166, 95, 20, 0.45);
+}
+
+.landing-phone .firefly {
+  position: absolute;
+  right: -22px;
+  top: -34px;
+}
+
+.landing-card {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  background: var(--page);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+
+.landing-card.new {
+  box-shadow: 0 0 0 2px var(--glow);
+}
+
+.landing-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font: 700 16px/1.3 var(--font-display);
+}
+
+.landing-card-head span {
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-card p {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.landing-recbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  background: var(--sunken);
+  border-radius: var(--r-card);
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.landing-recbar .timecode {
+  font-size: 20px;
+  color: var(--text);
+}
+
+.landing-recdot {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 0 4px rgba(255, 226, 122, 0.6);
+}
+
+/* Always night-blue, in both themes: Pip's home. */
+.landing-pip {
+  background: var(--night-900);
+  color: var(--cream);
+  padding-block: 48px;
+}
+
+.landing-pip-inner {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 32px;
+  align-items: center;
+}
+
+.landing-pip img {
+  filter: drop-shadow(0 0 22px rgba(255, 226, 122, 0.75));
+}
+
+.landing-pip p {
+  color: var(--night-muted);
+  margin-block: 6px 12px;
+  max-width: 36em;
+}
+
+.landing-pip blockquote {
+  color: var(--glow);
+  font-style: italic;
+  border-left: 2px solid var(--glow);
+  padding-left: 12px;
+}
+
+.landing-example,
+.landing-features {
+  padding-block: 64px 0;
+}
+
+.landing-sub {
+  font-size: 1rem;
+  margin-block: 6px 20px;
+}
+
+.landing-example-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.landing-player-bar .timecode {
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.landing-lines {
+  list-style: none;
+  padding: 0;
+  margin-top: 12px;
+  display: grid;
+  gap: 2px;
+}
+
+.landing-lines button {
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: var(--r-chip);
+  line-height: 1.5;
+}
+
+.landing-lines button:hover {
+  background: var(--sunken);
+}
+
+.landing-lines button.current {
+  background: var(--highlight);
+  font-weight: 600;
+}
+
+.landing-result {
+  display: grid;
+  gap: 12px;
+}
+
+.landing-result h3 {
+  font-size: 22px;
+}
+
+.landing-result .quote {
+  padding: 14px 18px;
+  font: 700 17px/1.4 var(--font-display);
+}
+
+.landing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.landing-feature {
+  padding: 20px;
+}
+
+.landing-feature h3 {
+  margin-block: 12px 4px;
+}
+
+.landing-feature p {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.landing-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-ctl);
+  background: var(--secondary);
+  color: var(--secondary-text);
+}
+
+.landing-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.landing-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 64px;
+  padding: 28px 32px;
+  background: var(--amber);
+  color: var(--ink);
+  border-radius: var(--r-lg);
+}
+
+.landing-band .btn {
+  background: var(--ink);
+  color: var(--cream);
+}
+
+.landing-footer {
+  padding-block: 40px;
+}
+
+@media (max-width: 860px) {
+  .landing-hero,
+  .landing-example-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .landing-hero h1 {
+    font-size: 42px;
+  }
+
+  .landing-phone {
+    max-width: 420px;
+    margin-top: 16px;
+  }
+
+  .landing-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Keep the big logo; "Start your jar" just below covers sign-up. */
+  .landing-navlink,
+  .landing-signup {
+    display: none;
+  }
+
+  .landing-hero h1 {
+    font-size: 36px;
+  }
+
+  .landing-phone .firefly {
+    right: -6px;
+  }
+
+  .landing-pip-inner {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .landing-pip img {
+    width: 80px;
+    height: 80px;
+  }
+
+  .landing-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .landing-band {
+    padding: 24px;
+  }
+}
+
+/* In dark mode the page is already night-blue; lift Pip's band so it reads. */
+@media (prefers-color-scheme: dark) {
+  .landing-pip {
+    background: var(--night);
+    border-block: 1px solid rgba(255, 226, 122, 0.18);
+  }
+}
