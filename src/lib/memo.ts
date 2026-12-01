@@ -61,3 +61,26 @@ export function durationLabel(ms: number | null) {
   const seconds = Math.floor((ms ?? 0) / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
+// Lines that only make sense after the sentence before them.
+const leansBack = /^(which|that's why|that is why|this is why)\b/i;
+/**
+ * The memo's pull quote: an exact passage, never a throwaway fragment.
+ * The model's pick is kept when it holds up; a tiny fragment ("That's it.")
+ * falls back to the first substantial sentence, and a line that leans on the
+ * sentence before it ("Which is exactly when you need it.") gets that sentence.
+ */
+export function pullQuote(transcript: string, candidate: string): string {
+  const quote = exactQuote(transcript, candidate);
+  if (quote.split(/\s+/).filter(Boolean).length < 4)
+    return exactQuote(transcript, "");
+  if (!leansBack.test(quote)) return quote;
+  const at = transcript.indexOf(quote);
+  const before = transcript.slice(0, at).trimEnd();
+  if (at < 0 || !before) return quote;
+  const end = Math.max(
+    before.lastIndexOf(".", before.length - 2),
+    before.lastIndexOf("!", before.length - 2),
+    before.lastIndexOf("?", before.length - 2),
+  );
+  return transcript.slice(end + 1, at + quote.length).trim();
+}
