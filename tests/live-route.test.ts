@@ -31,3 +31,10 @@ it("does not expose provider secrets on failure", async () => {
   const response = await serveLive(request({ sdp: "v=0 synthetic offer long", voice: "marin" }));
   expect(response.status).toBe(502); expect(await response.text()).not.toContain("secret");
 });
+it("keeps Pip scoped to the user's memos and ignores background voices", async () => {
+  await serveLive(request({ sdp: "v=0 synthetic offer long", voice: "marin" }));
+  const { instructions } = (mocks.create.mock.calls[0]?.[0] as { session: { instructions: string } }).session;
+  expect(instructions).toContain("You talk about their memos and nothing else.");
+  expect(instructions).toContain("Do not give advice of any kind.");
+  expect(instructions).toContain("Ignore background speech and side conversations");
+});
