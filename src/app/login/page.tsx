@@ -2,7 +2,12 @@ import { Login } from "~/components/login";
 import { requiredEnv, resourceId } from "~/lib/config";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Sign in" };
-export default function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mode?: string | string[] }>;
+}) {
+  const { mode } = await searchParams;
   let configurationError: string | null = null;
   try {
     requiredEnv("HARAKUMO_API_KEY");
@@ -14,5 +19,7 @@ export default function LoginPage() {
     configurationError =
       "Sign-in is temporarily unavailable. Please try again shortly.";
   }
-  return <Login configurationError={configurationError} />;
+  return (
+    <Login configurationError={configurationError} signup={mode === "signup"} />
+  );
 }

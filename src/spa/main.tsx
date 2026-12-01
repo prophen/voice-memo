@@ -7,6 +7,7 @@ import { PipProvider } from "~/components/pip/pip-provider";
 import { Login } from "~/components/login";
 import { MemoLibrary } from "~/components/memo-library";
 import { MemoDetail } from "~/components/memo-detail";
+import { Landing } from "~/components/landing";
 import { usePathname, useRouter, Link } from "./navigation";
 import "~/styles/globals.css";
 import "./fonts.css";
@@ -48,13 +49,16 @@ function Shared({ token }: { token: string }) {
 function Private({ id }: { id?: string }) {
   const me = api.auth.me.useQuery(undefined, { retry: false, staleTime: 0 });
   const router = useRouter();
+  const signedOut =
+    me.error?.data?.code === "UNAUTHORIZED" ||
+    me.error?.data?.code === "FORBIDDEN";
+  // Home shows the landing page to signed-out visitors; memo pages sign in.
+  const landing = !id && signedOut;
   useEffect(() => {
-    if (
-      me.error?.data?.code === "UNAUTHORIZED" ||
-      me.error?.data?.code === "FORBIDDEN"
-    )
-      router.replace("/login");
-  }, [me.error, router]);
+    if (signedOut && id) router.replace("/login");
+  }, [signedOut, id, router]);
+  if (landing) return <Landing />;
+  if (me.isLoading && !id) return <main id="main" className="wrap page" />;
   if (me.isLoading)
     return (
       <main id="main" className="wrap page">
@@ -78,7 +82,15 @@ function App() {
   useEffect(() => {
     if (path !== "/login") document.title = "Thoughtjar";
   }, [path]);
-  if (path === "/login") return <Login configurationError={null} />;
+  if (path === "/login")
+    return (
+      <Login
+        configurationError={null}
+        signup={
+          new URLSearchParams(window.location.search).get("mode") === "signup"
+        }
+      />
+    );
   if (path === "/") return <Private />;
   const memo = /^\/memos\/([^/]+)\/?$/.exec(path);
   if (memo && z.string().uuid().safeParse(memo[1]).success)

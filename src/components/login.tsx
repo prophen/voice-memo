@@ -6,12 +6,15 @@ import { api } from "~/trpc/react";
 type Mode = "login" | "signup" | "verify-email" | "reset-password";
 export function Login({
   configurationError,
+  signup = false,
 }: {
   configurationError: string | null;
+  /** Open on "Create account" (the landing page links to /login?mode=signup). */
+  signup?: boolean;
 }) {
   const queryClient = useQueryClient();
   const utils = api.useUtils();
-  const [mode, setMode] = useState<Mode>("login");
+  const [mode, setMode] = useState<Mode>(signup ? "signup" : "login");
   const emailInput = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
