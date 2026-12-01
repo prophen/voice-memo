@@ -1,4 +1,6 @@
 "use client";
+import { useQueryClient } from "@tanstack/react-query";
+import { forgetDeletedMemo } from "~/trpc/deleted-memo";
 import { useEffect, useState, useRef } from "react";
 import { Link } from "~/components/navigation";
 import { useRouter } from "~/components/navigation";
@@ -10,6 +12,7 @@ import { api } from "~/trpc/react";
 import { actionLabels, durationLabel, type ActionKind } from "~/lib/memo";
 export function MemoDetail({ id }: { id: string }) {
   const utils = api.useUtils();
+  const queryClient = useQueryClient();
   const [recipient, setRecipient] = useState("");
   const [includeSummary, setIncludeSummary] = useState(true);
   const emailRequest = useRef<string | null>(null);
@@ -18,7 +21,7 @@ export function MemoDetail({ id }: { id: string }) {
   const draftRequests = useRef<Partial<Record<ActionKind, string>>>({});
   const discard = api.memos.discardUpload.useMutation({
     onSuccess: async () => {
-      await utils.memos.list.invalidate();
+      await forgetDeletedMemo(queryClient, id);
       router.replace("/");
     },
   });

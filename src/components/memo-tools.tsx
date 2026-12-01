@@ -1,4 +1,6 @@
 "use client";
+import { useQueryClient } from "@tanstack/react-query";
+import { forgetDeletedMemo } from "~/trpc/deleted-memo";
 import { useState } from "react";
 import { useRouter } from "~/components/navigation";
 import { api } from "~/trpc/react";
@@ -16,6 +18,7 @@ export function MemoTools({
   children?: React.ReactNode;
 }) {
   const utils = api.useUtils();
+  const queryClient = useQueryClient();
   const router = useRouter();
   const [confirm, setConfirm] = useState(false);
   const [copyMessage, setCopyMessage] = useState("");
@@ -26,8 +29,7 @@ export function MemoTools({
     // Stop playback and pending answers before deletion can race with a lookup.
     onMutate: () => { window.dispatchEvent(new Event(MEMO_DELETING_EVENT)); },
     onSuccess: async () => {
-      utils.memos.byId.setData({ id }, undefined);
-      await utils.memos.list.invalidate();
+      await forgetDeletedMemo(queryClient, id);
       router.replace("/");
     },
   });
