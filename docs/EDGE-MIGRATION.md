@@ -44,6 +44,8 @@ The UI reuses the same React components and styles through a small navigation ad
   - **Memo lookups:** Pip passes questions back to the authenticated memo search, and its answers cite only validated memo quotes.
   - **Ending a session:** End stops the microphone and playback immediately. Hiding the page, navigating away, a disconnect, or the 15-minute limit also release all resources.
   - **Voices:** Marin is the default, and ten voices are available.
+- **Memo deletion resets Pip** (deployment 209): deleting a memo closes the active voice session, ignores pending typed answers from the old conversation, and filters history against current memo sources. Voice lookups send only the latest user question.
+- **Weekly jar recorder:** the recorder card puts the jar beside the controls. Each memo this week is a firefly in the jar, newest brightest, and uploads that never finished processing flicker. While recording, the jar shows only the live waveform. Past weeks sit on a shelf above the memo log and filter it to that week. `memos.timeline` returns each memo's date and retry state (up to 5,000), and `memos.list` accepts a `range`.
 
 ## Verification
 
