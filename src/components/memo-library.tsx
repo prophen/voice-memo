@@ -139,12 +139,7 @@ export function MemoLibrary() {
   return (
     <main id="main" className="wrap page">
       <h1 className="sr-only">Your memos</h1>
-      <Recorder
-        empty={empty}
-        jar={jar}
-        shelf={shelf}
-        onProcessing={setProcessing}
-      />
+      <Recorder empty={empty} jar={jar} onProcessing={setProcessing} />
       <MorningRewind />
       <section aria-labelledby="log-heading">
         <div className="log-head">
@@ -182,6 +177,7 @@ export function MemoLibrary() {
             />
           </label>
         </div>
+        {shelf}
         <p className="sr-only" aria-live="polite">
           {search && memos.data
             ? `${visible.length} of ${all.length} memos match.`

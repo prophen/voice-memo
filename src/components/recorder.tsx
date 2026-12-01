@@ -1,11 +1,5 @@
 "use client";
-import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 import { fixWebmDuration } from "@fix-webm-duration/fix";
 import { Link, useRouter } from "~/components/navigation";
 import { Mic } from "lucide-react";
@@ -44,13 +38,10 @@ export type JarSummary = {
 export function Recorder({
   empty = false,
   jar,
-  shelf,
   onProcessing,
 }: {
   empty?: boolean;
   jar?: JarSummary;
-  /** Past weeks, shown under the jar while idle. */
-  shelf?: ReactNode;
   onProcessing: (
     memo: { id: string; durationMs: number; createdAt: string } | null,
   ) => void;
@@ -63,12 +54,6 @@ export function Recorder({
   const [error, setError] = useState<string | null>(null);
   const [hasUploaded, setHasUploaded] = useState(false);
   const [capture, setCapture] = useState<Capture | null>(null);
-  // Local time of day is only known in the browser; render it after mount.
-  const greeting = useSyncExternalStore(
-    noSubscription,
-    () => timeOfDay(new Date()),
-    () => "",
-  );
   const recorder = useRef<MediaRecorder | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const audioContext = useRef<AudioContext | null>(null);
@@ -476,10 +461,7 @@ export function Recorder({
             <p className="eyebrow recording-eyebrow" aria-hidden="true">
               Recording
             </p>
-          ) : (
-            stage === "idle" &&
-            greeting && <p className="eyebrow">{greeting}</p>
-          )}
+          ) : null}
           {stage === "idle" && (
             <h2 className="recorder-heading">
               {empty
@@ -640,31 +622,12 @@ export function Recorder({
           {error}
         </p>
       )}
-      {stage === "idle" && shelf}
     </section>
   );
 }
 
-const noSubscription = () => () => undefined;
-
 function countLabel(count: number) {
   return `${count} ${count === 1 ? "thought" : "thoughts"}`;
-}
-
-function timeOfDay(now: Date) {
-  const day = now.toLocaleDateString("en-US", { weekday: "long" });
-  const hour = now.getHours();
-  const part =
-    hour < 5
-      ? "night"
-      : hour < 12
-        ? "morning"
-        : hour < 17
-          ? "afternoon"
-          : hour < 22
-            ? "evening"
-            : "night";
-  return `${day} ${part}`;
 }
 
 // Idle needs no status text: the heading and the Record button say it.
