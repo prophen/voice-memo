@@ -107,6 +107,24 @@ it("mutes the mic and closes stalled sessions after the grace period", async () 
   call.end(); await vi.advanceTimersByTimeAsync(5000);
   expect(ended).toHaveBeenCalledOnce();
 });
+it("reports ending immediately, before the session finishes closing", async () => {
+  const ending = vi.fn();
+  const live = new LiveConversation(audio, { ask, answer: accepted, status, ended, captions: vi.fn(), playbackBlocked: vi.fn(), ending });
+  await live.start("marin"); channel.emit({ type: "session.started" });
+  live.end();
+  expect(ending).toHaveBeenCalledOnce();
+  expect(ended).not.toHaveBeenCalled();
+  live.dispose();
+});
+
+it("reports ending when the connection fails", async () => {
+  const ending = vi.fn();
+  const live = new LiveConversation(audio, { ask, answer: accepted, status, ended, captions: vi.fn(), playbackBlocked: vi.fn(), ending });
+  await live.start("marin"); channel.emit({ type: "error" });
+  expect(ending).toHaveBeenCalledOnce();
+  live.dispose();
+});
+
 it("preserves caption fragments and bounds commentary payloads", () => {
   const captions = appendCaption([], "user", "What is", 0, 100);
   expect(appendCaption(captions, "user", " my plan?", 100, 200)[0]?.text).toBe("What is my plan?");

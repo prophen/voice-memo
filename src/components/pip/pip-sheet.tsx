@@ -19,6 +19,7 @@ import { useSpeech } from "~/components/use-speech";
 import { liveVoices, type LiveVoice } from "~/lib/live";
 import type { Answer } from "~/server/services/assistant";
 import { usePip, type PipPhase } from "./pip-provider";
+import { approach } from "./smooth";
 
 const DOCKED = "(min-width: 900px)";
 const phaseText: Record<PipPhase, string> = {
@@ -68,8 +69,10 @@ function PipHero({
     }
     let frame = 0;
     let smooth = 0;
-    const loop = () => {
-      smooth += (levels().pip - smooth) * 0.35;
+    let previous = performance.now();
+    const loop = (now: number) => {
+      smooth = approach(smooth, levels().pip, now - previous, 40);
+      previous = now;
       glow.current?.style.setProperty("--pip-level", smooth.toFixed(3));
       frame = requestAnimationFrame(loop);
     };
@@ -90,16 +93,30 @@ function PipHero({
   );
 }
 
-/** Your voice, drawn like the jar's waveform: the jar is you, Pip is the AI. */
-function YourWave() {
+/**
+ * Your voice, drawn like the jar's waveform: the jar is you, Pip is the AI.
+ * Stays in place for the whole call and fades back while Pip speaks.
+ */
+function YourWave({ quiet }: { quiet: boolean }) {
   const { levels } = usePip();
   const bars = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const recent: number[] = [];
     let frame = 0;
     let last = 0;
+    let smooth = 0;
+    let previousFrame = performance.now();
     const loop = (now: number) => {
-      const level = levels().you;
+      // Rise quickly, fall gently, so bars glide instead of jumping.
+      const raw = quiet ? 0 : levels().you;
+      smooth = approach(
+        smooth,
+        raw,
+        now - previousFrame,
+        raw > smooth ? 30 : 130,
+      );
+      previousFrame = now;
+      const level = smooth;
       if (now - last > 90) {
         recent.unshift(level);
         recent.length = Math.min(recent.length, 5);
@@ -113,9 +130,13 @@ function YourWave() {
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [levels]);
+  }, [levels, quiet]);
   return (
-    <div className="pip-yourwave" ref={bars} aria-hidden="true">
+    <div
+      className={quiet ? "pip-yourwave quiet" : "pip-yourwave"}
+      ref={bars}
+      aria-hidden="true"
+    >
       {Array.from({ length: 9 }, (_, index) => (
         <i
           key={index}
@@ -252,7 +273,9 @@ function Chat() {
                   : phaseText[phase]
             }
           </p>
-          {phase === "listening" && !call.muted && <YourWave />}
+          {call.active && phase !== "connecting" && (
+            <YourWave quiet={phase !== "listening" || call.muted} />
+          )}
         </PipHero>
       )}
       {!!captions.length && (

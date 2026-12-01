@@ -17,6 +17,8 @@ type Callbacks = {
   connected?: () => void;
   lookup?: (busy: boolean) => void;
   microphone?: (stream: MediaStream) => void;
+  /** Called as soon as the call starts ending (playback stops), before cleanup. */
+  ending?: () => void;
 };
 export class LiveConversation {
   private peer: RTCPeerConnection | null = null;
@@ -279,6 +281,7 @@ export class LiveConversation {
   end() {
     if (this.ending) return;
     this.ending = true;
+    this.callbacks.ending?.();
     this.abort.abort();
     this.lookup?.abort();
     clearTimeout(this.lookupTimer);

@@ -348,7 +348,8 @@ button:disabled {
 .recorder {
   display: grid;
   gap: 16px;
-  padding: 36px 28px 30px;
+  /* Equal top and bottom: the firefly's overhang is reserved below. */
+  padding: 30px 28px;
   border-radius: var(--r-lg);
   text-align: center;
 }
@@ -377,6 +378,9 @@ button:disabled {
 .recorder-mascot {
   position: relative;
   width: 132px;
+  /* Room for the firefly, which sits 22px above the jar's lid, so the
+     space above Pip matches the space below "Record". */
+  margin-top: 22px;
 }
 
 .recorder-mascot .firefly {
@@ -1285,10 +1289,20 @@ body:has(.login-main) {
   animation: float 4s ease-in-out infinite;
 }
 
+/* Ease between states instead of snapping. */
+.pip-fly img {
+  transition:
+    transform 0.5s ease,
+    filter 0.2s ease;
+}
+
+.pip-halo {
+  transition: opacity 0.2s ease;
+}
+
 .pip-hero[data-phase="listening"] .pip-fly img {
   transform: rotate(-10deg) translateX(-6px);
   filter: brightness(0.92);
-  transition: transform 0.4s;
 }
 
 .pip-hero[data-phase="thinking"] .pip-halo,
@@ -1341,6 +1355,12 @@ body:has(.login-main) {
   align-items: center;
   gap: 4px;
   height: 40px;
+  transition: opacity 0.4s ease;
+}
+
+/* While Pip speaks (or you're muted) your row rests, dimmed, in place. */
+.pip-yourwave.quiet {
+  opacity: 0.35;
 }
 
 .pip-yourwave i {
@@ -1348,8 +1368,7 @@ body:has(.login-main) {
   height: 100%;
   border-radius: 3px;
   background: var(--amber);
-  transform: scaleY(calc(0.12 + 0.88 * var(--lv)));
-  transition: transform 0.08s linear;
+  transform: scaleY(calc(0.1 + 0.9 * var(--lv)));
 }
 
 .pip-you {
@@ -1562,7 +1581,7 @@ body:has(.login-main) {
   }
 
   .recorder {
-    padding: 28px 18px 24px;
+    padding: 24px 18px;
   }
 
   .log-head {

@@ -13,6 +13,7 @@ import { LiveConversation } from "~/lib/live-conversation";
 import { liveVoices, type LiveCaption, type LiveVoice } from "~/lib/live";
 import type { ConversationTurn } from "~/lib/conversation";
 import type { Answer } from "~/server/services/assistant";
+import { approach } from "./smooth";
 
 // Pip is the firefly voice of Thoughtjar. This provider lives in the shell so
 // a conversation (and a live call) survives opening a cited memo.
@@ -227,20 +228,37 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  // Pip "speaks" while its voice is audible; a short hold avoids flicker.
+  // Pip "speaks" while its voice is audible. Hysteresis keeps the state
+  // steady: it starts after a short run of sound and holds through the
+  // natural pauses between Pip's words and sentences.
+  // Stops as soon as a call starts ending, so "speaking" can't linger while
+  // the session closes.
   useEffect(() => {
-    if (!call.active) return;
+    if (!call.active || call.ending) return;
     let frame = 0;
-    let lastLoud = 0;
+    let smooth = 0;
+    let loudSince = 0;
+    let lastLoud = -Infinity;
+    let current = false;
+    let previous = performance.now();
     const loop = (now: number) => {
-      if (levels().pip > 0.18) lastLoud = now;
-      const next = now - lastLoud < 450;
+      // Time-based smoothing (~50ms), so onset doesn't depend on frame rate.
+      smooth = approach(smooth, levels().pip, now - previous, 50);
+      previous = now;
+      if (smooth > 0.16) {
+        loudSince ||= now;
+        lastLoud = now;
+      } else loudSince = 0;
+      const next = current
+        ? now - lastLoud < 1200
+        : loudSince > 0 && now - loudSince > 150;
+      current = next;
       setSpeaking((was) => (was === next ? was : next));
       frame = requestAnimationFrame(loop);
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [call.active, levels]);
+  }, [call.active, call.ending, levels]);
 
   const startCall = useCallback(() => {
     if (!audio.current || live.current) return;
@@ -266,6 +284,7 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
       connected: () => setCall((c) => ({ ...c, connected: true })),
       lookup: (busy) => setCall((c) => ({ ...c, lookup: busy })),
       microphone: (stream) => analyse(stream, "you"),
+      ending: () => setCall((c) => ({ ...c, ending: true })),
       ended: () => {
         live.current = null;
         pipAnalyser.current = null;
@@ -325,7 +344,7 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
       ? "connecting"
       : call.lookup
         ? "thinking"
-        : speaking && call.active
+        : speaking && !call.ending
           ? "speaking"
           : "listening"
     : ask.isPending
