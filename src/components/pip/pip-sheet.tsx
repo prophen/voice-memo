@@ -231,7 +231,11 @@ function Chat() {
               {message.text}
             </p>
           ) : (
-            <PipAnswer key={message.id} answer={message.answer} />
+            // Re-mount per voice, so a new voice gets a fresh Listen.
+            <PipAnswer
+              key={`${message.id}-${pip.voice}`}
+              answer={message.answer}
+            />
           ),
         )
       )}
@@ -376,10 +380,14 @@ function VoiceSettings() {
     }
     const sample = new Audio(`/thoughtjar/voices/${voice}.mp3`);
     preview.current = sample;
-    sample.onended = () => setPlaying(null);
-    sample.onerror = () => setPlaying(null);
+    // Ignore events from a sample that has since been replaced.
+    const done = () => {
+      if (preview.current === sample) setPlaying(null);
+    };
+    sample.onended = done;
+    sample.onerror = done;
     setPlaying(voice);
-    void sample.play().catch(() => setPlaying(null));
+    void sample.play().catch(done);
   }
   return (
     <div className="pip-body pip-settings">
@@ -561,7 +569,8 @@ export function PipSheet() {
             )}
           </button>
         </header>
-        {view === "settings" ? <VoiceSettings /> : <Chat />}
+        {/* Settings unmount when Pip closes, which stops any preview. */}
+        {view === "settings" && open ? <VoiceSettings /> : <Chat />}
         {view === "chat" && <Footer />}
       </dialog>
       {!open && (live || minimized) && (

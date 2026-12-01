@@ -71,6 +71,8 @@ export function SpokenAnswer({
 
 /** The morning recap. Asking questions moved to Pip (the chat sheet). */
 export function MorningRewind() {
+  // A new voice re-mounts the answer, so Listen speaks in that voice.
+  const voice = usePipVoice();
   const lastDay = useRef("");
   const digest = api.memos.digest.useMutation();
   const { mutate: getDigest } = digest;
@@ -93,7 +95,10 @@ export function MorningRewind() {
       </p>
       {digest.isPending && <p role="status">Putting your recap together…</p>}
       {digest.data && (
-        <SpokenAnswer key={digest.submittedAt} result={digest.data} />
+        <SpokenAnswer
+          key={`${digest.submittedAt}-${voice}`}
+          result={digest.data}
+        />
       )}
       {digest.error && (
         <p role="alert" className="error-text">
