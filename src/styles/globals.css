@@ -383,19 +383,18 @@ button:disabled {
   width: 100%;
 }
 
-.jar-window {
-  clip-path: inset(0 round 7px);
+/* At rest the bars draw the logo waveform. While recording they become the
+   level meter: centre bar live, outer bars slightly older levels. */
+.jar-wave line {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scaleY(var(--rest));
+  transition: transform 0.25s ease-out;
 }
 
-.jar-fill {
-  opacity: calc(0.38 + var(--input-level, 0.5) * 0.58);
-  transition:
-    y 0.18s,
-    height 0.18s;
-}
-
-.recorder[data-stage="processing"] .jar-fill {
-  opacity: 0.85;
+.recorder[data-stage="recording"] .jar-wave line {
+  transform: scaleY(calc(0.12 + 0.88 * var(--lv)));
+  transition: transform 0.08s linear;
 }
 
 .firefly {
@@ -466,17 +465,6 @@ button:disabled {
 .stage-label {
   font-size: 15px;
   font-weight: 700;
-}
-
-.lane {
-  width: min(100%, 360px);
-  height: 48px;
-}
-
-.lane canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
 }
 
 .review,

@@ -47,7 +47,6 @@ export function Recorder({
   const recorder = useRef<MediaRecorder | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const audioContext = useRef<AudioContext | null>(null);
-  const lane = useRef<HTMLCanvasElement>(null);
   const recordButton = useRef<HTMLButtonElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const previousStage = useRef<Stage>("idle");
@@ -224,10 +223,8 @@ export function Recorder({
         if (ms >= MAX_DURATION_MS && record.state === "recording")
           record.stop();
       }, 200);
-      // Level history for the scrolling lane; newest on the right.
+      // Recent levels, newest first, for the jar's waveform rings.
       const history: number[] = [];
-      const styles = getComputedStyle(document.documentElement);
-      const amber = styles.getPropertyValue("--amber").trim();
       let lastPush = 0;
       const draw = (now = performance.now()) => {
         analyser.getByteTimeDomainData(samples);
@@ -240,13 +237,16 @@ export function Recorder({
           0,
           Math.min(1, (20 * Math.log10(rms || 1e-5) + 48) / 48),
         );
-        if (now - lastPush > 80) {
-          history.push(level);
-          if (history.length > 36) history.shift();
+        // Centre bar is live; each outer ring shows a slightly older level.
+        if (now - lastPush > 90) {
+          history.unshift(level);
+          if (history.length > 5) history.pop();
           lastPush = now;
         }
-        drawLane(lane.current, history, amber);
-        mascot.current?.style.setProperty("--input-level", String(level));
+        history[0] = level;
+        history.forEach((value, ring) =>
+          mascot.current?.style.setProperty(`--l${ring}`, value.toFixed(3)),
+        );
         frame.current = requestAnimationFrame(draw);
       };
       draw();
@@ -374,15 +374,7 @@ export function Recorder({
           </div>
         ) : (
           <div className="recorder-mascot" ref={mascot}>
-            <Jar
-              fill={
-                stage === "processing"
-                  ? 0.55
-                  : stage === "recording"
-                    ? Math.min(1, 0.12 + elapsed / 120_000)
-                    : 0
-              }
-            />
+            <Jar />
             <Firefly motion={stage === "processing" ? "pulse" : "float"} />
           </div>
         )}
@@ -392,9 +384,6 @@ export function Recorder({
               {durationLabel(elapsed)}
             </span>
             <span className="sr-only">Elapsed {durationLabel(elapsed)}.</span>
-            <div className="lane" aria-hidden="true">
-              <canvas ref={lane} />
-            </div>
           </>
         )}
         {showRecordButton && (
@@ -508,35 +497,3 @@ const stageLabel: Record<Stage, string> = {
   uploading: "Uploading…",
   processing: "Transcribing and summarizing…",
 };
-
-function fit(canvas: HTMLCanvasElement) {
-  const dpr = window.devicePixelRatio || 1;
-  const w = Math.round(canvas.clientWidth * dpr);
-  const h = Math.round(canvas.clientHeight * dpr);
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
-  return { ctx: canvas.getContext("2d"), w, h, dpr };
-}
-
-function drawLane(
-  canvas: HTMLCanvasElement | null,
-  history: number[],
-  color: string,
-) {
-  if (!canvas) return;
-  const { ctx, w, h, dpr } = fit(canvas);
-  if (!ctx) return;
-  ctx.clearRect(0, 0, w, h);
-  const step = w / 36;
-  const width = Math.min(5 * dpr, step * 0.6);
-  ctx.fillStyle = color;
-  history.forEach((level, index) => {
-    const height = Math.max(3 * dpr, level * h * 0.9);
-    const x = (36 - history.length + index) * step + (step - width) / 2;
-    ctx.beginPath();
-    ctx.roundRect(x, (h - height) / 2, width, height, 2 * dpr);
-    ctx.fill();
-  });
-}
