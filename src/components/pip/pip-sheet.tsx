@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
-  MessageCircle,
   Pause,
   Play,
   Mic,
@@ -492,11 +491,14 @@ export function PipButton() {
       className="btn small pip-open-btn"
       aria-haspopup="dialog"
       aria-expanded={open}
-      aria-label="Ask Pip"
       onClick={() => setOpen(!open)}
     >
-      <MessageCircle size={18} aria-hidden="true" />
-      <span>Ask Pip</span>
+      {/* Pip's own firefly plus a visible label, on every screen size, so
+          it's clear this is where you talk to Pip. */}
+      <span className="pip-open-icon" aria-hidden="true">
+        <PipArt size={26} />
+      </span>
+      <span className="pip-open-label">Ask Pip</span>
     </button>
   );
 }
