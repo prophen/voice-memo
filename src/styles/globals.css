@@ -348,7 +348,8 @@ button:disabled {
 .recorder {
   display: grid;
   gap: 16px;
-  padding: 36px 28px 30px;
+  /* Equal top and bottom: the firefly's overhang is reserved below. */
+  padding: 30px 28px;
   border-radius: var(--r-lg);
   text-align: center;
 }
@@ -377,6 +378,9 @@ button:disabled {
 .recorder-mascot {
   position: relative;
   width: 132px;
+  /* Room for the firefly, which sits 22px above the jar's lid, so the
+     space above Pip matches the space below "Record". */
+  margin-top: 22px;
 }
 
 .recorder-mascot .firefly {
@@ -1577,7 +1581,7 @@ body:has(.login-main) {
   }
 
   .recorder {
-    padding: 28px 18px 24px;
+    padding: 24px 18px;
   }
 
   .log-head {
