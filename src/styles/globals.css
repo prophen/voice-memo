@@ -878,6 +878,12 @@ a.log-row:hover {
   gap: 6px 12px;
 }
 
+/* Talk fills the row like Ask; in a call, Mute and End share it evenly. */
+.talk-controls .turn-buttons > .btn {
+  flex: 1 1 0;
+  min-width: max-content;
+}
+
 .detail-section .turn-buttons {
   gap: 6px;
 }
