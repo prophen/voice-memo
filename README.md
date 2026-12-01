@@ -56,7 +56,7 @@ OPENAI_TRANSCRIPTION_MODEL=    # default: gpt-transcribe
 OPENAI_TEXT_MODEL=             # default: gpt-4o-mini
 OPENAI_TTS_MODEL=              # default: gpt-4o-mini-tts
 OPENAI_LIVE_MODEL=             # default: gpt-live-1.1
-APP_URL=                       # absolute base URL for social preview tags
+APP_URL=                       # base URL for Next.js metadata; defaults to https://thoughtjar.app
 ```
 
 Without credentials, the app starts and shows which configuration is missing. Builds and unit tests need no credentials. There is no offline or fake-data mode, so `npm run migrate` and `npm run edge:dev` talk to your real Harakumo resources.
@@ -81,6 +81,8 @@ Run `npm run edge:prepare`, then deploy the `edge-dist/` folder to your Harakumo
 
 The builder enforces a 10 MiB bundle limit and scans the output for leaked environment values. See [docs/EDGE-MIGRATION.md](docs/EDGE-MIGRATION.md) for details.
 
+If you host your own copy, set `APP_URL` and change the `og:image` URL in `src/spa/index.html`. The static edge build doesn't read environment variables, so that URL is hardcoded.
+
 ## Security and privacy notes
 
 - Sessions use an `HttpOnly`, `SameSite=Lax` cookie that is `Secure` in production and lasts at most seven days. Every protected request re-verifies the session with the auth provider, so sign-out everywhere takes effect immediately.
@@ -88,6 +90,13 @@ The builder enforces a 10 MiB bundle limit and scans the output for leaked envir
 - Each account gets 100 AI operations per day and 10 email sends per hour.
 - Generated text is rendered as text, never as HTML.
 - **Backups:** Harakumo has no point-in-time restore. Export the database periodically (`hk.databases.exportSql` or the dashboard), and back up the audio in Storage separately.
+
+## Known limitations
+
+- Automated tests run against simulated providers. They don't cover real email delivery, microphone quality on specific devices, or the host's production CPU limits.
+- Live voice (Pip) over WebRTC hasn't been verified on a physical iPhone. Microphone sensitivity and OS audio interruptions vary by device.
+- Interrupted uploads or failed cleanup can leave private orphaned audio objects, which occasionally need manual cleanup in Storage.
+- The morning rewind is prepared when you open the app. Nothing is sent while the app is closed.
 
 ## More documentation
 

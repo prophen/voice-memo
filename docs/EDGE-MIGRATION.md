@@ -66,4 +66,23 @@ These tests prove runtime and request-contract compatibility. They don't prove r
 
 ## Rollback
 
-Before the cutover, the last Next.js server package was frozen locally. Rolling back means deploying that package (or a fresh `npm run deploy:prepare` build) in place of `edge-dist/`. The database, bucket, auth pool and session cookies are compatible with both runtimes, so a rollback never requires deleting or recreating data resources. Once rolled back, the server goes back to sleeping when idle.
+**To an earlier edge build** (for a bad release): check out the last good commit and run:
+
+```sh
+npm run edge:prepare
+harakumo deploy <project-id> edge-dist
+```
+
+`harakumo deploys <project-id>` lists recent deployments if you need to find when the last good one went out.
+
+**To the Next.js server runtime** (if the edge runtime itself is the problem): run:
+
+```sh
+npm run deploy:prepare                       # checks, builds and packages into .git/deployment/package
+harakumo deploy <project-id> .git/deployment/package --dry-run
+harakumo deploy <project-id> .git/deployment/package
+```
+
+The package has no `worker.js`, so Harakumo runs it as a Node server (`next start`). A copy of the last server package from before the cutover was also kept locally under `.git/deployment/`. That copy isn't in the repository.
+
+The database, bucket, auth pool and session cookies work with both runtimes, so a rollback never requires deleting or recreating data resources, and signed-in users stay signed in. On the server runtime, the app goes back to sleeping when idle, so the first visit after a quiet period shows a starting page.
