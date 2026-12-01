@@ -239,11 +239,6 @@ export function Recorder({
       interval.current = setInterval(() => {
         const ms = performance.now() - began;
         setElapsed(Math.min(ms, MAX_DURATION_MS));
-        // The jar fills with light as the recording nears its limit.
-        mascot.current?.style.setProperty(
-          "--fill",
-          Math.min(1, ms / MAX_DURATION_MS).toFixed(4),
-        );
         if (ms >= MAX_DURATION_MS && record.state === "recording")
           record.stop();
       }, 200);

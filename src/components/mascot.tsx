@@ -83,10 +83,6 @@ export function Jar({
           <stop offset="0" stopColor="var(--glow)" stopOpacity="0.9" />
           <stop offset="1" stopColor="var(--glow)" stopOpacity="0" />
         </radialGradient>
-        <linearGradient id={`${id}fill`} x1="0" y1="1" x2="0" y2="0">
-          <stop offset="0" stopColor="var(--glow)" stopOpacity="0.85" />
-          <stop offset="1" stopColor="var(--glow)" stopOpacity="0.35" />
-        </linearGradient>
         <clipPath id={`${id}window`}>
           <rect x="5.7" y="16.7" width="36.6" height="37.6" rx="4" />
         </clipPath>
@@ -105,15 +101,6 @@ export function Jar({
         fill="var(--inset)"
       />
       <g clipPath={`url(#${id}window)`}>
-        {/* Rises with recording time; the recorder sets --fill (0..1). */}
-        <rect
-          className="jar-fill"
-          x="5.7"
-          y="16.7"
-          width="36.6"
-          height="37.6"
-          fill={`url(#${id}fill)`}
-        />
         {shown.map((fly, index) => {
           const [dx, dy] = seeded(fly.id);
           const [x, y] = SLOTS[index]!;

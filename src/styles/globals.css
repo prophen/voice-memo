@@ -529,26 +529,15 @@ button:disabled {
   transition: transform 0.08s linear;
 }
 
-/* Warm light rises in the jar while recording; full at the 15-minute limit. */
-.jar-fill {
-  transform-box: fill-box;
-  transform-origin: bottom;
-  transform: scaleY(0);
-  transition: transform 0.5s ease-out;
-}
-
-.recorder[data-stage="recording"] .jar-fill {
-  transform: scaleY(var(--fill, 0));
-  transition: transform 0.25s linear;
-}
-
-/* A jar with fireflies rests without the waveform so they can be seen;
-   the waveform returns as the level meter while recording. */
-.jar-wave {
+/* One thing in the jar at a time: fireflies at rest, and the waveform as
+   the level meter while recording (or at rest when the jar is empty). */
+.jar-wave,
+.jar-fly {
   transition: opacity 0.3s ease-out;
 }
 
-.recorder:not([data-stage="recording"]) .jar.has-fireflies .jar-wave {
+.recorder:not([data-stage="recording"]) .jar.has-fireflies .jar-wave,
+.recorder[data-stage="recording"] .jar-fly {
   opacity: 0;
 }
 
