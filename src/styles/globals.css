@@ -880,12 +880,6 @@ a.log-row:hover {
   gap: 6px 12px;
 }
 
-/* Talk fills the row like Ask; in a call, Mute and End share it evenly. */
-.talk-controls .turn-buttons > .btn {
-  flex: 1 1 0;
-  min-width: max-content;
-}
-
 .detail-section .turn-buttons {
   gap: 6px;
 }
@@ -915,8 +909,7 @@ a.log-row:hover {
 .drafts select,
 .login-form input:not([type="checkbox"]),
 .assistant-form input,
-.assistant-form textarea,
-.voice-choice select {
+.assistant-form textarea {
   min-width: 0;
   background: var(--inset);
   border: 1px solid var(--input-border);
@@ -972,19 +965,11 @@ body:has(.login-main) {
   padding-block: 30px;
 }
 
-.assistant-grid {
-  display: grid;
-  gap: 18px;
-}
-
 .assistant-form,
 .assistant-form label,
 .assistant-answer,
 .source-list,
-.source-list li,
-.talk-controls,
-.conversation-footer,
-.voice-choice {
+.source-list li {
   display: grid;
   gap: 10px;
 }
@@ -1004,7 +989,7 @@ body:has(.login-main) {
 
 .assistant-answer summary,
 .email-disclosure > summary,
-.live-captions summary {
+.pip-captions summary {
   padding-block: 8px;
 }
 
@@ -1030,8 +1015,7 @@ body:has(.login-main) {
 }
 
 .memo-tools > div,
-.email-disclosure,
-.conversation-footer {
+.email-disclosure {
   border-top: 1px solid var(--border);
   padding-top: 12px;
 }
@@ -1075,7 +1059,7 @@ body:has(.login-main) {
   margin-bottom: 12px;
 }
 
-.live-captions > div {
+.pip-captions > div {
   display: grid;
   gap: 16px;
   max-height: 20rem;
@@ -1083,9 +1067,442 @@ body:has(.login-main) {
   padding-block: 12px;
 }
 
-.live-captions strong {
+.pip-captions strong {
   display: block;
   margin-bottom: 6px;
+}
+
+
+/* ---------- Pip: the firefly chat ---------- */
+.pip-sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  width: 100%;
+  max-width: none;
+  height: min(88dvh, 780px);
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 -12px 40px -12px rgba(0, 0, 0, 0.35);
+  z-index: 40;
+}
+
+.pip-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.pip-sheet::backdrop {
+  background: rgba(59, 42, 26, 0.28);
+}
+
+@media (prefers-color-scheme: dark) {
+  .pip-sheet::backdrop {
+    background: rgba(10, 8, 30, 0.55);
+  }
+}
+
+@media (min-width: 900px) {
+  .pip-sheet {
+    inset: 0 0 0 auto;
+    width: 420px;
+    height: 100dvh;
+    border-radius: 0;
+    border-left: 1px solid var(--border);
+    box-shadow: -12px 0 40px -16px rgba(0, 0, 0, 0.35);
+  }
+
+  /* The page stays usable beside the docked panel. */
+  html.pip-docked body {
+    padding-right: 420px;
+  }
+
+  .pip-grab {
+    display: none;
+  }
+}
+
+.pip-grab {
+  width: 40px;
+  height: 5px;
+  flex: none;
+  margin: 8px auto 0;
+  border-radius: 3px;
+  background: var(--border);
+}
+
+.pip-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pip-who {
+  flex: 1;
+  min-width: 0;
+}
+
+.pip-who h2 {
+  font-size: 19px;
+  line-height: 1.2;
+}
+
+.pip-who h2:focus {
+  outline: none;
+}
+
+.pip-who .note {
+  font-size: 13px;
+}
+
+.btn.icon {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.pip-avatar {
+  display: block;
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+
+.pip-avatar.small {
+  width: 32px;
+  height: 32px;
+}
+
+.pip-avatar img,
+.pip-fly img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.pip-body {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pip-foot {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px max(16px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+}
+
+.pip-talk {
+  width: 100%;
+  padding: 13px 16px;
+  font-size: 16px;
+}
+
+.pip-type {
+  display: flex;
+  gap: 8px;
+}
+
+.pip-type input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  color: var(--text);
+  background: var(--inset);
+  border: 1px solid var(--input-border);
+  border-radius: var(--r-ctl);
+}
+
+.pip-type .btn {
+  width: 44px;
+  padding: 0;
+}
+
+.pip-call-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.pip-call-buttons .btn {
+  flex: 1 1 0;
+  padding-block: 12px;
+}
+
+.pip-ai-note {
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* Pip's states. The jar's waveform is you; Pip's glow is the AI. */
+.pip-hero {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 8px 0 4px;
+  text-align: center;
+}
+
+.pip-fly {
+  position: relative;
+  width: 120px;
+  height: 120px;
+}
+
+.pip-hero.compact .pip-fly {
+  width: 72px;
+  height: 72px;
+}
+
+.pip-halo {
+  position: absolute;
+  inset: -20%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 40% 60%,
+    rgba(255, 226, 122, 0.85) 0%,
+    rgba(255, 226, 122, 0) 62%
+  );
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pip-hero[data-phase="idle"] .pip-fly img {
+  animation: float 4s ease-in-out infinite;
+}
+
+.pip-hero[data-phase="listening"] .pip-fly img {
+  transform: rotate(-10deg) translateX(-6px);
+  filter: brightness(0.92);
+  transition: transform 0.4s;
+}
+
+.pip-hero[data-phase="thinking"] .pip-halo,
+.pip-hero[data-phase="connecting"] .pip-halo {
+  animation: pip-think 2.2s ease-in-out infinite;
+}
+
+.pip-hero[data-phase="speaking"] .pip-halo {
+  opacity: calc(0.15 + var(--pip-level, 0) * 0.85);
+}
+
+.pip-hero[data-phase="speaking"] .pip-fly img {
+  filter: brightness(calc(0.95 + var(--pip-level, 0) * 0.2));
+}
+
+@keyframes pip-think {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+.pip-state {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.pip-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.pip-suggest button {
+  padding: 8px 12px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+}
+
+.pip-yourwave {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+}
+
+.pip-yourwave i {
+  width: 4px;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--amber);
+  transform: scaleY(calc(0.12 + 0.88 * var(--lv)));
+  transition: transform 0.08s linear;
+}
+
+.pip-you {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 10px 14px;
+  background: var(--secondary);
+  border-radius: var(--r-card) var(--r-card) 2px var(--r-card);
+}
+
+.pip-msg {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.pip-bubble {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  min-width: 0;
+}
+
+.pip-bubble > p {
+  line-height: 1.6;
+}
+
+.pip-sources {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.pip-source {
+  display: grid;
+  gap: 2px;
+  padding: 8px 12px;
+  color: inherit;
+  text-decoration: none;
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--amber);
+  border-radius: var(--r-ctl);
+}
+
+.pip-source b {
+  font: 700 14px var(--font-display);
+  color: var(--link);
+  overflow-wrap: anywhere;
+}
+
+.pip-source q {
+  font-size: 14px;
+}
+
+.pip-source small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.pip-bubble audio {
+  width: 100%;
+}
+
+.pip-settings h3 {
+  font-size: 17px;
+}
+
+.pip-voices {
+  display: grid;
+  gap: 6px;
+}
+
+.pip-voice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  cursor: pointer;
+}
+
+.pip-voice:has(input:checked) {
+  border-color: var(--amber);
+  box-shadow: inset 0 0 0 1px var(--amber);
+}
+
+.pip-voice:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.pip-voice span {
+  flex: 1;
+  font-weight: 600;
+}
+
+.pip-voice svg {
+  color: var(--amber);
+}
+
+.pip-chip {
+  position: fixed;
+  right: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px 8px 8px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.35);
+}
+
+.pip-chip .pip-avatar {
+  width: 40px;
+  height: 40px;
+}
+
+.pip-chip-text {
+  display: grid;
+  text-align: left;
+  line-height: 1.25;
+}
+
+.pip-chip-text b {
+  font: 800 15px var(--font-display);
+}
+
+.pip-chip-text small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.pip-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--glow);
+  box-shadow: 0 0 8px var(--glow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pip-hero[data-phase="thinking"] .pip-halo,
+  .pip-hero[data-phase="connecting"] .pip-halo {
+    opacity: 0.6;
+  }
 }
 
 @media (max-width: 640px) {
