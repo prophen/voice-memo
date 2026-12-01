@@ -1,3 +1,4 @@
+import { reserveModelOperation } from "~/server/services/model-usage";
 import type { ConversationTurn } from "~/lib/conversation";
 import "server-only";
 import { createHash } from "node:crypto";
@@ -47,13 +48,15 @@ export async function jsonCompletion(instruction: string, data: unknown) {
   });
   return JSON.parse(response.choices[0]?.message.content ?? "{}") as unknown;
 }
-export async function library(ownerId: string) {
+export async function library(ownerId: string, preferredStart = "", preferredEnd = "") {
   return query<Source>(
-    "SELECT id, title, created_at, updated_at, transcript FROM memos WHERE owner_id = ? AND status = 'ready' AND transcript IS NOT NULL ORDER BY created_at DESC, id DESC",
-    [ownerId],
+    `SELECT id, title, created_at, updated_at, substr(transcript, 1, 12000) AS transcript
+     FROM memos WHERE owner_id = ? AND status = 'ready' AND transcript IS NOT NULL
+     ORDER BY (created_at >= ? AND created_at < ?) DESC, created_at DESC, id DESC LIMIT 96`,
+    [ownerId, preferredStart, preferredEnd],
   );
 }
-// Examine every transcript, including older pages. Batches bound model context;
+// Search the selected excerpts within a fixed model-input budget;
 // exact-quote validation prevents fabricated evidence and foreign memo citations.
 export async function answerFromMemos(
   question: string,
@@ -87,9 +90,11 @@ export async function answerFromMemos(
     batch = [];
     size = 0;
   }
+  let remaining = 96000;
   for (const source of sources) {
-    for (let start = 0; start < source.transcript.length; start += 11000) {
-      const text = source.transcript.slice(start, start + 12000);
+    for (let start = 0; start < source.transcript.length && remaining > 0; start += 11000) {
+      const text = source.transcript.slice(start, start + Math.min(remaining, 12000));
+      remaining -= text.length;
       if (size + text.length > 24000) await collect();
       batch.push({ id: source.id, createdAt: source.created_at, text });
       size += text.length;
@@ -147,7 +152,7 @@ export async function dailyDigest(
   end: string,
   timezone: string,
 ) {
-  const sources = await library(ownerId);
+  const sources = await library(ownerId, start, end);
   const yesterday = sources.filter(
     (s) => s.created_at >= start && s.created_at < end,
   );
@@ -167,6 +172,7 @@ export async function dailyDigest(
     );
     if (cached?.fingerprint === fingerprint)
       return JSON.parse(cached.content) as Answer;
+    await reserveModelOperation(ownerId);
     const result = await answerFromMemos(
       `Give a warm, short morning recap of memos created from ${start} (inclusive) to ${end} (exclusive). Then mention at most three possible loose threads from earlier memos, checking newer memos for follow-ups. Clearly distinguish yesterday's recap from older loose threads. Do not present older events as yesterday's.`,
       sources,

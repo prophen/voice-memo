@@ -1,3 +1,4 @@
+import { reserveModelOperation } from "~/server/services/model-usage";
 import "server-only";
 import { logFailure } from "../diagnostics";
 import { TRPCError } from "@trpc/server";
@@ -35,6 +36,7 @@ export function memoView(row: MemoRow) {
     status: row.status,
     error: row.error,
     durationMs: row.duration_ms,
+    audioContentType: row.audio_content_type,
     title: row.title,
     summary: row.summary,
     tags: parsed.success ? parsed.data : [],
@@ -74,6 +76,7 @@ export async function processMemo(id: string, ownerId: string) {
   if (!memo) return memoView(await getMemo(id, ownerId));
   let step = "read-audio";
   try {
+    await reserveModelOperation(ownerId);
     let transcript = memo.transcript;
     if (!transcript) {
       const buffer = await readAudio(memo.audio_key, memo.audio_bytes);
@@ -116,6 +119,7 @@ export async function processMemo(id: string, ownerId: string) {
 }
 
 export function processingErrorMessage(error: unknown) {
+  if (error instanceof TRPCError && error.code === "TOO_MANY_REQUESTS") return error.message;
   if (error instanceof Error && error.message === "No speech was transcribed.")
     return "No speech was detected. Play your recording to check it, then record again with the correct microphone selected.";
   return "Your recording is saved, but processing did not finish. Please retry shortly. You can still play or download the original audio.";

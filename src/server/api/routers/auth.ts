@@ -1,4 +1,4 @@
-import { TRPCError } from "@trpc/server";
+import { logFailure } from "~/server/diagnostics";
 import { z } from "zod";
 import { readSessionCookie, sessionCookie } from "~/lib/session";
 import { authAction } from "~/server/services/auth";
@@ -10,10 +10,6 @@ const email = z
   .max(254)
   .transform((v) => v.toLowerCase());
 const password = z.string().min(8).max(256);
-// Bound memory and total traffic for this single hosting container. Provider
-// limits additionally persist across deploys and enforce account lockouts.
-let attempts = 0;
-let windowStart = 0;
 export const authRouter = createTRPCRouter({
   submit: publicProcedure
     .input(
@@ -36,15 +32,6 @@ export const authRouter = createTRPCRouter({
       ]),
     )
     .mutation(async ({ input, ctx }) => {
-      if (Date.now() - windowStart > 60_000) {
-        attempts = 0;
-        windowStart = Date.now();
-      }
-      if (++attempts > 30)
-        throw new TRPCError({
-          code: "TOO_MANY_REQUESTS",
-          message: "Too many attempts. Wait one minute and try again.",
-        });
       const result = await authAction(input.action, input);
       if (result.token)
         ctx.responseHeaders?.append("set-cookie", sessionCookie(result.token));
@@ -53,7 +40,13 @@ export const authRouter = createTRPCRouter({
   logout: publicProcedure.mutation(async ({ ctx }) => {
     const token = readSessionCookie(ctx.headers.get("cookie"));
     // Revoke copied tokens as well as clearing this browser's cookie.
-    if (token) await authAction("logout", { token, everywhere: true });
+    if (token) {
+      try {
+        await authAction("logout", { token, everywhere: true });
+      } catch (error) {
+        logFailure("logout-revocation", error);
+      }
+    }
     ctx.responseHeaders?.append("set-cookie", sessionCookie("", true));
     return { ok: true };
   }),

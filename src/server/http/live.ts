@@ -1,3 +1,5 @@
+import { TRPCError } from "@trpc/server";
+import { reserveModelOperation } from "~/server/services/model-usage";
 import { z } from "zod";
 import { routeUser, boundedBody } from "../route-auth";
 import { getOpenAI } from "../openai";
@@ -19,6 +21,7 @@ export async function serveLive(request: Request) {
     const limit = attempts.get(user.id) ?? { count: 0, until: now + 60000 };
     if (++limit.count > 6) return new Response("Please wait a minute before starting another conversation.", { status: 429, headers });
     attempts.set(user.id, limit);
+    await reserveModelOperation(user.id);
     const result = await getOpenAI().live.create({
       session: {
         model: runtimeEnv("OPENAI_LIVE_MODEL") ?? "gpt-live-1.1",
@@ -31,6 +34,8 @@ export async function serveLive(request: Request) {
     }, { signal: request.signal });
     return Response.json({ session: { id: result.session.id }, transport: { sdp: result.transport.sdp } }, { status: 201, headers });
   } catch (error) {
+    if (error instanceof TRPCError && error.code === "TOO_MANY_REQUESTS")
+      return new Response(error.message, { status: 429, headers });
     logFailure("live-session", error);
     return new Response("Could not connect to GPT-Live. Please try again, or type your question.", { status: 502, headers });
   }

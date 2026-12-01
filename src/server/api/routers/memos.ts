@@ -1,3 +1,4 @@
+import { reserveModelOperation } from "~/server/services/model-usage";
 import { conversationHistory } from "~/lib/conversation";
 import {
   answerFromMemos,
@@ -37,6 +38,42 @@ type Action = {
   content: string;
   created_at: string;
 };
+async function cleanupAudio(
+  id: string,
+  ownerId: string,
+  removed: { audio_key: string } | undefined,
+  requireExisting: boolean,
+) {
+  const memo =
+    removed ??
+    (
+      await query<{ audio_key: string | null }>(
+        "SELECT audio_key FROM cancelled_user_uploads WHERE id = ? AND owner_id = ? AND NOT EXISTS (SELECT 1 FROM memos WHERE id = ?)",
+        [id, ownerId, id],
+      )
+    )[0];
+  if (!memo && requireExisting)
+    throw new TRPCError({ code: "NOT_FOUND", message: "Memo not found." });
+  if (memo?.audio_key) {
+    try {
+      await getHarakumo().storage.deleteObject(
+        resourceId("HARAKUMO_BUCKET_ID"),
+        memo.audio_key,
+      );
+      await query(
+        "UPDATE cancelled_user_uploads SET audio_key = NULL WHERE id = ? AND owner_id = ?",
+        [id, ownerId],
+      );
+    } catch (error) {
+      logFailure("delete-storage-cleanup", error, id);
+      throw new TRPCError({
+        code: "BAD_GATEWAY",
+        message:
+          "Recording cleanup failed. Retry the deletion.",
+      });
+    }
+  }
+}
 const generateOnce = singleFlight<Action>();
 export const memosRouter = createTRPCRouter({
   shared: publicProcedure
@@ -58,14 +95,16 @@ export const memosRouter = createTRPCRouter({
         timezone: z.string().max(100),
       }),
     )
-    .mutation(async ({ input, ctx }) =>
-      answerFromMemos(
+    .mutation(async ({ input, ctx }) => {
+      const sources = await library(ctx.user.id);
+      if (sources.length) await reserveModelOperation(ctx.user.id);
+      return answerFromMemos(
         input.question,
-        await library(ctx.user.id),
+        sources,
         `Current UTC time: ${new Date().toISOString()}. User timezone: ${input.timezone}. Interpret relative dates using that timezone.`,
         input.history,
-      ),
-    ),
+      );
+    }),
   digest: protectedProcedure
     .input(
       z
@@ -101,6 +140,7 @@ export const memosRouter = createTRPCRouter({
           code: "PRECONDITION_FAILED",
           message: "Wait for this memo to finish processing.",
         });
+      await reserveModelOperation(ctx.user.id);
       const reminder = z
         .object({
           title: z.string().min(1).max(160),
@@ -144,35 +184,7 @@ export const memosRouter = createTRPCRouter({
       "DELETE FROM memos WHERE id = ? AND owner_id = ? RETURNING audio_key",
       [input.id, ctx.user.id],
     );
-    const memo =
-      removed ??
-      (
-        await query<{ audio_key: string | null }>(
-          "SELECT audio_key FROM cancelled_user_uploads WHERE id = ? AND owner_id = ? AND NOT EXISTS (SELECT 1 FROM memos WHERE id = ?)",
-          [input.id, ctx.user.id, input.id],
-        )
-      )[0];
-    if (!memo)
-      throw new TRPCError({ code: "NOT_FOUND", message: "Memo not found." });
-    if (memo.audio_key) {
-      try {
-        await getHarakumo().storage.deleteObject(
-          resourceId("HARAKUMO_BUCKET_ID"),
-          memo.audio_key,
-        );
-        await query(
-          "UPDATE cancelled_user_uploads SET audio_key = NULL WHERE id = ? AND owner_id = ?",
-          [input.id, ctx.user.id],
-        );
-      } catch (error) {
-        logFailure("delete-storage-cleanup", error, input.id);
-        throw new TRPCError({
-          code: "BAD_GATEWAY",
-          message:
-            "The note and public link are removed, but the recording could not be deleted from storage. Press Delete permanently again to retry cleanup.",
-        });
-      }
-    }
+    await cleanupAudio(input.id, ctx.user.id, removed, true);
     return { ok: true };
   }),
   email: protectedProcedure
@@ -300,16 +312,7 @@ export const memosRouter = createTRPCRouter({
         "DELETE FROM memos WHERE id = ? AND owner_id = ? AND status IN ('uploading','error') AND transcript IS NULL RETURNING audio_key",
         [input.id, ctx.user.id],
       );
-      if (removed) {
-        try {
-          await getHarakumo().storage.deleteObject(
-            resourceId("HARAKUMO_BUCKET_ID"),
-            removed.audio_key,
-          );
-        } catch (error) {
-          logFailure("discard-storage-cleanup", error, input.id);
-        }
-      }
+      await cleanupAudio(input.id, ctx.user.id, removed, false);
       return { ok: true };
     }),
   confirmUpload: protectedProcedure
@@ -387,6 +390,7 @@ export const memosRouter = createTRPCRouter({
               code: "PRECONDITION_FAILED",
               message: "Wait for this memo to finish processing.",
             });
+          await reserveModelOperation(ctx.user.id);
           let content: string;
           try {
             content = await transform(memo.transcript, input.kind);

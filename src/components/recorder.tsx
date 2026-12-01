@@ -443,6 +443,7 @@ export function Recorder({
           <AudioPlayer
             key={capture.url}
             src={capture.url}
+            contentType={capture.contentType}
             durationMs={capture.durationMs}
             label="Preview recording"
           />

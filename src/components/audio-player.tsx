@@ -9,11 +9,13 @@ import { durationLabel, MAX_AUDIO_BYTES } from "~/lib/memo";
 export function AudioPlayer({
   src,
   durationMs,
+  contentType,
   label,
   onError,
 }: {
   src: string;
   durationMs: number;
+  contentType: string;
   label: string;
   onError?: () => void;
 }) {
@@ -43,6 +45,7 @@ export function AudioPlayer({
   // Returns true when a repaired copy was swapped in.
   async function repairDuration(audio: HTMLAudioElement, force = false) {
     if (
+      !contentType.startsWith("audio/webm") ||
       attempted.current ||
       (!force && Number.isFinite(audio.duration) && audio.duration > 0)
     )

@@ -8,6 +8,7 @@ db.exec(await readFile('migrations/001_initial.sql', 'utf8'));
 db.exec('ALTER TABLE memos ADD COLUMN owner_id TEXT');
 db.exec(await readFile('migrations/002_accounts.sql', 'utf8'));
 db.exec(await readFile('migrations/003_delight.sql', 'utf8'));
+db.exec(await readFile('migrations/004_model_usage.sql', 'utf8'));
 const objects = new Map();
 const emails = [];
 const authCalls = [];

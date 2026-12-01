@@ -1,3 +1,5 @@
+import { TRPCError } from "@trpc/server";
+import { reserveModelOperation } from "~/server/services/model-usage";
 import { z } from "zod";
 import { routeUser, boundedBody } from "../route-auth";
 import { getOpenAI, transcribe } from "../openai";
@@ -43,6 +45,7 @@ export async function serveVoice(request: Request) {
       return new Response("Invalid voice request", { status: 400, headers });
     }
     if ("text" in data) {
+      await reserveModelOperation(user.id);
       const speech = await getOpenAI().audio.speech.create({
         model: runtimeEnv("OPENAI_TTS_MODEL") ?? "gpt-4o-mini-tts",
         voice: "marin",
@@ -88,6 +91,7 @@ export async function serveVoice(request: Request) {
         uploaded.size,
         2 * 1024 * 1024,
       );
+      await reserveModelOperation(user.id);
       const text = await transcribe(
         audio,
         uploaded.key.split("/").pop()!,
@@ -101,6 +105,8 @@ export async function serveVoice(request: Request) {
         .catch((error: unknown) => logFailure("question-audio-cleanup", error));
     }
   } catch (error) {
+    if (error instanceof TRPCError && error.code === "TOO_MANY_REQUESTS")
+      return new Response(error.message, { status: 429, headers });
     logFailure("voice", error);
     return new Response(
       "Voice processing failed. Please try again; you can also type your question.",

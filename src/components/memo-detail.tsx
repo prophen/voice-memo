@@ -182,6 +182,7 @@ export function MemoDetail({ id }: { id: string }) {
               <AudioPlayer
                 key={audioUrl}
                 src={audioUrl}
+                contentType={data.audioContentType}
                 durationMs={data.durationMs}
                 label="Original audio"
                 onError={() => setPlaybackFailed(true)}

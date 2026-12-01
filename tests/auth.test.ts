@@ -100,3 +100,14 @@ it("distinguishes bad credentials from a service authorization failure", async (
   action.mockResolvedValue({ ok: false, status: 403, json: async () => ({ code: "scope_missing", error: "private details" }) });
   await expect(authAction("login", {})).rejects.toMatchObject({ code: "BAD_GATEWAY", message: "Sign-in is temporarily unavailable. Please try again shortly." });
 });
+
+it("clears the browser session when the revocation service is unavailable", async () => {
+  action.mockRejectedValue(new Error("unavailable"));
+  const responseHeaders = new Headers();
+  const api = appRouter.createCaller({
+    headers: new Headers({ cookie: "memo_account=signed.account.token" }),
+    responseHeaders,
+  });
+  await api.auth.logout();
+  expect(responseHeaders.get("set-cookie")).toContain("Max-Age=0");
+});

@@ -138,7 +138,7 @@ export function MemoAssistant() {
     <div className="assistant-grid">
       <section className="panel side" aria-labelledby="ask-heading">
         <h2 id="ask-heading" tabIndex={-1}>Ask your memos</h2>
-        <p className="note">A conversation with your thoughts, with memos to back it up.</p>
+        <p className="note">Answers draw on excerpts from your most recent processed memos.</p>
         <TalkButton
           disabled={ask.isPending}
           onBusy={(value) => { setTalkBusy(value); if (value) setAnswerVersion((version) => version + 1); }}

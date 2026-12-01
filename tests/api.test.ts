@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("~/server/services/model-usage", () => ({ reserveModelOperation: vi.fn() }));
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   mail: vi.fn(),
@@ -237,7 +238,7 @@ describe("upload retry safety", () => {
     expect(mocks.presign).not.toHaveBeenCalled();
   });
   it("does not remove a memo after another request has claimed it", async () => {
-    mocks.query.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    mocks.query.mockResolvedValue([]);
     const api = await caller();
     expect(await api.memos.discardUpload({ id })).toEqual({ ok: true });
     expect(mocks.query.mock.calls[0]?.[1]).toEqual([id, "alice", id, "alice"]);

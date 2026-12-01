@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("~/server/services/model-usage", () => ({ reserveModelOperation: vi.fn() }));
 const mocks = vi.hoisted(() => ({ user: vi.fn(), create: vi.fn() }));
 vi.mock("~/server/route-auth", async (original) => ({ ...await original<object>(), routeUser: mocks.user }));
 vi.mock("~/server/openai", () => ({ getOpenAI: () => ({ live: { create: mocks.create } }) }));
