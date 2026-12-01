@@ -1,10 +1,10 @@
-# Deployed no-sleep migration
+# Edge runtime
 
-Use one edge worker with embedded static assets, retaining tRPC and all current data resources. Keep remote session verification for immediate revocation. Keep the Next build and a frozen deployment-183 artifact for rollback. The migration brief alone did not authorize deployment; the user subsequently explicitly authorized the production edge cutover. Shared-link audio and embeddings are not introduced as part of this hosting change; existing share links remain text-only. See EDGE-MIGRATION.md for verified behavior and outstanding live gates.
+Use one edge worker with embedded static assets, retaining tRPC and all current data resources. Keep remote session verification for immediate revocation. Keep the Next build and a frozen copy of the last server package for rollback. Shared-link audio and embeddings are not introduced as part of this hosting change; existing share links remain text-only. See EDGE-MIGRATION.md for verified behavior and rollback.
 
 # Current release decisions
 
-The requested feature expansion supersedes the earlier maintenance scope below. Use batched transcript evidence retrieval with exact-quote and source-ID validation, keeping current owner-scoped SQLite and direct OpenAI calls. Generate morning recaps on app open with a persistent text cache rather than adding a scheduler to the sleeping Hobby container. Require deliberate public-link creation and make links revocable. Route playback through the authenticated server so browser CORS cannot block duration repair. Use an atomic deletion trigger and retryable recording cleanup.
+This feature expansion supersedes the earlier maintenance scope below. Use batched transcript evidence retrieval with exact-quote and source-ID validation, keeping current owner-scoped SQLite and direct OpenAI calls. Generate morning recaps on app open with a persistent text cache rather than adding a scheduler to the sleeping Hobby container. Require deliberate public-link creation and make links revocable. Route playback through the authenticated server so browser CORS cannot block duration repair. Use an atomic deletion trigger and retryable recording cleanup.
 
 # Decisions
 

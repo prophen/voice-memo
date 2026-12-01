@@ -35,4 +35,4 @@ Share tokens are random UUIDs. Public pages select only title, summary, transcri
 
 ## Live edge build
 
-The candidate uses the same schema and cookies with a static SPA and one worker. Question recordings now use signed Storage PUTs and owner-bound expiring tickets. Audio is streamed rather than buffered for playback. Digest dates use Pacific local midnights and on-demand cache checks without an interval. The user authorized the cutover; production is now the edge worker. The former Next build is preserved for rollback.
+The edge build uses the same schema and cookies with a static SPA and one worker. Question recordings now use signed Storage PUTs and owner-bound expiring tickets. Audio is streamed rather than buffered for playback. Digest dates use Pacific local midnights and on-demand cache checks without an interval. Production now runs on the edge worker. The former Next build is preserved for rollback.
