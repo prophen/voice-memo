@@ -227,14 +227,26 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  // Pip "speaks" while its voice is audible; a short hold avoids flicker.
+  // Pip "speaks" while its voice is audible. Hysteresis keeps the state
+  // steady: it starts after a short run of sound and holds through the
+  // natural pauses between Pip's words and sentences.
   useEffect(() => {
     if (!call.active) return;
     let frame = 0;
-    let lastLoud = 0;
+    let smooth = 0;
+    let loudSince = 0;
+    let lastLoud = -Infinity;
+    let current = false;
     const loop = (now: number) => {
-      if (levels().pip > 0.18) lastLoud = now;
-      const next = now - lastLoud < 450;
+      smooth += (levels().pip - smooth) * 0.2;
+      if (smooth > 0.16) {
+        loudSince ||= now;
+        lastLoud = now;
+      } else loudSince = 0;
+      const next = current
+        ? now - lastLoud < 1200
+        : loudSince > 0 && now - loudSince > 150;
+      current = next;
       setSpeaking((was) => (was === next ? was : next));
       frame = requestAnimationFrame(loop);
     };
