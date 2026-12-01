@@ -40,12 +40,13 @@ export function AudioPlayer({
       if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
     };
   }, []);
-  async function repairDuration(audio: HTMLAudioElement) {
+  // Returns true when a repaired copy was swapped in.
+  async function repairDuration(audio: HTMLAudioElement, force = false) {
     if (
       attempted.current ||
-      (Number.isFinite(audio.duration) && audio.duration > 0)
+      (!force && Number.isFinite(audio.duration) && audio.duration > 0)
     )
-      return;
+      return false;
     attempted.current = true;
     const signal = controller.current?.signal;
     try {
@@ -54,16 +55,19 @@ export function AudioPlayer({
           ? AbortSignal.any([signal, AbortSignal.timeout(45000)])
           : AbortSignal.timeout(45000),
       });
-      if (!response.ok) return;
+      if (!response.ok) return false;
       const blob = await response.blob();
-      if (!blob.type.includes("webm") || blob.size > MAX_AUDIO_BYTES) return;
+      if (!blob.type.includes("webm") || blob.size > MAX_AUDIO_BYTES)
+        return false;
       const fixed = await fixWebmDuration(blob, durationMs, { logger: false });
-      if (signal?.aborted || fixed === blob) return;
+      if (signal?.aborted || fixed === blob) return false;
       const url = URL.createObjectURL(fixed);
       objectUrl.current = url;
       setRepaired(url);
+      return true;
     } catch {
       /* Playback can still use the original and the recorded length. */
+      return false;
     }
   }
   return (
@@ -139,7 +143,19 @@ export function AudioPlayer({
             if (timer.current) clearTimeout(timer.current);
             setLoadState("ready");
           }}
-          onError={() => {
+          onError={(event) => {
+            // Safari rejects MediaRecorder WebM that lacks a duration before
+            // loadedmetadata fires, so try the repaired copy once first.
+            const element = event.currentTarget;
+            if (!repaired && !attempted.current) {
+              void repairDuration(element, true).then((swapped) => {
+                if (swapped) return;
+                if (timer.current) clearTimeout(timer.current);
+                setLoadState("error");
+                onError?.();
+              });
+              return;
+            }
             if (timer.current) clearTimeout(timer.current);
             setLoadState("error");
             onError?.();

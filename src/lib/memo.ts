@@ -1,11 +1,14 @@
 import { z } from "zod";
 export const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 export const MAX_DURATION_MS = 15 * 60 * 1000;
+// Recording preference order. MP4/AAC first: every browser can play it back,
+// including iPhone Safari, which fails on MediaRecorder WebM. Browsers that
+// can't record MP4 (Firefox) fall back to WebM or Ogg.
 export const audioTypes = [
+  "audio/mp4;codecs=mp4a.40.2",
+  "audio/mp4",
   "audio/webm;codecs=opus",
   "audio/webm",
-  "audio/mp4",
-  "audio/mp4;codecs=mp4a.40.2",
   "audio/ogg;codecs=opus",
   "audio/ogg",
 ] as const;
