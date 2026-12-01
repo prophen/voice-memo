@@ -4,6 +4,7 @@ import { Link } from "~/components/navigation";
 import { api } from "~/trpc/react";
 import { digestDay } from "~/lib/digest-day";
 import { useSpeech } from "~/components/use-speech";
+import { usePipVoice } from "~/components/pip/pip-provider";
 import type { Answer } from "~/server/services/assistant";
 
 export function SpokenAnswer({
@@ -13,7 +14,10 @@ export function SpokenAnswer({
   result: Answer;
   disabled?: boolean;
 }) {
-  const { audio, busy, error, speak, failed } = useSpeech(result.answer);
+  const { audio, busy, error, speak, failed } = useSpeech(
+    result.answer,
+    usePipVoice(),
+  );
   return (
     <div className="assistant-answer">
       <p className="transcript-text">{result.answer}</p>

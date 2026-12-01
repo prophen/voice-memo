@@ -60,6 +60,10 @@ type PipContext = {
 };
 
 const Ctx = createContext<PipContext | null>(null);
+/** Pip's chosen voice, or the default outside the provider. */
+export function usePipVoice(): LiveVoice {
+  return useContext(Ctx)?.voice ?? "marin";
+}
 export function usePip() {
   const value = useContext(Ctx);
   if (!value) throw new Error("usePip must be used inside PipProvider");

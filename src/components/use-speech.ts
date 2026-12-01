@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import type { LiveVoice } from "~/lib/live";
 
 /** Generates spoken audio for text on request; returns a paused player URL. */
-export function useSpeech(text: string) {
+export function useSpeech(text: string, voice: LiveVoice = "marin") {
   const [audio, setAudio] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -24,7 +25,7 @@ export function useSpeech(text: string) {
       const response = await fetch("/api/voice", {
         method: "POST",
         headers: { "content-type": "application/json", "x-voice-memo": "1" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, voice }),
         signal: AbortSignal.any([
           controller.signal,
           AbortSignal.timeout(120000),
