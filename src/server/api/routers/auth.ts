@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { logFailure } from "~/server/diagnostics";
 import { z } from "zod";
 import { readSessionCookie, sessionCookie } from "~/lib/session";
@@ -44,7 +45,19 @@ export const authRouter = createTRPCRouter({
       try {
         await authAction("logout", { token, everywhere: true });
       } catch (error) {
-        logFailure("logout-revocation", error);
+        // The service rejected the token itself (expired, already revoked):
+        // nothing is left to revoke, so finish signing out.
+        const tokenRejected =
+          error instanceof TRPCError && error.code === "BAD_REQUEST";
+        if (!tokenRejected) {
+          // Revocation didn't happen. Keep the cookie so the person can retry
+          // instead of believing copied tokens were revoked.
+          logFailure("logout-revocation", error);
+          throw new TRPCError({
+            code: "BAD_GATEWAY",
+            message: "Could not sign out everywhere. Please try again.",
+          });
+        }
       }
     }
     ctx.responseHeaders?.append("set-cookie", sessionCookie("", true));

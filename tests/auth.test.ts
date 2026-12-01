@@ -37,7 +37,13 @@ it("keeps login tokens out of the response and in a secure cookie", async () => 
   expect(responseHeaders.get("set-cookie")).toContain("Secure");
   expect(action).toHaveBeenCalledWith(
     "https://harakumo.com/api/auth-pools/21",
-    expect.objectContaining({ cache: "no-store", headers: { authorization: "Bearer test-auth-secret", "content-type": "application/json" } }),
+    expect.objectContaining({
+      cache: "no-store",
+      headers: {
+        authorization: "Bearer test-auth-secret",
+        "content-type": "application/json",
+      },
+    }),
   );
 });
 it("does not expose provider errors or distinguish absent accounts on reset requests", async () => {
@@ -95,19 +101,75 @@ it("revokes tokens before clearing the session on sign out", async () => {
 });
 
 it("distinguishes bad credentials from a service authorization failure", async () => {
-  action.mockResolvedValue({ ok: false, status: 401, json: async () => ({ code: "invalid_credentials" }) });
-  await expect(authAction("login", {})).rejects.toMatchObject({ code: "BAD_REQUEST", message: "The email or password was not recognized. Check your saved password, or use Reset password." });
-  action.mockResolvedValue({ ok: false, status: 403, json: async () => ({ code: "scope_missing", error: "private details" }) });
-  await expect(authAction("login", {})).rejects.toMatchObject({ code: "BAD_GATEWAY", message: "Sign-in is temporarily unavailable. Please try again shortly." });
+  action.mockResolvedValue({
+    ok: false,
+    status: 401,
+    json: async () => ({ code: "invalid_credentials" }),
+  });
+  await expect(authAction("login", {})).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    message:
+      "The email or password was not recognized. Check your saved password, or use Reset password.",
+  });
+  action.mockResolvedValue({
+    ok: false,
+    status: 403,
+    json: async () => ({ code: "scope_missing", error: "private details" }),
+  });
+  await expect(authAction("login", {})).rejects.toMatchObject({
+    code: "BAD_GATEWAY",
+    message: "Sign-in is temporarily unavailable. Please try again shortly.",
+  });
 });
 
-it("clears the browser session when the revocation service is unavailable", async () => {
-  action.mockRejectedValue(new Error("unavailable"));
+it.each([
+  [
+    "the network fails",
+    () => action.mockRejectedValue(new Error("unavailable")),
+  ],
+  [
+    "the service errors",
+    () =>
+      action.mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: async () => ({}),
+      }),
+  ],
+  [
+    "the service is rate limited",
+    () =>
+      action.mockResolvedValue({
+        ok: false,
+        status: 429,
+        json: async () => ({}),
+      }),
+  ],
+])(
+  "keeps the session and reports an error when revocation fails because %s",
+  async (_, fail) => {
+    fail();
+    const responseHeaders = new Headers();
+    const api = appRouter.createCaller({
+      headers: new Headers({ cookie: "memo_account=signed.account.token" }),
+      responseHeaders,
+    });
+    await expect(api.auth.logout()).rejects.toBeTruthy();
+    expect(responseHeaders.get("set-cookie")).toBeNull();
+  },
+);
+
+it("finishes signing out when the token was already invalid", async () => {
+  action.mockResolvedValue({
+    ok: false,
+    status: 401,
+    json: async () => ({ code: "invalid_token" }),
+  });
   const responseHeaders = new Headers();
   const api = appRouter.createCaller({
-    headers: new Headers({ cookie: "memo_account=signed.account.token" }),
+    headers: new Headers({ cookie: "memo_account=expired.account.token" }),
     responseHeaders,
   });
-  await api.auth.logout();
+  expect(await api.auth.logout()).toEqual({ ok: true });
   expect(responseHeaders.get("set-cookie")).toContain("Max-Age=0");
 });
