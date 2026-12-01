@@ -1,0 +1,12 @@
+@font-face {
+  font-family: Nunito;
+  src: url("../app/fonts/nunito-latin.woff2") format("woff2");
+  font-weight: 700 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: Inter;
+  src: url("../app/fonts/inter-latin.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}

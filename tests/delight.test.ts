@@ -1,0 +1,145 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { calendarFile } from "../src/lib/calendar";
+import { audioRange } from "../src/lib/audio-range";
+const mocks = vi.hoisted(() => ({ completion: vi.fn(), query: vi.fn() }));
+vi.mock("~/server/openai", () => ({
+  models: { text: "test" },
+  getOpenAI: () => ({ chat: { completions: { create: mocks.completion } } }),
+}));
+vi.mock("~/server/db", () => ({ query: mocks.query }));
+import { answerFromMemos, dailyDigest } from "../src/server/services/assistant";
+const source = {
+  id: "one",
+  title: "Demo",
+  created_at: "2026-11-29T12:00:00.000Z",
+  updated_at: "2026-11-29T12:00:00.000Z",
+  transcript: "Prepare the Harakumo demo next week.",
+};
+const response = (data: unknown) => ({
+  choices: [{ message: { content: JSON.stringify(data) } }],
+});
+beforeEach(() => vi.resetAllMocks());
+describe("grounded voice answers", () => {
+  it("discards invented quotes and IDs before answering", async () => {
+    mocks.completion.mockResolvedValue(
+      response({
+        evidence: [
+          { id: "someone-else", quote: source.transcript, relevance: 10 },
+          { id: "one", quote: "An invented plan", relevance: 10 },
+        ],
+      }),
+    );
+    const answer = await answerFromMemos("demo?", [source], "today");
+    expect(answer.sources).toEqual([]);
+    expect(mocks.completion).toHaveBeenCalledTimes(1);
+  });
+  it("returns exact citations and passes dates to final synthesis", async () => {
+    mocks.completion
+      .mockResolvedValueOnce(
+        response({
+          evidence: [{ id: "one", quote: source.transcript, relevance: 10 }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        response({
+          answer: "You planned a demo next week.",
+          sourceIds: ["one"],
+        }),
+      );
+    const answer = await answerFromMemos("demo?", [source], "today");
+    expect(answer.sources[0]).toMatchObject({
+      id: "one",
+      quote: source.transcript,
+    });
+    expect(JSON.stringify(mocks.completion.mock.calls[1])).toContain(
+      source.created_at,
+    );
+  });
+  it("uses follow-up history for retrieval and synthesis but still requires memo evidence", async () => {
+    const history = [{ question: "What was my demo plan?", answer: "Prepare the Harakumo demo." }];
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [{ id: "one", quote: source.transcript, relevance: 10 }] }))
+      .mockResolvedValueOnce(response({ answer: "Next week.", sourceIds: ["one"] }));
+    const result = await answerFromMemos("When was that?", [source], "today", history);
+    expect(result.sources[0]?.id).toBe("one");
+    for (const call of mocks.completion.mock.calls) expect(JSON.stringify(call)).toContain("What was my demo plan?");
+    mocks.completion.mockResolvedValue(response({ evidence: [] }));
+    expect((await answerFromMemos("When was that?", [source], "today", history)).sources).toEqual([]);
+  });
+  it("rejects a final citation outside retrieved evidence", async () => {
+    mocks.completion
+      .mockResolvedValueOnce(
+        response({
+          evidence: [{ id: "one", quote: source.transcript, relevance: 10 }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        response({ answer: "Wrong", sourceIds: ["foreign"] }),
+      );
+    await expect(answerFromMemos("demo?", [source], "today")).rejects.toThrow(
+      "grounded",
+    );
+  });
+  it("searches beyond the first page and chunks long transcripts", async () => {
+    const sources = Array.from({ length: 60 }, (_, i) => ({
+      ...source,
+      id: String(i),
+      transcript: "a".repeat(1500),
+    }));
+    mocks.completion.mockResolvedValue(response({ evidence: [] }));
+    await answerFromMemos("anything", sources, "today");
+    expect(mocks.completion.mock.calls.length).toBeGreaterThan(1);
+    const requests = JSON.stringify(mocks.completion.mock.calls);
+    expect(requests).toContain("59");
+  });
+  it("does not generate or bill for an empty yesterday", async () => {
+    mocks.query.mockResolvedValue([
+      { ...source, created_at: "2026-11-28T12:00:00.000Z" },
+    ]);
+    const result = await dailyDigest(
+      "alice",
+      "2026-11-29T00:00:00.000Z",
+      "2026-11-30T00:00:00.000Z",
+      "UTC",
+    );
+    expect(result.sources).toEqual([]);
+    expect(mocks.completion).not.toHaveBeenCalled();
+  });
+});
+describe("calendar exports", () => {
+  it("escapes event injection, uses UTC, and folds UTF-8 lines", () => {
+    const ics = calendarFile(
+      "Call, then; plan\nEND:VEVENT",
+      "é".repeat(100),
+      "2026-12-01T09:00:00-08:00",
+      "test",
+    );
+    expect(ics).toContain("DTSTART:20261201T170000Z");
+    expect(ics).toContain("DTEND:20261201T173000Z");
+    expect(ics).toContain("SUMMARY:Call\\, then\\; plan\\nEND:VEVENT");
+    expect(ics).toContain("TRIGGER:-PT10M");
+    for (const line of ics.split("\r\n"))
+      expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75);
+  });
+  it("rejects invalid dates", () =>
+    expect(() => calendarFile("x", "", "invalid", "id")).toThrow());
+});
+describe("audio ranges", () => {
+  it("supports full, open-ended, bounded and suffix requests", () => {
+    expect(audioRange(null, 100)).toBeNull();
+    expect(audioRange("bytes=0-1", 100)).toEqual({ start: 0, end: 1 });
+    expect(audioRange("bytes=50-", 100)).toEqual({ start: 50, end: 99 });
+    expect(audioRange("bytes=-20", 100)).toEqual({ start: 80, end: 99 });
+    expect(audioRange("bytes=0-999", 100)).toEqual({ start: 0, end: 99 });
+  });
+  it("rejects invalid and unsatisfiable ranges", () => {
+    for (const header of [
+      "bytes=100-",
+      "bytes=9-2",
+      "bytes=-0",
+      "bytes=-",
+      "bytes=0-1,5-6",
+    ])
+      expect(audioRange(header, 100)).toBe(false);
+  });
+});

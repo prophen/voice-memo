@@ -1,0 +1,229 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { Brand } from "./brand";
+import { useQueryClient } from "@tanstack/react-query";
+import { api } from "~/trpc/react";
+type Mode = "login" | "signup" | "verify-email" | "reset-password";
+export function Login({
+  configurationError,
+}: {
+  configurationError: string | null;
+}) {
+  const queryClient = useQueryClient();
+  const utils = api.useUtils();
+  const [mode, setMode] = useState<Mode>("login");
+  const emailInput = useRef<HTMLInputElement>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [message, setMessage] = useState("");
+  const submit = api.auth.submit.useMutation();
+  const labels = {
+    login: "Sign in",
+    signup: "Create account",
+    "verify-email": "Verify email",
+    "reset-password": "Reset password",
+  };
+  const title = labels[mode];
+  useEffect(() => {
+    document.title = `${title} · Thoughtjar`;
+  }, [title]);
+  async function sendCode(action: "forgot-password" | "send-verification") {
+    setMessage("");
+    try {
+      await submit.mutateAsync({ action, email });
+      setMessage(
+        "If this address has an account, a code will arrive shortly. Codes expire after 15 minutes.",
+      );
+    } catch {
+      /* Mutation renders the safe error. */
+    }
+  }
+  return (
+    <main id="main" className="login-main">
+      <Brand stacked />
+      <h1>{labels[mode]}</h1>
+      <p className="note">
+        Your recordings, transcripts and drafts are private to your account.
+        {mode === "signup" && " Verify your email after creating your account."}
+        {mode === "verify-email" &&
+          " Enter the six-digit code from your email."}
+        {mode === "reset-password" &&
+          " Request an email code to choose a new password."}
+      </p>
+      <form
+        className="login-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setMessage("");
+          try {
+            if (mode === "verify-email")
+              await submit.mutateAsync({ action: mode, email, code });
+            else if (mode === "reset-password")
+              await submit.mutateAsync({
+                action: mode,
+                email,
+                password,
+                code,
+              });
+            else await submit.mutateAsync({ action: mode, email, password });
+            setPassword("");
+            if (mode === "signup") {
+              setMode("verify-email");
+              await sendCode("send-verification");
+              return;
+            }
+            if (mode === "login" || mode === "reset-password") {
+              try {
+                await queryClient.fetchQuery({
+                  queryKey: ["verify-login"],
+                  queryFn: () => utils.client.auth.me.query(),
+                  staleTime: 0,
+                });
+              } catch {
+                setMode("verify-email");
+                setMessage(
+                  "Verify your email to open your library. Request a code below.",
+                );
+                return;
+              }
+            }
+            queryClient.clear();
+            window.location.replace("/");
+          } catch {
+            /* Mutation renders the safe error. */
+          }
+        }}
+      >
+        <label htmlFor="email">Email</label>
+        <input
+          ref={emailInput}
+          id="email"
+          type="email"
+          autoComplete="email"
+          required
+          maxLength={254}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          disabled={submit.isPending}
+        />
+        {mode !== "verify-email" && (
+          <>
+            <label htmlFor="password">
+              {mode === "reset-password" ? "New password" : "Password"}
+            </label>
+            <input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              autoComplete={
+                mode === "login" ? "current-password" : "new-password"
+              }
+              required
+              minLength={8}
+              maxLength={256}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              disabled={submit.isPending}
+            />
+            <button
+              type="button"
+              className="link-btn"
+              aria-pressed={showPassword}
+              onClick={() => setShowPassword(!showPassword)}
+            >
+              {showPassword ? "Hide password" : "Show password"}
+            </button>
+          </>
+        )}
+        {(mode === "verify-email" || mode === "reset-password") && (
+          <>
+            <label htmlFor="code">Six-digit email code</label>
+            <input
+              id="code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9]{6}"
+              required
+              maxLength={6}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              disabled={submit.isPending}
+            />
+            <button
+              type="button"
+              className="link-btn"
+              disabled={submit.isPending || !email}
+              onClick={() =>
+                void sendCode(
+                  mode === "verify-email"
+                    ? "send-verification"
+                    : "forgot-password",
+                )
+              }
+            >
+              Send a code
+            </button>
+          </>
+        )}
+        <button
+          className="btn primary"
+          disabled={submit.isPending || !!configurationError}
+        >
+          {submit.isPending ? "Please wait…" : labels[mode]}
+        </button>
+        {mode === "verify-email" && (
+          <button
+            type="button"
+            className="link-btn"
+            disabled={submit.isPending}
+            onClick={() => {
+              setEmail("");
+              setCode("");
+              setMessage("");
+              submit.reset();
+              emailInput.current?.focus();
+            }}
+          >
+            Use a different email
+          </button>
+        )}
+        {submit.error && (
+          <p className="error-text" role="alert">
+            {submit.error.message}
+          </p>
+        )}
+        {message && (
+          <p className="note" role="status">
+            {message}
+          </p>
+        )}
+        {configurationError && (
+          <p className="error-text" role="status">
+            {configurationError}
+          </p>
+        )}
+      </form>
+      <nav aria-label="Account options" className="turn-buttons">
+        {(Object.keys(labels) as Mode[])
+          .filter((v) => v !== mode)
+          .map((v) => (
+            <button
+              key={v}
+              className="link-btn"
+              disabled={submit.isPending}
+              onClick={() => {
+                setMode(v);
+                setPassword("");
+                setCode("");
+                setMessage("");
+                submit.reset();
+              }}
+            >
+              {labels[v]}
+            </button>
+          ))}
+      </nav>
+    </main>
+  );
+}

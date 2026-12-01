@@ -1,0 +1,9 @@
+.qodo/
+tests/
+docs/
+coverage/
+assets/
+README.md
+*.tsbuildinfo
+.prettiercache
+design-explorations/
