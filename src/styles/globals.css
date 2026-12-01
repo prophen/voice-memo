@@ -80,8 +80,8 @@
   color-scheme: light dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
+  & {
     --page: var(--night-900);
     --panel: var(--night);
     --sunken: #3a2f86;
@@ -118,6 +118,49 @@
   .timecode {
     color: var(--glow);
     text-shadow: 0 0 20px rgba(255, 226, 122, 0.35);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    & {
+      --page: var(--night-900);
+      --panel: var(--night);
+      --sunken: #3a2f86;
+      --inset: var(--night-900);
+      --border: rgba(255, 248, 236, 0.12);
+      --input-border: rgba(255, 248, 236, 0.22);
+      --text: var(--cream);
+      --muted: var(--night-muted);
+      --secondary: rgba(227, 141, 36, 0.2);
+      --secondary-text: #f7be72;
+      --chip: rgba(255, 226, 122, 0.14);
+      --chip-text: var(--glow);
+      --link: var(--glow);
+      --focus: var(--glow);
+      --danger-text: #ffa08f;
+      --quote-fill: var(--night);
+      --quote-text: var(--glow);
+      --quote-shadow:
+        0 0 0 1px rgba(255, 226, 122, 0.35),
+        0 0 40px -14px rgba(255, 226, 122, 0.55);
+      --highlight: rgba(255, 226, 122, 0.13);
+      --scrub-track: var(--sunken);
+      --card-shadow: 0 12px 32px -14px rgba(0, 0, 0, 0.6);
+    }
+
+    body {
+      background: radial-gradient(
+        1200px 600px at 70% -60px,
+        #2a2170,
+        transparent 70%
+      );
+    }
+
+    .timecode {
+      color: var(--glow);
+      text-shadow: 0 0 20px rgba(255, 226, 122, 0.35);
+    }
   }
 }
 
@@ -1105,7 +1148,6 @@ body:has(.login-main) {
   margin-bottom: 6px;
 }
 
-
 /* ---------- Pip: the firefly chat ---------- */
 .pip-open-btn {
   gap: 6px;
@@ -1160,9 +1202,17 @@ body:has(.login-main) {
   background: rgba(59, 42, 26, 0.28);
 }
 
-@media (prefers-color-scheme: dark) {
+:root[data-theme="dark"] {
   .pip-sheet::backdrop {
     background: rgba(10, 8, 30, 0.55);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    .pip-sheet::backdrop {
+      background: rgba(10, 8, 30, 0.55);
+    }
   }
 }
 
@@ -2051,9 +2101,52 @@ body:has(.login-main) {
 }
 
 /* In dark mode the page is already night-blue; lift Pip's band so it reads. */
-@media (prefers-color-scheme: dark) {
+:root[data-theme="dark"] {
   .landing-pip {
     background: var(--night);
     border-block: 1px solid rgba(255, 226, 122, 0.18);
   }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    .landing-pip {
+      background: var(--night);
+      border-block: 1px solid rgba(255, 226, 122, 0.18);
+    }
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+.theme-toggle {
+  flex-shrink: 0;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 8px;
+}
+.theme-toggle .theme-sun {
+  display: none;
+}
+:root[data-theme="dark"] .theme-toggle .theme-sun {
+  display: block;
+}
+:root[data-theme="dark"] .theme-toggle .theme-moon {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme-toggle .theme-sun {
+    display: block;
+  }
+  :root:not([data-theme="light"]) .theme-toggle .theme-moon {
+    display: none;
+  }
+}
+.login-theme {
+  display: flex;
+  justify-content: flex-end;
 }

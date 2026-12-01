@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "~/trpc/react";
 import { LogOut, Settings } from "lucide-react";
 import { Link } from "./navigation";
+import { ThemeToggle } from "./theme-toggle";
 import { Brand } from "./brand";
 import { PipBoundary } from "./pip/pip-provider";
 import { PipButton, PipSheet } from "./pip/pip-sheet";
@@ -31,6 +32,7 @@ export function Shell({
         <div className="wrap topbar-inner">
           <Brand />
           <div className="topbar-actions">
+            <ThemeToggle />
             <PipButton />
             <Link className="btn small" href="/settings" aria-label="Settings">
               <Settings size={18} aria-hidden="true" />

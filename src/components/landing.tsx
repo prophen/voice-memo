@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Link } from "~/components/navigation";
 import { BrandImage } from "~/components/brand-image";
+import { ThemeToggle } from "./theme-toggle";
 import { Brand } from "./brand";
 import { Firefly } from "./mascot";
 import { sampleMemo } from "~/lib/sample-memo";
@@ -170,6 +171,7 @@ export function Landing() {
         <div className="wrap-wide topbar-inner">
           <Brand />
           <nav className="topbar-actions" aria-label="Main">
+            <ThemeToggle />
             <a className="landing-navlink" href="#how">
               How it works
             </a>
