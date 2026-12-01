@@ -7,7 +7,7 @@ vi.mock("~/server/openai", () => ({
   getOpenAI: () => ({ chat: { completions: { create: mocks.completion } } }),
 }));
 vi.mock("~/server/db", () => ({ query: mocks.query }));
-import { answerFromMemos, dailyDigest } from "../src/server/services/assistant";
+import { answerFromMemos, asksForLatest, dailyDigest } from "../src/server/services/assistant";
 const source = {
   id: "one",
   title: "Demo",
@@ -65,6 +65,41 @@ describe("grounded voice answers", () => {
     for (const call of mocks.completion.mock.calls) expect(JSON.stringify(call)).toContain("What was my demo plan?");
     mocks.completion.mockResolvedValue(response({ evidence: [] }));
     expect((await answerFromMemos("When was that?", [source], "today", history)).sources).toEqual([]);
+  });
+  it("answers 'my last memo' from the newest memo even when the extractor skips it", async () => {
+    const older = {
+      ...source,
+      id: "layout",
+      title: "Layout Issues in App Testing",
+      created_at: "2026-12-01T08:00:00.000Z",
+      transcript: "So I'm testing the app. Something happened to the layout.",
+    };
+    const newest = {
+      ...source,
+      id: "demo",
+      title: "Demo Recording of ThoughtJar Features",
+      created_at: "2026-12-01T18:20:00.000Z",
+      transcript: "Okay, so I'm here to record a demo of ThoughtJar.",
+    };
+    mocks.completion
+      .mockResolvedValueOnce(
+        response({ evidence: [{ id: "layout", quote: older.transcript, relevance: 8 }] }),
+      )
+      .mockResolvedValueOnce(response({ answer: "Your demo.", sourceIds: ["demo"] }));
+    const question = "user: is there a theme?\nassistant: Not really.\nuser: Um, what was my last memo about";
+    const answer = await answerFromMemos(question, [older, newest], "today");
+    expect(answer.sources[0]).toMatchObject({ id: "demo", quote: newest.transcript });
+    const extraction = JSON.stringify(mocks.completion.mock.calls[0]);
+    expect(extraction).toContain('\\"recency\\":1');
+    const synthesis = JSON.stringify(mocks.completion.mock.calls[1]);
+    expect(synthesis).toContain("Demo Recording of ThoughtJar Features");
+  });
+  it("only treats explicit latest-memo questions as recency lookups", () => {
+    expect(asksForLatest("what was my last memo about")).toBe(true);
+    expect(asksForLatest("summarize my most recent notes")).toBe(true);
+    expect(asksForLatest("the one I just recorded")).toBe(true);
+    expect(asksForLatest("what did I say last week")).toBe(false);
+    expect(asksForLatest("user: my latest memo?\nassistant: ok\nuser: any job leads?")).toBe(false);
   });
   it("rejects a final citation outside retrieved evidence", async () => {
     mocks.completion
