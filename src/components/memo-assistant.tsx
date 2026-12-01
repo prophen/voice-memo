@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "~/components/navigation";
 import { api } from "~/trpc/react";
 import { digestDay } from "~/lib/digest-day";
@@ -24,7 +24,7 @@ export function SpokenAnswer({
       {!!result.sources.length && (
         <details>
           <summary>
-            From {result.sources.length}{" "}
+            Cited {result.sources.length}{" "}
             {result.sources.length === 1 ? "memo" : "memos"}
           </summary>
           <ul className="source-list">
@@ -73,30 +73,42 @@ export function SpokenAnswer({
 export function MorningRewind() {
   // A new voice re-mounts the answer, so Listen speaks in that voice.
   const voice = usePipVoice();
-  const lastDay = useRef("");
-  const digest = api.memos.digest.useMutation();
-  const { mutate: getDigest } = digest;
+  const [day, setDay] = useState<ReturnType<typeof digestDay> | null>(null);
   useEffect(() => {
     function refresh() {
-      const input = digestDay();
-      if (lastDay.current === input.end) return;
-      lastDay.current = input.end;
-      getDigest(input);
+      const next = digestDay();
+      setDay((previous) =>
+        previous?.end === next.end && previous.timezone === next.timezone
+          ? previous
+          : next,
+      );
     }
     refresh();
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, [getDigest]);
+  }, []);
+  const digest = api.memos.digest.useQuery(
+    day ?? { start: "", end: "", timezone: "UTC" },
+    {
+      enabled: !!day,
+      staleTime: 24 * 60 * 60 * 1000,
+      gcTime: 24 * 60 * 60 * 1000,
+      refetchOnWindowFocus: false,
+      retry: false,
+    },
+  );
   return (
     <section className="panel side" aria-labelledby="digest-heading">
       <h2 id="digest-heading">Your morning rewind</h2>
       <p className="note">
-        Yesterday’s thoughts (Pacific time), plus possible loose threads.
+        {day
+          ? `Your thoughts from ${new Date(day.start).toLocaleDateString(undefined, { timeZone: day.timezone, month: "long", day: "numeric", year: "numeric" })} (${day.timezone}).`
+          : "Your previous day’s thoughts."}
       </p>
-      {digest.isPending && <p role="status">Putting your recap together…</p>}
+      {digest.isFetching && <p role="status">Putting your recap together…</p>}
       {digest.data && (
         <SpokenAnswer
-          key={`${digest.submittedAt}-${voice}`}
+          key={`${digest.dataUpdatedAt}-${voice}`}
           result={digest.data}
         />
       )}
@@ -107,8 +119,8 @@ export function MorningRewind() {
       )}
       <button
         className="link-btn"
-        disabled={digest.isPending}
-        onClick={() => getDigest(digestDay())}
+        disabled={digest.isFetching}
+        onClick={() => void digest.refetch()}
       >
         Refresh recap
       </button>

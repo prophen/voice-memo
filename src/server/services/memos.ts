@@ -43,12 +43,17 @@ export function memoView(row: MemoRow) {
     pullQuote: row.pull_quote,
     mood: row.mood ?? null,
     energy: row.energy ?? null,
-    canRetry:
-      row.status === "error" ||
-      row.status === "uploading" ||
-      (row.status === "processing" &&
-        Date.parse(row.updated_at) < Date.now() - PROCESSING_LEASE_MS),
+    canRetry: canRetry(row),
   };
+}
+/** Uploaded but never finished processing: the owner needs to retry it. */
+export function canRetry(row: Pick<MemoRow, "status" | "updated_at">) {
+  return (
+    row.status === "error" ||
+    row.status === "uploading" ||
+    (row.status === "processing" &&
+      Date.parse(row.updated_at) < Date.now() - PROCESSING_LEASE_MS)
+  );
 }
 export async function getMemo(id: string, ownerId: string) {
   const [memo] = await query<MemoRow>(

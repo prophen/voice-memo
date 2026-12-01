@@ -32,10 +32,17 @@ export function AudioPlayer({
   const attempted = useRef(false);
   const objectUrl = useRef<string | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const errorCallback = useRef(onError);
+  useEffect(() => {
+    errorCallback.current = onError;
+  }, [onError]);
   useEffect(() => {
     const abort = new AbortController();
     controller.current = abort;
-    timer.current = setTimeout(() => setLoadState("error"), 45000);
+    timer.current = setTimeout(() => {
+      setLoadState("error");
+      errorCallback.current?.();
+    }, 45000);
     return () => {
       abort.abort();
       if (timer.current) clearTimeout(timer.current);
@@ -80,12 +87,15 @@ export function AudioPlayer({
           type="button"
           className="play-btn"
           aria-label={playing ? "Pause" : "Play"}
-          disabled={loadState !== "ready"}
+          disabled={loadState === "error"}
           onClick={() => {
             const element = audio.current;
             if (!element) return;
             if (element.paused)
-              void element.play().catch(() => setLoadState("error"));
+              void element.play().catch(() => {
+                setLoadState("error");
+                onError?.();
+              });
             else element.pause();
           }}
         >
@@ -134,7 +144,7 @@ export function AudioPlayer({
             if (Number.isFinite(value) && value > 0) setActualDuration(value);
           }}
           controls
-          preload="metadata"
+          preload="auto"
           src={repaired ?? src}
           aria-label={label}
           onLoadedMetadata={(event) => {

@@ -1,7 +1,9 @@
 "use client";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "~/trpc/react";
-import { LogOut } from "lucide-react";
+import { LogOut, Settings } from "lucide-react";
+import { Link } from "./navigation";
+import { ThemeToggle } from "./theme-toggle";
 import { Brand } from "./brand";
 import { PipBoundary } from "./pip/pip-provider";
 import { PipButton, PipSheet } from "./pip/pip-sheet";
@@ -30,7 +32,12 @@ export function Shell({
         <div className="wrap topbar-inner">
           <Brand />
           <div className="topbar-actions">
+            <ThemeToggle />
             <PipButton />
+            <Link className="btn small" href="/settings" aria-label="Settings">
+              <Settings size={18} aria-hidden="true" />
+              <span>Settings</span>
+            </Link>
             <button
               className="btn small sign-out"
               aria-label={
@@ -59,7 +66,8 @@ export function Shell({
       {children}
       <footer className="footer">
         <div className="wrap">
-          Thoughtjar. Private to your account. Recordings up to 15 minutes.
+          Thoughtjar. Private to your account. Recordings up to 15 minutes.{" "}
+          <Link href="/privacy">Privacy policy</Link>
         </div>
       </footer>
       <PipSheet />

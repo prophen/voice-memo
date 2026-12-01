@@ -11,7 +11,7 @@ import {
 import { api } from "~/trpc/react";
 import { LiveConversation } from "~/lib/live-conversation";
 import { liveVoices, type LiveCaption, type LiveVoice } from "~/lib/live";
-import type { ConversationTurn } from "~/lib/conversation";
+import { MEMO_DELETING_EVENT, type ConversationTurn } from "~/lib/conversation";
 import type { Answer } from "~/server/services/assistant";
 import { approach } from "./smooth";
 
@@ -129,6 +129,7 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const history = useRef<ConversationTurn[]>([]);
   const nextId = useRef(1);
+  const conversationVersion = useRef(0);
   const audio = useRef<HTMLAudioElement>(null);
   const live = useRef<LiveConversation | null>(null);
   const context = useRef<AudioContext | null>(null);
@@ -177,7 +178,7 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
   const addTurn = useCallback((question: string, answer: Answer) => {
     history.current = [
       ...history.current,
-      { question, answer: answer.answer },
+      { question, answer: answer.answer, sourceIds: answer.sources.map((source) => source.id) },
     ].slice(-6);
     setMessages((list) =>
       [
@@ -193,10 +194,12 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
     (question: string, onAnswered?: () => void) => {
       const text = question.trim();
       if (!text || ask.isPending) return;
+      const version = conversationVersion.current;
       ask.mutate(
         { question: text, history: history.current, timezone: timezone() },
         {
           onSuccess: (answer) => {
+            if (version !== conversationVersion.current) return;
             addTurn(text, answer);
             onAnswered?.();
           },
@@ -319,11 +322,24 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
       );
   }, []);
   const newConversation = useCallback(() => {
+    conversationVersion.current++;
+    live.current?.dispose();
+    live.current = null;
     history.current = [];
+    setCaptions([]);
     setMessages([]);
     ask.reset();
     setView("chat");
   }, [ask]);
+
+  useEffect(() => {
+    const reset = () => {
+      newConversation();
+      setCall({ ...idleCall, status: "Memo library changed. Start a new conversation to continue." });
+    };
+    window.addEventListener(MEMO_DELETING_EVENT, reset);
+    return () => window.removeEventListener(MEMO_DELETING_EVENT, reset);
+  }, [newConversation]);
 
   // End a live call when the page is hidden, as before, and on unmount.
   useEffect(() => {

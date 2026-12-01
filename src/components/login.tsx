@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { Link } from "./navigation";
+import { ThemeToggle } from "./theme-toggle";
 import { Brand } from "./brand";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "~/trpc/react";
@@ -45,6 +47,7 @@ export function Login({
   }
   return (
     <main id="main" className="login-main">
+      <div className="login-theme"><ThemeToggle /></div>
       <Brand stacked />
       <h1>{labels[mode]}</h1>
       <p className="note">
@@ -227,6 +230,7 @@ export function Login({
             </button>
           ))}
       </nav>
+      <Link href="/privacy">Privacy policy</Link>
     </main>
   );
 }

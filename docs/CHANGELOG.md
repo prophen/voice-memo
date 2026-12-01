@@ -2,6 +2,14 @@
 
 Newest first.
 
+## Weekly jar recorder
+
+- The recorder card now puts the jar beside the controls instead of stacking everything in the middle.
+- Each memo you record this week becomes a firefly in the jar. Newer ones glow brighter, and memos that never finished processing flicker until you retry them.
+- Weeks start Monday. Past weeks' jars sit on a shelf above your memos; tap one to see that week.
+- Upload audio is now a quiet link, and the jar shows only the live waveform while you record.
+- Deleting a memo now resets Pip's conversation and closes any voice session.
+
 ## Edge runtime
 
 - Moved production from a sleeping Node server container to a static React UI plus a same-origin edge worker, so the app no longer has a cold-start page.

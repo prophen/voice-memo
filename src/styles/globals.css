@@ -80,8 +80,8 @@
   color-scheme: light dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
+  & {
     --page: var(--night-900);
     --panel: var(--night);
     --sunken: #3a2f86;
@@ -118,6 +118,49 @@
   .timecode {
     color: var(--glow);
     text-shadow: 0 0 20px rgba(255, 226, 122, 0.35);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    & {
+      --page: var(--night-900);
+      --panel: var(--night);
+      --sunken: #3a2f86;
+      --inset: var(--night-900);
+      --border: rgba(255, 248, 236, 0.12);
+      --input-border: rgba(255, 248, 236, 0.22);
+      --text: var(--cream);
+      --muted: var(--night-muted);
+      --secondary: rgba(227, 141, 36, 0.2);
+      --secondary-text: #f7be72;
+      --chip: rgba(255, 226, 122, 0.14);
+      --chip-text: var(--glow);
+      --link: var(--glow);
+      --focus: var(--glow);
+      --danger-text: #ffa08f;
+      --quote-fill: var(--night);
+      --quote-text: var(--glow);
+      --quote-shadow:
+        0 0 0 1px rgba(255, 226, 122, 0.35),
+        0 0 40px -14px rgba(255, 226, 122, 0.55);
+      --highlight: rgba(255, 226, 122, 0.13);
+      --scrub-track: var(--sunken);
+      --card-shadow: 0 12px 32px -14px rgba(0, 0, 0, 0.6);
+    }
+
+    body {
+      background: radial-gradient(
+        1200px 600px at 70% -60px,
+        #2a2170,
+        transparent 70%
+      );
+    }
+
+    .timecode {
+      color: var(--glow);
+      text-shadow: 0 0 20px rgba(255, 226, 122, 0.35);
+    }
   }
 }
 
@@ -294,8 +337,14 @@ button:disabled {
 
 .topbar-inner {
   width: calc(100% - 64px);
+  flex-wrap: wrap;
   justify-content: space-between;
   padding-block: 16px;
+}
+
+.topbar-actions {
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 .brand {
@@ -347,11 +396,95 @@ button:disabled {
 
 .recorder {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  /* Equal top and bottom: the firefly's overhang is reserved below. */
-  padding: 30px 28px;
+  padding: 28px 36px;
   border-radius: var(--r-lg);
-  text-align: center;
+}
+
+/* Jar on the left, greeting and controls on the right. */
+.recorder-hero {
+  display: flex;
+  align-items: center;
+  /* The firefly hangs off the jar's top-right corner into this gap. */
+  gap: 64px;
+  min-width: 0;
+}
+
+.recorder-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.recorder-side > * {
+  margin: 0;
+}
+
+.eyebrow {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.recording-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--danger-text);
+}
+
+.recording-eyebrow::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: record-glow 1.8s ease-in-out infinite;
+}
+
+.recorder-heading {
+  font: 800 26px/1.15 var(--font-display);
+}
+
+.recorder-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
+
+.jar-unfinished {
+  color: var(--link);
+  font-weight: 600;
+}
+
+.stage-label:empty {
+  display: none;
+}
+
+.audio-upload {
+  position: relative;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+/* Keep the native picker accessible without its intrinsic width sizing the grid. */
+.audio-upload input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.audio-upload:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .recorder[data-stage="recording"] {
@@ -364,22 +497,11 @@ button:disabled {
     var(--panel);
 }
 
-.transport,
-.empty-recorder {
-  display: grid;
-  justify-items: center;
-  gap: 16px;
-}
-
-.empty-recorder h2 {
-  font-size: 26px;
-}
-
 .recorder-mascot {
   position: relative;
+  flex: none;
   width: 132px;
-  /* Room for the firefly, which sits 22px above the jar's lid, so the
-     space above Pip matches the space below "Record". */
+  /* Room for the firefly, which sits 22px above the jar's lid. */
   margin-top: 22px;
 }
 
@@ -405,6 +527,109 @@ button:disabled {
 .recorder[data-stage="recording"] .jar-wave line {
   transform: scaleY(calc(0.12 + 0.88 * var(--lv)));
   transition: transform 0.08s linear;
+}
+
+/* One thing in the jar at a time: fireflies at rest, and the waveform as
+   the level meter while recording (or at rest when the jar is empty). */
+.jar-wave,
+.jar-fly {
+  transition: opacity 0.3s ease-out;
+}
+
+.recorder:not([data-stage="recording"]) .jar.has-fireflies .jar-wave,
+.recorder[data-stage="recording"] .jar-fly {
+  opacity: 0;
+}
+
+/* One firefly per memo this week; newer memos glow brighter. */
+.jar-fly {
+  opacity: calc(0.4 + 0.6 * var(--glow-level, 1));
+}
+
+.jar-fly-body {
+  fill: color-mix(in srgb, var(--glow), var(--amber) 30%);
+}
+
+.jar-fly-halo {
+  animation: fly-twinkle 3.6s ease-in-out var(--delay, 0s) infinite;
+}
+
+/* Uploaded but never processed: a restless flicker asks for a retry. */
+.jar-fly.unfinished .jar-fly-body {
+  fill: var(--amber);
+}
+
+.jar-fly.unfinished .jar-fly-halo {
+  animation: fly-flicker 1.4s steps(1, end) infinite;
+}
+
+@keyframes fly-twinkle {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes fly-flicker {
+  0%,
+  40%,
+  70% {
+    opacity: 1;
+  }
+  20%,
+  55%,
+  85% {
+    opacity: 0.15;
+  }
+}
+
+/* Past weeks' jars; tapping one filters the memo log to that week. */
+.jar-shelf {
+  margin: -8px 0 16px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.jar-shelf ol {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shelf-jar {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 56px;
+  padding: 8px 6px 6px;
+  border-radius: var(--r-ctl);
+  font-size: 0.75rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.shelf-jar .jar {
+  width: 30px;
+}
+
+.shelf-jar:hover {
+  background: var(--sunken);
+}
+
+.shelf-jar.current {
+  font-weight: 700;
+  color: var(--secondary-text);
+}
+
+.shelf-jar[aria-pressed="true"] {
+  background: var(--secondary);
+  color: var(--secondary-text);
+  font-weight: 700;
 }
 
 .firefly {
@@ -445,8 +670,8 @@ button:disabled {
 }
 
 .rec-btn {
-  width: 84px;
-  height: 84px;
+  width: 72px;
+  height: 72px;
   box-shadow: var(--shadow-warm);
 }
 
@@ -516,6 +741,10 @@ button:disabled {
 
 .log-head h2 {
   font-size: 24px;
+}
+
+.log-head .week-clear {
+  margin-right: auto;
 }
 
 .filter {
@@ -1076,7 +1305,6 @@ body:has(.login-main) {
   margin-bottom: 6px;
 }
 
-
 /* ---------- Pip: the firefly chat ---------- */
 .pip-open-btn {
   gap: 6px;
@@ -1131,9 +1359,17 @@ body:has(.login-main) {
   background: rgba(59, 42, 26, 0.28);
 }
 
-@media (prefers-color-scheme: dark) {
+:root[data-theme="dark"] {
   .pip-sheet::backdrop {
     background: rgba(10, 8, 30, 0.55);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    .pip-sheet::backdrop {
+      background: rgba(10, 8, 30, 0.55);
+    }
   }
 }
 
@@ -1618,7 +1854,38 @@ body:has(.login-main) {
   }
 
   .recorder {
-    padding: 24px 18px;
+    padding: 22px 16px;
+  }
+
+  .recorder-hero {
+    gap: 40px;
+  }
+
+  .recorder-mascot {
+    width: 88px;
+  }
+
+  .recorder-mascot .firefly img {
+    width: 44px;
+    height: 44px;
+  }
+
+  .recorder-mascot .firefly {
+    top: -16px;
+    right: -30px;
+  }
+
+  .recorder-heading {
+    font-size: 20px;
+  }
+
+  .recorder .rec-btn {
+    width: 60px;
+    height: 60px;
+  }
+
+  .recorder .timecode {
+    font-size: 34px;
   }
 
   .log-head {
@@ -2022,9 +2289,52 @@ body:has(.login-main) {
 }
 
 /* In dark mode the page is already night-blue; lift Pip's band so it reads. */
-@media (prefers-color-scheme: dark) {
+:root[data-theme="dark"] {
   .landing-pip {
     background: var(--night);
     border-block: 1px solid rgba(255, 226, 122, 0.18);
   }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    .landing-pip {
+      background: var(--night);
+      border-block: 1px solid rgba(255, 226, 122, 0.18);
+    }
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+.theme-toggle {
+  flex-shrink: 0;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 8px;
+}
+.theme-toggle .theme-sun {
+  display: none;
+}
+:root[data-theme="dark"] .theme-toggle .theme-sun {
+  display: block;
+}
+:root[data-theme="dark"] .theme-toggle .theme-moon {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme-toggle .theme-sun {
+    display: block;
+  }
+  :root:not([data-theme="light"]) .theme-toggle .theme-moon {
+    display: none;
+  }
+}
+.login-theme {
+  display: flex;
+  justify-content: flex-end;
 }

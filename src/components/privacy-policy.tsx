@@ -1,0 +1,53 @@
+import { Link } from "./navigation";
+
+export function PrivacyPolicy() {
+  return (
+    <main id="main" className="wrap page">
+      <Link href="/">← Back to Thoughtjar</Link>
+      <h1>Privacy policy</h1>
+      <section className="panel detail-section">
+        <h2>Your account and recordings</h2>
+        <p>
+          Thoughtjar uses Harakumo to manage your email and password, verify
+          your email address, and help you reset your password. A session cookie
+          keeps you signed in. Signing out ends your sessions on all devices.
+        </p>
+        <p>
+          When you stop recording, Thoughtjar automatically saves your audio.
+          You can also upload an audio file. Harakumo stores the audio and the
+          memo details in your account, including transcripts, summaries, and
+          saved drafts.
+        </p>
+      </section>
+      <section className="panel detail-section">
+        <h2>Transcription and AI features</h2>
+        <p>
+          Thoughtjar sends your audio to OpenAI to create a transcript and uses
+          the transcript to generate a title and summary. When you ask Pip a
+          question or create a draft, OpenAI processes your request and relevant
+          memo text. Voice conversations also send microphone audio to OpenAI,
+          and spoken recaps send text to OpenAI to generate speech.
+        </p>
+        <p>
+          Thoughtjar counts AI requests per account to enforce a daily limit.
+          Your browser stores your preferred speaking voice. You can change it
+          in Settings and manage microphone access in your browser.
+        </p>
+      </section>
+      <section className="panel detail-section">
+        <h2>Sharing and deletion</h2>
+        <p>
+          Anyone with a memo’s share link can read its title, summary,
+          transcript, and featured quote. The original audio stays in your
+          account. You can revoke the link from the memo.
+        </p>
+        <p>
+          If you email a memo, Harakumo delivers the message to the address you
+          enter. You can delete a memo from your library. Deleting a memo or
+          revoking a link still leaves recipients with any copies they already
+          saved.
+        </p>
+      </section>
+    </main>
+  );
+}

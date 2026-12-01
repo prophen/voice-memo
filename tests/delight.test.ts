@@ -7,7 +7,7 @@ vi.mock("~/server/openai", () => ({
   getOpenAI: () => ({ chat: { completions: { create: mocks.completion } } }),
 }));
 vi.mock("~/server/db", () => ({ query: mocks.query }));
-import { answerFromMemos, dailyDigest } from "../src/server/services/assistant";
+import { answerFromMemos, asksForLatest, dailyDigest } from "../src/server/services/assistant";
 const source = {
   id: "one",
   title: "Demo",
@@ -56,7 +56,7 @@ describe("grounded voice answers", () => {
     );
   });
   it("uses follow-up history for retrieval and synthesis but still requires memo evidence", async () => {
-    const history = [{ question: "What was my demo plan?", answer: "Prepare the Harakumo demo." }];
+    const history = [{ question: "What was my demo plan?", answer: "Prepare the Harakumo demo.", sourceIds: [source.id] }];
     mocks.completion
       .mockResolvedValueOnce(response({ evidence: [{ id: "one", quote: source.transcript, relevance: 10 }] }))
       .mockResolvedValueOnce(response({ answer: "Next week.", sourceIds: ["one"] }));
@@ -65,6 +65,57 @@ describe("grounded voice answers", () => {
     for (const call of mocks.completion.mock.calls) expect(JSON.stringify(call)).toContain("What was my demo plan?");
     mocks.completion.mockResolvedValue(response({ evidence: [] }));
     expect((await answerFromMemos("When was that?", [source], "today", history)).sources).toEqual([]);
+  });
+  it("excludes deleted memo answers and dependent follow-ups from model input", async () => {
+    const history = [
+      { question: "Old plan?", answer: "Deleted secret plan.", sourceIds: ["deleted"] },
+      { question: "Compare with that secret plan.", answer: "A comparison.", sourceIds: [source.id] },
+    ];
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [{ id: source.id, quote: source.transcript, relevance: 10 }] }))
+      .mockResolvedValueOnce(response({ answer: "Current memo only.", sourceIds: [source.id] }));
+    await answerFromMemos("What remains?", [source], "today", history);
+    expect(mocks.completion).toHaveBeenCalledTimes(2);
+    for (const call of mocks.completion.mock.calls) {
+      const request = JSON.stringify(call);
+      expect(request).not.toContain("secret plan");
+      expect(request).toContain(source.transcript);
+    }
+  });
+  it("answers 'my last memo' from the newest memo even when the extractor skips it", async () => {
+    const older = {
+      ...source,
+      id: "layout",
+      title: "Layout Issues in App Testing",
+      created_at: "2026-12-01T08:00:00.000Z",
+      transcript: "So I'm testing the app. Something happened to the layout.",
+    };
+    const newest = {
+      ...source,
+      id: "demo",
+      title: "Demo Recording of ThoughtJar Features",
+      created_at: "2026-12-01T18:20:00.000Z",
+      transcript: "Okay, so I'm here to record a demo of ThoughtJar.",
+    };
+    mocks.completion
+      .mockResolvedValueOnce(
+        response({ evidence: [{ id: "layout", quote: older.transcript, relevance: 8 }] }),
+      )
+      .mockResolvedValueOnce(response({ answer: "Your demo.", sourceIds: ["demo"] }));
+    const question = "user: is there a theme?\nassistant: Not really.\nuser: Um, what was my last memo about";
+    const answer = await answerFromMemos(question, [older, newest], "today");
+    expect(answer.sources[0]).toMatchObject({ id: "demo", quote: newest.transcript });
+    const extraction = JSON.stringify(mocks.completion.mock.calls[0]);
+    expect(extraction).toContain('\\"recency\\":1');
+    const synthesis = JSON.stringify(mocks.completion.mock.calls[1]);
+    expect(synthesis).toContain("Demo Recording of ThoughtJar Features");
+  });
+  it("only treats explicit latest-memo questions as recency lookups", () => {
+    expect(asksForLatest("what was my last memo about")).toBe(true);
+    expect(asksForLatest("summarize my most recent notes")).toBe(true);
+    expect(asksForLatest("the one I just recorded")).toBe(true);
+    expect(asksForLatest("what did I say last week")).toBe(false);
+    expect(asksForLatest("user: my latest memo?\nassistant: ok\nuser: any job leads?")).toBe(false);
   });
   it("rejects a final citation outside retrieved evidence", async () => {
     mocks.completion
@@ -91,6 +142,30 @@ describe("grounded voice answers", () => {
     expect(mocks.completion.mock.calls.length).toBeGreaterThan(1);
     const requests = JSON.stringify(mocks.completion.mock.calls);
     expect(requests).toContain("59");
+  });
+  it("reuses the saved recap when today gains memos and excludes today from generation", async () => {
+    let cached: { fingerprint: string; content: string } | undefined;
+    let today = { ...source, id: "today", created_at: "2026-11-30T10:00:00.000Z" };
+    mocks.query.mockImplementation(async (sql: string, args: string[]) => {
+      if (sql.includes("FROM memos")) return [source, today];
+      if (sql.startsWith("SELECT content")) return cached ? [cached] : [];
+      if (sql.startsWith("INSERT INTO daily_digests")) {
+        cached = { fingerprint: args[2]!, content: args[3]! };
+        return [];
+      }
+      return [{ operations: 1 }];
+    });
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [{ id: source.id, quote: source.transcript, relevance: 10 }] }))
+      .mockResolvedValueOnce(response({ answer: "You planned the demo on November 29.", sourceIds: [source.id] }));
+    const first = await dailyDigest("alice", "2026-11-29T00:00:00.000Z", "2026-11-30T00:00:00.000Z", "UTC");
+    today = { ...today, updated_at: "2026-11-30T11:00:00.000Z" };
+    const second = await dailyDigest("alice", "2026-11-29T00:00:00.000Z", "2026-11-30T00:00:00.000Z", "UTC");
+    expect(second).toEqual(first);
+    expect(mocks.completion).toHaveBeenCalledTimes(2);
+    const call = mocks.completion.mock.calls[0]![0] as { messages: { content: string }[] };
+    const request = JSON.parse(call.messages[1]!.content) as { memos: { id: string }[] };
+    expect(request.memos.map((memo) => memo.id)).toEqual([source.id]);
   });
   it("does not generate or bill for an empty yesterday", async () => {
     mocks.query.mockResolvedValue([

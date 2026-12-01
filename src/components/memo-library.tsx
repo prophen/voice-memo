@@ -1,12 +1,27 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "~/components/navigation";
 import { api } from "~/trpc/react";
 import { durationLabel } from "~/lib/memo";
 import { MorningRewind } from "./memo-assistant";
 import { Search } from "lucide-react";
-import { Firefly } from "./mascot";
-import { Recorder } from "./recorder";
+import { Firefly, Jar } from "./mascot";
+import { Recorder, type JarSummary } from "./recorder";
+import { groupWeeks, shelfLabel, type Week } from "~/lib/weeks";
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+function fireflies(week: Week, now: number) {
+  // Oldest first so each firefly keeps its spot as new ones arrive.
+  return [...week.memos].reverse().map((memo) => ({
+    id: memo.id,
+    glow:
+      1 -
+      0.6 *
+        Math.min(1, Math.max(0, now - Date.parse(memo.createdAt)) / WEEK_MS),
+    unfinished: memo.unfinished,
+  }));
+}
 
 const statusLabel: Record<string, string> = {
   processing: "Transcribing…",
@@ -30,10 +45,34 @@ export function MemoLibrary() {
   const utils = api.useUtils();
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
+  const [weekKey, setWeekKey] = useState<number | null>(null);
+  const timeline = api.memos.timeline.useQuery(undefined, {
+    refetchOnWindowFocus: false,
+    retry: false,
+    staleTime: 0,
+  });
+  // Weeks and firefly brightness are measured from when the timeline loaded.
+  const now = timeline.dataUpdatedAt;
+  const weeks = useMemo(
+    () => (timeline.data ? groupWeeks(timeline.data, new Date(now)) : null),
+    [timeline.data, now],
+  );
+  const week = weeks?.find((item) => item.start.getTime() === weekKey);
   const memos = api.memos.list.useQuery(
-    { offset, search },
+    {
+      offset,
+      search,
+      range: week
+        ? { from: week.start.toISOString(), to: week.end.toISOString() }
+        : undefined,
+    },
     { refetchOnWindowFocus: false, retry: false },
   );
+  // Anything that refreshes the log (saves, deletes, retries) refreshes the jars.
+  const { refetch: refetchTimeline } = timeline;
+  useEffect(() => {
+    if (memos.dataUpdatedAt) void refetchTimeline();
+  }, [memos.dataUpdatedAt, refetchTimeline]);
   const all = memos.data?.memos ?? [];
   const [processing, setProcessing] = useState<{
     id: string;
@@ -41,7 +80,7 @@ export function MemoLibrary() {
     createdAt: string;
   } | null>(null);
   const visible =
-    processing && !search && offset === 0
+    processing && !search && offset === 0 && (!week || week === weeks?.[0])
       ? [
           {
             ...processing,
@@ -60,14 +99,69 @@ export function MemoLibrary() {
     if (items) items.push(memo);
     else groups.set(day, [memo]);
   }
-  const empty = !!memos.data && !visible.length && !search && offset === 0;
+  const empty =
+    !!memos.data && !visible.length && !search && !week && offset === 0;
+  const thisWeek = weeks?.[0];
+  const jar: JarSummary | undefined = thisWeek && {
+    fireflies: fireflies(thisWeek, now),
+    unfinished: thisWeek.memos
+      .filter((memo) => memo.unfinished)
+      .map((memo) => memo.id),
+    lastWeek: weeks.length > 1 ? (weeks[1]?.memos.length ?? 0) : null,
+  };
+  const shelf = weeks && weeks.length > 1 && (
+    <nav className="jar-shelf" aria-label="Weekly jars">
+      <ol>
+        {weeks.map((item, index) => {
+          const key = item.start.getTime();
+          const label = index === 0 ? "This week" : shelfLabel(item.start);
+          return (
+            <li key={key}>
+              <button
+                type="button"
+                className={index === 0 ? "shelf-jar current" : "shelf-jar"}
+                aria-pressed={weekKey === key}
+                aria-label={`${index === 0 ? "This week" : `Week of ${label}`}: ${item.memos.length} ${item.memos.length === 1 ? "memo" : "memos"}`}
+                onClick={() => {
+                  setWeekKey(weekKey === key ? null : key);
+                  setOffset(0);
+                }}
+              >
+                <Jar fireflies={fireflies(item, now)} wave={false} />
+                <span>{label}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
   return (
     <main id="main" className="wrap page">
       <h1 className="sr-only">Your memos</h1>
-      <Recorder empty={empty} onProcessing={setProcessing} />
+      <Recorder empty={empty} jar={jar} onProcessing={setProcessing} />
+      <MorningRewind />
       <section aria-labelledby="log-heading">
         <div className="log-head">
-          <h2 id="log-heading">Your memos</h2>
+          <h2 id="log-heading">
+            {week
+              ? week === thisWeek
+                ? "This week"
+                : `Week of ${shelfLabel(week.start)}`
+              : "Your memos"}
+          </h2>
+          {week && (
+            <button
+              type="button"
+              className="link-btn week-clear"
+              onClick={() => {
+                setWeekKey(null);
+                setOffset(0);
+              }}
+            >
+              Show all weeks
+            </button>
+          )}
           <label className="filter">
             <Search size={16} aria-hidden="true" />
             <span className="sr-only">Filter memos</span>
@@ -83,6 +177,7 @@ export function MemoLibrary() {
             />
           </label>
         </div>
+        {shelf}
         <p className="sr-only" aria-live="polite">
           {search && memos.data
             ? `${visible.length} of ${all.length} memos match.`
@@ -110,8 +205,16 @@ export function MemoLibrary() {
             </div>
           ) : empty ? null : !visible.length ? (
             <div className="log-empty">
-              <p role="status">No memos match “{search}”.</p>
-              <button className="link-btn" onClick={() => setSearch("")}>
+              <p role="status">
+                {search ? `No memos match “${search}”.` : "No memos this week."}
+              </p>
+              <button
+                className="link-btn"
+                onClick={() => {
+                  setSearch("");
+                  setWeekKey(null);
+                }}
+              >
                 Clear filter
               </button>
             </div>
@@ -235,7 +338,6 @@ export function MemoLibrary() {
           </nav>
         )}
       </section>
-      <MorningRewind />
     </main>
   );
 }

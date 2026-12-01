@@ -236,10 +236,8 @@ export class LiveConversation {
       this.currentDelegation = null;
       return;
     }
-    const question = this.captions
-      .map((caption) => `${caption.role}: ${caption.text}`)
-      .join("\n")
-      .slice(-2000);
+    // Prior answers belong in source-validated history, not the new question.
+    const question = `user: ${latest}`.slice(-2000);
     this.callbacks.status("Looking through your memos · you can keep talking");
     this.callbacks.lookup?.(true);
     try {

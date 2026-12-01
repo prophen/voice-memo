@@ -23,6 +23,7 @@ import { query } from "~/server/db";
 import { getHarakumo } from "~/server/harakumo";
 import { transform } from "~/server/openai";
 import {
+  canRetry,
   getMemo,
   memoView,
   processMemo,
@@ -32,6 +33,8 @@ import {
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "../trpc";
 import { sharedMemo } from "~/server/services/shares";
 const idInput = z.object({ id: z.string().uuid() });
+// Enough for years of daily memos; only dates and status are returned.
+const TIMELINE_LIMIT = 5000;
 type Action = {
   id: string;
   kind: ActionKind;
@@ -118,7 +121,7 @@ export const memosRouter = createTRPCRouter({
           return duration >= 23 * 3600_000 && duration <= 25 * 3600_000;
         }, "Choose a single local day."),
     )
-    .mutation(({ input, ctx }) =>
+    .query(({ input, ctx }) =>
       dailyDigest(ctx.user.id, input.start, input.end, input.timezone),
     ),
   deleteDraft: protectedProcedure
@@ -324,21 +327,34 @@ export const memosRouter = createTRPCRouter({
         .object({
           offset: z.number().int().min(0).default(0),
           search: z.string().trim().max(200).optional(),
+          // A week from the jar shelf; created_at is stored as ISO UTC.
+          range: z
+            .object({ from: z.string().datetime(), to: z.string().datetime() })
+            .optional(),
         })
         .optional(),
     )
     .query(async ({ input, ctx }) => {
       const term = input?.search;
+      const range = input?.range;
       const searchSql = term
         ? " AND (COALESCE(title, '') || ' ' || COALESCE(summary, '') || ' ' || tags_json || ' ' || COALESCE(transcript, '')) LIKE ? ESCAPE '\\'"
         : "";
+      const rangeSql = range ? " AND created_at >= ? AND created_at < ?" : "";
       const rows = await query<MemoRow>(
         "SELECT id, created_at, updated_at, status, error, duration_ms, title, summary, tags_json, pull_quote, mood, energy FROM memos WHERE owner_id = ?" +
           searchSql +
+          rangeSql +
           " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
         [
           ctx.user.id,
           ...(term ? [`%${term.replace(/[\\%_]/g, "\\$&")}%`] : []),
+          ...(range
+            ? [
+                new Date(range.from).toISOString(),
+                new Date(range.to).toISOString(),
+              ]
+            : []),
           51,
           input?.offset ?? 0,
         ],
@@ -348,6 +364,20 @@ export const memosRouter = createTRPCRouter({
         hasMore: rows.length > 50,
       };
     }),
+  // Every memo's date and whether it needs a retry, for the weekly jars.
+  timeline: protectedProcedure.query(async ({ ctx }) => {
+    const rows = await query<
+      Pick<MemoRow, "id" | "created_at" | "updated_at" | "status">
+    >(
+      "SELECT id, created_at, updated_at, status FROM memos WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+      [ctx.user.id, TIMELINE_LIMIT],
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      createdAt: row.created_at,
+      unfinished: canRetry(row),
+    }));
+  }),
   byId: protectedProcedure.input(idInput).query(async ({ input, ctx }) => {
     const memo = await getMemo(input.id, ctx.user.id);
     const actions = await query<Action>(
