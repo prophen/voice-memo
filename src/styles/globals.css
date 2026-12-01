@@ -304,7 +304,7 @@ button:disabled {
 
 .brand img {
   width: auto;
-  height: 52px;
+  height: 88px;
 }
 
 .brand-stacked {
@@ -312,7 +312,13 @@ button:disabled {
 }
 
 .brand-stacked img {
-  height: 150px;
+  height: 200px;
+}
+
+@media (max-width: 640px) {
+  .brand:not(.brand-stacked) img {
+    height: 72px;
+  }
 }
 
 .sign-out {
