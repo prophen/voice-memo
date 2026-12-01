@@ -77,7 +77,10 @@ function PipHero({
     return () => cancelAnimationFrame(frame);
   }, [phase, levels]);
   return (
-    <div className={`pip-hero${compact ? "compact" : ""}`} data-phase={phase}>
+    <div
+      className={compact ? "pip-hero compact" : "pip-hero"}
+      data-phase={phase}
+    >
       <div className="pip-fly" ref={glow}>
         <span className="pip-halo" aria-hidden="true" />
         <PipArt size={compact ? 72 : 120} />
@@ -128,7 +131,7 @@ function YourWave() {
 }
 
 function PipAnswer({ answer }: { answer: Answer }) {
-  const { setOpen } = usePip();
+  const { minimize } = usePip();
   const { voice } = usePip();
   const { audio, busy, error, speak, failed } = useSpeech(answer.answer, voice);
   return (
@@ -150,7 +153,7 @@ function PipAnswer({ answer }: { answer: Answer }) {
                 className="pip-source"
                 href={`/memos/${source.id}`}
                 // Opening a memo keeps the conversation; Pip minimizes.
-                onClick={() => setOpen(false)}
+                onClick={minimize}
               >
                 <b>{source.title}</b>
                 <q>{source.quote}</q>
@@ -235,7 +238,15 @@ function Chat() {
       {(call.active || typing) && (
         <PipHero phase={phase} compact={!!messages.length}>
           <p className="pip-state" role="status">
-            {call.active ? call.status || phaseText[phase] : phaseText.thinking}
+            {
+              // Speaking, listening and thinking describe Pip right now; the
+              // call status is for connecting and problems.
+              !call.active
+                ? phaseText.thinking
+                : phase === "connecting"
+                  ? call.status || phaseText.connecting
+                  : phaseText[phase]
+            }
           </p>
           {phase === "listening" && !call.muted && <YourWave />}
         </PipHero>
@@ -321,8 +332,8 @@ function Footer() {
         onSubmit={(event) => {
           event.preventDefault();
           if (!question.trim()) return;
-          pip.askTyped(question);
-          setQuestion("");
+          // Keep the draft until it's answered, so a failure can be retried.
+          pip.askTyped(question, () => setQuestion(""));
         }}
       >
         <label className="sr-only" htmlFor="pip-question">
@@ -462,7 +473,8 @@ export function PipButton() {
 /** Bottom sheet on phones, docked side panel on wide screens. */
 export function PipSheet() {
   const pip = usePip();
-  const { open, setOpen, view, phase, call, trigger } = pip;
+  const { open, setOpen, minimize, minimized, view, phase, call, trigger } =
+    pip;
   const dialog = useRef<HTMLDialogElement>(null);
   const [docked, setDocked] = useState(false);
   useEffect(() => {
@@ -540,7 +552,7 @@ export function PipSheet() {
             type="button"
             className="btn icon"
             aria-label={live ? "Minimize and keep talking" : "Close"}
-            onClick={() => setOpen(false)}
+            onClick={() => (live ? minimize() : setOpen(false))}
           >
             {live ? (
               <Minus size={20} aria-hidden="true" />
@@ -552,21 +564,29 @@ export function PipSheet() {
         {view === "settings" ? <VoiceSettings /> : <Chat />}
         {view === "chat" && <Footer />}
       </dialog>
-      {!open && live && (
+      {!open && (live || minimized) && (
         <button
           type="button"
           className="pip-chip"
           onClick={() => setOpen(true)}
-          aria-label={`Reopen Pip. ${phaseText[phase]}.`}
+          aria-label={
+            live
+              ? `Reopen Pip. ${phaseText[phase]}.`
+              : "Reopen your chat with Pip"
+          }
         >
           <span className="pip-avatar">
             <PipArt size={40} />
           </span>
           <span className="pip-chip-text">
             <b>Pip</b>
-            <small>{phaseText[phase]} · tap to open</small>
+            <small>
+              {live
+                ? `${phaseText[phase]} · tap to open`
+                : "Tap to reopen your chat"}
+            </small>
           </span>
-          <span className="pip-live-dot" aria-hidden="true" />
+          {live && <span className="pip-live-dot" aria-hidden="true" />}
         </button>
       )}
     </>

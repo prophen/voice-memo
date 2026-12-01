@@ -38,6 +38,9 @@ type Call = {
 type PipContext = {
   open: boolean;
   setOpen: (open: boolean) => void;
+  /** Collapsed to the corner chip (a live call, or after opening a source). */
+  minimized: boolean;
+  minimize: () => void;
   view: "chat" | "settings";
   setView: (view: "chat" | "settings") => void;
   trigger: React.RefObject<HTMLButtonElement | null>;
@@ -49,7 +52,8 @@ type PipContext = {
   setVoice: (voice: LiveVoice) => void;
   typing: boolean;
   askError: string | null;
-  askTyped: (question: string) => void;
+  /** Calls onAnswered only when the question gets an answer. */
+  askTyped: (question: string, onAnswered?: () => void) => void;
   startCall: () => void;
   endCall: () => void;
   toggleMute: () => void;
@@ -91,8 +95,18 @@ function rms(analyser: AnalyserNode | null, buffer: Uint8Array<ArrayBuffer>) {
   return Math.max(0, Math.min(1, (20 * Math.log10(value || 1e-5) + 48) / 48));
 }
 
+/**
+ * Provides Pip unless an outer PipProvider already does. The edge SPA mounts
+ * one above its routes so opening a memo doesn't remount Pip; the Next app's
+ * private layout already persists across routes.
+ */
+export function PipBoundary({ children }: { children: React.ReactNode }) {
+  return useContext(Ctx) ? children : <PipProvider>{children}</PipProvider>;
+}
+
 export function PipProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpenState] = useState(false);
+  const [minimized, setMinimized] = useState(false);
   const [view, setView] = useState<"chat" | "settings">("chat");
   const [messages, setMessages] = useState<PipMessage[]>([]);
   const [call, setCall] = useState<Call>(idleCall);
@@ -134,14 +148,29 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
 
   const setOpen = useCallback((next: boolean) => {
     setOpenState(next);
+    setMinimized(false);
     if (next) setView("chat");
   }, []);
+  const minimize = useCallback(() => {
+    setOpenState(false);
+    setMinimized(true);
+  }, []);
 
-  // Old "Ask your memos" links (/#ask-heading) and /#pip open Pip.
+  // Old "Ask your memos" links (/#ask-heading) and /#pip open Pip, on load
+  // and on later hash or history navigation.
   useEffect(() => {
-    if (!["#ask-heading", "#pip"].includes(window.location.hash)) return;
-    const id = setTimeout(() => setOpen(true));
-    return () => clearTimeout(id);
+    const check = () => {
+      if (["#ask-heading", "#pip"].includes(window.location.hash))
+        setOpen(true);
+    };
+    const id = setTimeout(check);
+    window.addEventListener("hashchange", check);
+    window.addEventListener("popstate", check);
+    return () => {
+      clearTimeout(id);
+      window.removeEventListener("hashchange", check);
+      window.removeEventListener("popstate", check);
+    };
   }, [setOpen]);
 
   const addTurn = useCallback((question: string, answer: Answer) => {
@@ -160,12 +189,17 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
 
   const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
   const askTyped = useCallback(
-    (question: string) => {
+    (question: string, onAnswered?: () => void) => {
       const text = question.trim();
       if (!text || ask.isPending) return;
       ask.mutate(
         { question: text, history: history.current, timezone: timezone() },
-        { onSuccess: (answer) => addTurn(text, answer) },
+        {
+          onSuccess: (answer) => {
+            addTurn(text, answer);
+            onAnswered?.();
+          },
+        },
       );
     },
     [ask, addTurn],
@@ -302,6 +336,8 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
     () => ({
       open,
       setOpen,
+      minimized,
+      minimize,
       view,
       setView,
       trigger,
@@ -324,6 +360,8 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
     [
       open,
       setOpen,
+      minimized,
+      minimize,
       view,
       messages,
       phase,
