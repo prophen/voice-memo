@@ -75,8 +75,8 @@ function SamplePlayer({
     <section id="example" className="landing-example wrap-wide">
       <h2>Hear an example</h2>
       <p className="landing-sub">
-        A real 45-second memo, and what Thoughtjar wrote from it. Nothing below
-        was edited.
+        A real {Math.round(sampleMemo.durationMs / 1000)}-second memo, and what
+        Thoughtjar wrote from it. Nothing below was edited.
       </p>
       <div className="landing-example-grid">
         <div className="panel landing-player">
