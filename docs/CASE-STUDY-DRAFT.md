@@ -76,7 +76,7 @@ Pip's responses are scoped to the user's memos, with validated quotes supporting
 
 Thoughtjar now has a static frontend and edge API, a distinct visual identity, and a memo workflow that extends from recording to retrieval and reuse. Harakumo supplies the hosting and data services underneath it.
 
-The repository includes checks for ownership, citations, audio ranges, session behavior, and the built worker running against simulated providers. That coverage has limits: it does not establish microphone quality on every device, real email delivery, or production runtime limits. Live voice on a physical iPhone remains a documented verification gap.
+I also tested the app on an iPhone. That hands-on testing sits alongside the repository's automated checks for ownership, citations, audio ranges, session behavior, and the built worker running against simulated providers. The automated coverage does not establish microphone quality on every device, real email delivery, or production runtime limits.
 
 Building Thoughtjar made me look at the connections between decisions. Hosting affected how quickly I could capture a thought. Audio handling affected whether a recording felt trustworthy. The visual metaphor affected how I organized the library. Adding a conversational assistant meant revisiting recency and deletion.
 
@@ -88,9 +88,10 @@ Those are the parts I want this case study to show: the initial plan, the places
 
 - **MCP section:** Add the discovery moment and one concrete example of what changed after connecting it. Do not infer time saved or capabilities used from the fact that the server exists.
 - **Role:** Add how Nikema directed the work and which coding agents/tools were involved, in her own terms. Commit co-authorship alone does not establish the full collaboration story.
+- **iPhone testing:** Nikema confirms testing on an iPhone. Add the flows tested, what happened, and whether this included Pip's live voice conversation. Older repository notes list live voice on a physical iPhone as unverified; confirm the scope before carrying that limitation into the published case study.
 - **Images to select:** Early design versus current Thoughtjar; a weekly jar and memo shelf; a memo with transcript and quote; Pip answering a question with sources. Label design explorations as concepts. No new screenshots were captured for this draft.
 - **Possible portfolio card:** “I built a voice memo app on Harakumo, then changed its hosting, followed recording failures through the pipeline, and turned a jar and firefly into the interface.”
-- **Evidence boundary:** This draft uses repository documentation and commit history, plus Nikema's account of the initial CLI setup. It is not a fresh production verification or a report of user research, adoption, or measured performance gains.
+- **Evidence boundary:** This draft uses repository documentation and commit history, plus Nikema's accounts of the initial CLI setup and iPhone testing. No additional production verification was performed while preparing this draft. It does not report user research, adoption, or measured performance gains.
 - **Style reference:** [Nikema's portfolio](https://work.nikema.dev/) and its [MotionBrief field notes](https://work.nikema.dev/case-studies/motionbrief).
 
 ### Source map for editing
