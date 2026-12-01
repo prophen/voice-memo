@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "~/components/navigation";
 import { api } from "~/trpc/react";
+import { MEMO_DELETING_EVENT } from "~/lib/conversation";
 import { calendarFile } from "~/lib/calendar";
 export function MemoTools({
   id,
@@ -22,6 +23,8 @@ export function MemoTools({
   const [title, setTitle] = useState("");
   const [downloadError, setDownloadError] = useState("");
   const remove = api.memos.delete.useMutation({
+    // Stop playback and pending answers before deletion can race with a lookup.
+    onMutate: () => { window.dispatchEvent(new Event(MEMO_DELETING_EVENT)); },
     onSuccess: async () => {
       utils.memos.byId.setData({ id }, undefined);
       await utils.memos.list.invalidate();

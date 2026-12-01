@@ -133,3 +133,14 @@ it("preserves caption fragments and bounds commentary payloads", () => {
   expect(chunks.join("")).toBe(text);
   for (const chunk of chunks) expect(new TextEncoder().encode(chunk).length).toBeLessThanOrEqual(450);
 });
+
+it("does not resend old voice answers as part of a new memo question", async () => {
+  await call.start("marin");
+  channel.emit({ type: "session.started" });
+  transcript("What was my old plan?");
+  channel.emit({ type: "session.output_transcript.delta", delta: "Deleted memo details.", start_ms: 200, end_ms: 300 });
+  transcript("What memos remain?", 2000);
+  delegate();
+  await vi.advanceTimersByTimeAsync(450);
+  expect(ask).toHaveBeenCalledWith("user: What memos remain?", expect.any(AbortSignal));
+});

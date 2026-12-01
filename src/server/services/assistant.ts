@@ -1,5 +1,5 @@
 import { reserveModelOperation } from "~/server/services/model-usage";
-import type { ConversationTurn } from "~/lib/conversation";
+import { currentConversationHistory, type ConversationTurn } from "~/lib/conversation";
 import "server-only";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -69,6 +69,7 @@ export async function answerFromMemos(
       answer: "There are no processed memos to look through yet.",
       sources: [],
     };
+  history = currentConversationHistory(history, new Set(sources.map((source) => source.id)));
   // Rank by creation time (1 = newest) so "last memo" questions have a signal;
   // relevance-only extraction otherwise lets an older topical match win.
   const recency = new Map(

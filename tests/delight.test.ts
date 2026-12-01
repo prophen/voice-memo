@@ -56,7 +56,7 @@ describe("grounded voice answers", () => {
     );
   });
   it("uses follow-up history for retrieval and synthesis but still requires memo evidence", async () => {
-    const history = [{ question: "What was my demo plan?", answer: "Prepare the Harakumo demo." }];
+    const history = [{ question: "What was my demo plan?", answer: "Prepare the Harakumo demo.", sourceIds: [source.id] }];
     mocks.completion
       .mockResolvedValueOnce(response({ evidence: [{ id: "one", quote: source.transcript, relevance: 10 }] }))
       .mockResolvedValueOnce(response({ answer: "Next week.", sourceIds: ["one"] }));
@@ -65,6 +65,22 @@ describe("grounded voice answers", () => {
     for (const call of mocks.completion.mock.calls) expect(JSON.stringify(call)).toContain("What was my demo plan?");
     mocks.completion.mockResolvedValue(response({ evidence: [] }));
     expect((await answerFromMemos("When was that?", [source], "today", history)).sources).toEqual([]);
+  });
+  it("excludes deleted memo answers and dependent follow-ups from model input", async () => {
+    const history = [
+      { question: "Old plan?", answer: "Deleted secret plan.", sourceIds: ["deleted"] },
+      { question: "Compare with that secret plan.", answer: "A comparison.", sourceIds: [source.id] },
+    ];
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [{ id: source.id, quote: source.transcript, relevance: 10 }] }))
+      .mockResolvedValueOnce(response({ answer: "Current memo only.", sourceIds: [source.id] }));
+    await answerFromMemos("What remains?", [source], "today", history);
+    expect(mocks.completion).toHaveBeenCalledTimes(2);
+    for (const call of mocks.completion.mock.calls) {
+      const request = JSON.stringify(call);
+      expect(request).not.toContain("secret plan");
+      expect(request).toContain(source.transcript);
+    }
   });
   it("answers 'my last memo' from the newest memo even when the extractor skips it", async () => {
     const older = {
