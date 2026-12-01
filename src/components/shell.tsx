@@ -3,7 +3,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "~/trpc/react";
 import { LogOut } from "lucide-react";
 import { Brand } from "./brand";
-import { PipProvider } from "./pip/pip-provider";
 import { PipButton, PipSheet } from "./pip/pip-sheet";
 export function Shell({
   children,
@@ -63,6 +62,10 @@ export function Shell({
         </div>
       </footer>
       <PipSheet />
+    </>
+  );
+}
+<PipSheet />
     </PipProvider>
   );
 }
