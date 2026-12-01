@@ -420,6 +420,40 @@ describe("memo tools and privacy", () => {
       ["alice", "%100\\%\\_%", 51, 0],
     );
   });
+  it("filters the log to a week from the jar shelf", async () => {
+    mocks.query.mockResolvedValue([]);
+    await (await caller()).memos.list({
+      offset: 0,
+      range: {
+        from: "2026-11-23T05:00:00.000Z",
+        to: "2026-11-30T05:00:00.000Z",
+      },
+    });
+    expect(mocks.query).toHaveBeenCalledWith(
+      expect.stringContaining("AND created_at >= ? AND created_at < ?"),
+      [
+        "alice",
+        "2026-11-23T05:00:00.000Z",
+        "2026-11-30T05:00:00.000Z",
+        51,
+        0,
+      ],
+    );
+  });
+  it("lists the owner's memo timeline with unfinished uploads marked", async () => {
+    mocks.query.mockResolvedValue([
+      { ...row, status: "ready" },
+      { ...row, id: "b", status: "error" },
+    ]);
+    expect(await (await caller()).memos.timeline()).toEqual([
+      { id, createdAt: row.created_at, unfinished: false },
+      { id: "b", createdAt: row.created_at, unfinished: true },
+    ]);
+    expect(mocks.query).toHaveBeenCalledWith(
+      expect.stringContaining("FROM memos WHERE owner_id = ?"),
+      ["alice", 5000],
+    );
+  });
   it("returns a same-origin playback URL after checking ownership", async () => {
     mocks.query.mockResolvedValue([row]);
     expect((await (await caller()).memos.playbackUrl({ id })).url).toMatch(

@@ -398,16 +398,77 @@ button:disabled {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  /* Equal top and bottom: the firefly's overhang is reserved below. */
-  padding: 30px 28px;
+  padding: 26px 32px 22px;
   border-radius: var(--r-lg);
-  text-align: center;
+}
+
+/* Jar on the left, greeting and controls on the right. */
+.recorder-hero {
+  display: flex;
+  align-items: center;
+  /* The firefly hangs off the jar's top-right corner into this gap. */
+  gap: 64px;
+  min-width: 0;
+}
+
+.recorder-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.recorder-side > * {
+  margin: 0;
+}
+
+.eyebrow {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.recording-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--danger-text);
+}
+
+.recording-eyebrow::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: record-glow 1.8s ease-in-out infinite;
+}
+
+.recorder-heading {
+  font: 800 26px/1.15 var(--font-display);
+}
+
+.recorder-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
+
+.jar-unfinished {
+  color: var(--link);
+  font-weight: 600;
+}
+
+.stage-label:empty {
+  display: none;
 }
 
 .audio-upload {
   position: relative;
-  justify-self: center;
   max-width: 100%;
+  cursor: pointer;
 }
 
 /* Keep the native picker accessible without its intrinsic width sizing the grid. */
@@ -436,22 +497,11 @@ button:disabled {
     var(--panel);
 }
 
-.transport,
-.empty-recorder {
-  display: grid;
-  justify-items: center;
-  gap: 16px;
-}
-
-.empty-recorder h2 {
-  font-size: 26px;
-}
-
 .recorder-mascot {
   position: relative;
+  flex: none;
   width: 132px;
-  /* Room for the firefly, which sits 22px above the jar's lid, so the
-     space above Pip matches the space below "Record". */
+  /* Room for the firefly, which sits 22px above the jar's lid. */
   margin-top: 22px;
 }
 
@@ -477,6 +527,122 @@ button:disabled {
 .recorder[data-stage="recording"] .jar-wave line {
   transform: scaleY(calc(0.12 + 0.88 * var(--lv)));
   transition: transform 0.08s linear;
+}
+
+/* Warm light rises in the jar while recording; full at the 15-minute limit. */
+.jar-fill {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  transform: scaleY(0);
+  transition: transform 0.5s ease-out;
+}
+
+.recorder[data-stage="recording"] .jar-fill {
+  transform: scaleY(var(--fill, 0));
+  transition: transform 0.25s linear;
+}
+
+/* A jar with fireflies rests without the waveform so they can be seen;
+   the waveform returns as the level meter while recording. */
+.jar-wave {
+  transition: opacity 0.3s ease-out;
+}
+
+.recorder:not([data-stage="recording"]) .jar.has-fireflies .jar-wave {
+  opacity: 0;
+}
+
+/* One firefly per memo this week; newer memos glow brighter. */
+.jar-fly {
+  opacity: calc(0.4 + 0.6 * var(--glow-level, 1));
+}
+
+.jar-fly-body {
+  fill: color-mix(in srgb, var(--glow), var(--amber) 30%);
+}
+
+.jar-fly-halo {
+  animation: fly-twinkle 3.6s ease-in-out var(--delay, 0s) infinite;
+}
+
+/* Uploaded but never processed: a restless flicker asks for a retry. */
+.jar-fly.unfinished .jar-fly-body {
+  fill: var(--amber);
+}
+
+.jar-fly.unfinished .jar-fly-halo {
+  animation: fly-flicker 1.4s steps(1, end) infinite;
+}
+
+@keyframes fly-twinkle {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes fly-flicker {
+  0%,
+  40%,
+  70% {
+    opacity: 1;
+  }
+  20%,
+  55%,
+  85% {
+    opacity: 0.15;
+  }
+}
+
+/* Past weeks' jars; tapping one filters the memo log to that week. */
+.jar-shelf {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.jar-shelf ol {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shelf-jar {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 56px;
+  padding: 8px 6px 6px;
+  border-radius: var(--r-ctl);
+  font-size: 0.75rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.shelf-jar .jar {
+  width: 30px;
+}
+
+.shelf-jar:hover {
+  background: var(--sunken);
+}
+
+.shelf-jar.current {
+  font-weight: 700;
+  color: var(--secondary-text);
+}
+
+.shelf-jar[aria-pressed="true"] {
+  background: var(--secondary);
+  color: var(--secondary-text);
+  font-weight: 700;
 }
 
 .firefly {
@@ -517,8 +683,8 @@ button:disabled {
 }
 
 .rec-btn {
-  width: 84px;
-  height: 84px;
+  width: 72px;
+  height: 72px;
   box-shadow: var(--shadow-warm);
 }
 
@@ -588,6 +754,10 @@ button:disabled {
 
 .log-head h2 {
   font-size: 24px;
+}
+
+.log-head .week-clear {
+  margin-right: auto;
 }
 
 .filter {
@@ -1697,7 +1867,38 @@ body:has(.login-main) {
   }
 
   .recorder {
-    padding: 24px 18px;
+    padding: 20px 16px 14px;
+  }
+
+  .recorder-hero {
+    gap: 40px;
+  }
+
+  .recorder-mascot {
+    width: 88px;
+  }
+
+  .recorder-mascot .firefly img {
+    width: 44px;
+    height: 44px;
+  }
+
+  .recorder-mascot .firefly {
+    top: -16px;
+    right: -30px;
+  }
+
+  .recorder-heading {
+    font-size: 20px;
+  }
+
+  .recorder .rec-btn {
+    width: 60px;
+    height: 60px;
+  }
+
+  .recorder .timecode {
+    font-size: 34px;
   }
 
   .log-head {

@@ -1,9 +1,15 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { fixWebmDuration } from "@fix-webm-duration/fix";
-import { useRouter } from "~/components/navigation";
+import { Link, useRouter } from "~/components/navigation";
 import { Mic } from "lucide-react";
-import { Firefly, Jar } from "./mascot";
+import { Firefly, Jar, type JarFirefly } from "./mascot";
 import { AudioPlayer } from "./audio-player";
 import { api } from "~/trpc/react";
 import {
@@ -28,11 +34,23 @@ type Capture = {
   contentType: (typeof audioTypes)[number];
   url: string;
 };
+/** This week's jar, from the memo timeline. */
+export type JarSummary = {
+  fireflies: JarFirefly[];
+  unfinished: string[];
+  /** Memos in last week's jar; null when there is no earlier jar. */
+  lastWeek: number | null;
+};
 export function Recorder({
   empty = false,
+  jar,
+  shelf,
   onProcessing,
 }: {
   empty?: boolean;
+  jar?: JarSummary;
+  /** Past weeks, shown under the jar while idle. */
+  shelf?: ReactNode;
   onProcessing: (
     memo: { id: string; durationMs: number; createdAt: string } | null,
   ) => void;
@@ -45,6 +63,12 @@ export function Recorder({
   const [error, setError] = useState<string | null>(null);
   const [hasUploaded, setHasUploaded] = useState(false);
   const [capture, setCapture] = useState<Capture | null>(null);
+  // Local time of day is only known in the browser; render it after mount.
+  const greeting = useSyncExternalStore(
+    noSubscription,
+    () => timeOfDay(new Date()),
+    () => "",
+  );
   const recorder = useRef<MediaRecorder | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const audioContext = useRef<AudioContext | null>(null);
@@ -230,6 +254,11 @@ export function Recorder({
       interval.current = setInterval(() => {
         const ms = performance.now() - began;
         setElapsed(Math.min(ms, MAX_DURATION_MS));
+        // The jar fills with light as the recording nears its limit.
+        mascot.current?.style.setProperty(
+          "--fill",
+          Math.min(1, ms / MAX_DURATION_MS).toFixed(4),
+        );
         if (ms >= MAX_DURATION_MS && record.state === "recording")
           record.stop();
       }, 200);
@@ -437,55 +466,108 @@ export function Recorder({
     stage === "idle" || stage === "starting" || stage === "recording";
   return (
     <section className="recorder" data-stage={stage} aria-label="Recorder">
-      <div className="transport">
-        {empty && stage === "idle" ? (
-          <div className="empty-recorder">
-            <Firefly size={100} motion="float" />
-            <h2>Your jar is empty. Catch a thought.</h2>
-            <p className="note">
-              Tap record and talk. You’ll get a transcript, a summary and tags.
+      <div className="recorder-hero">
+        <div className="recorder-mascot" ref={mascot}>
+          <Jar fireflies={jar?.fireflies} />
+          <Firefly motion={stage === "processing" ? "pulse" : "float"} />
+        </div>
+        <div className="recorder-side">
+          {stage === "recording" ? (
+            <p className="eyebrow recording-eyebrow" aria-hidden="true">
+              Recording
             </p>
-          </div>
-        ) : (
-          <div className="recorder-mascot" ref={mascot}>
-            <Jar />
-            <Firefly motion={stage === "processing" ? "pulse" : "float"} />
-          </div>
-        )}
-        {stage === "recording" && (
-          <>
-            <span className="timecode" aria-hidden="true">
-              {durationLabel(elapsed)}
-            </span>
-            <span className="sr-only">Elapsed {durationLabel(elapsed)}.</span>
-          </>
-        )}
-        {showRecordButton && (
-          <button
-            ref={recordButton}
-            className={stage === "recording" ? "rec-btn stop" : "rec-btn"}
-            aria-label={stage === "recording" ? "Stop recording" : "Record"}
-            aria-disabled={stage === "starting" ? true : undefined}
-            onClick={() =>
-              stage === "recording" ? recorder.current?.stop() : void start()
-            }
-          >
-            {stage === "recording" ? (
-              <span className="rec-dot" aria-hidden="true" />
-            ) : (
-              <Mic size={34} aria-hidden="true" />
-            )}
-          </button>
-        )}
-        <p className="stage-label" role="status">
-          {nearLimit
-            ? "Under 1 min left · stops at 15:00"
-            : stage === "processing"
-              ? `Transcribing your ${durationLabel(capture?.durationMs ?? elapsed)} memo…`
-              : stage === "review" && hasUploaded
-                ? "Saved · processing unfinished"
-                : stageLabel[stage]}
-        </p>
+          ) : (
+            stage === "idle" &&
+            greeting && <p className="eyebrow">{greeting}</p>
+          )}
+          {stage === "idle" && (
+            <h2 className="recorder-heading">
+              {empty
+                ? "Your jar is empty. Catch a thought."
+                : jar && !jar.fireflies.length && jar.lastWeek !== null
+                  ? "A fresh jar for a new week."
+                  : "What’s on your mind?"}
+            </h2>
+          )}
+          {stage === "recording" && (
+            <>
+              <span className="timecode" aria-hidden="true">
+                {durationLabel(elapsed)}
+              </span>
+              <span className="sr-only">Elapsed {durationLabel(elapsed)}.</span>
+            </>
+          )}
+          {showRecordButton && (
+            <div className="recorder-controls">
+              <button
+                ref={recordButton}
+                className={stage === "recording" ? "rec-btn stop" : "rec-btn"}
+                aria-label={stage === "recording" ? "Stop recording" : "Record"}
+                aria-disabled={stage === "starting" ? true : undefined}
+                onClick={() =>
+                  stage === "recording"
+                    ? recorder.current?.stop()
+                    : void start()
+                }
+              >
+                {stage === "recording" ? (
+                  <span className="rec-dot" aria-hidden="true" />
+                ) : (
+                  <Mic size={28} aria-hidden="true" />
+                )}
+              </button>
+              {stage === "idle" && (
+                <label className="link-btn audio-upload">
+                  or upload audio
+                  <input
+                    type="file"
+                    accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm"
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = "";
+                      if (file) void importAudio(file);
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+          )}
+          {stage === "idle" && (
+            <p className="note jar-meta">
+              {empty ? (
+                "Tap record and talk. You’ll get a transcript, a summary and tags."
+              ) : jar ? (
+                <>
+                  {jar.fireflies.length
+                    ? `${countLabel(jar.fireflies.length)} this week`
+                    : jar.lastWeek !== null
+                      ? `Last week you caught ${countLabel(jar.lastWeek)}`
+                      : "Nothing caught yet this week"}
+                  {jar.unfinished.length > 0 && (
+                    <>
+                      {" · "}
+                      <Link
+                        className="jar-unfinished"
+                        href={`/memos/${jar.unfinished[0]}`}
+                      >
+                        {jar.unfinished.length} unfinished
+                      </Link>
+                    </>
+                  )}
+                </>
+              ) : null}
+            </p>
+          )}
+          <p className="stage-label" role="status">
+            {nearLimit
+              ? "Under 1 min left · stops at 15:00"
+              : stage === "processing"
+                ? `Transcribing your ${durationLabel(capture?.durationMs ?? elapsed)} memo…`
+                : stage === "review" && hasUploaded
+                  ? "Saved · processing unfinished"
+                  : stageLabel[stage]}
+          </p>
+        </div>
       </div>
       {stage === "starting" && (
         <p className="note" role="status">
@@ -493,20 +575,6 @@ export function Recorder({
           prompt appears, check the microphone permission beside the address
           bar.
         </p>
-      )}
-      {stage === "idle" && (
-        <label className="btn audio-upload">
-          Upload audio
-          <input
-            type="file"
-            accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm"
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              if (file) void importAudio(file);
-            }}
-          />
-        </label>
       )}
       {quiet && capture && (
         <p className="note" role="status">
@@ -572,12 +640,36 @@ export function Recorder({
           {error}
         </p>
       )}
+      {stage === "idle" && shelf}
     </section>
   );
 }
 
+const noSubscription = () => () => undefined;
+
+function countLabel(count: number) {
+  return `${count} ${count === 1 ? "thought" : "thoughts"}`;
+}
+
+function timeOfDay(now: Date) {
+  const day = now.toLocaleDateString("en-US", { weekday: "long" });
+  const hour = now.getHours();
+  const part =
+    hour < 5
+      ? "night"
+      : hour < 12
+        ? "morning"
+        : hour < 17
+          ? "afternoon"
+          : hour < 22
+            ? "evening"
+            : "night";
+  return `${day} ${part}`;
+}
+
+// Idle needs no status text: the heading and the Record button say it.
 const stageLabel: Record<Stage, string> = {
-  idle: "Record",
+  idle: "",
   starting: "Opening microphone…",
   recording: "Recording. Tap to stop and save.",
   finalizing: "Preparing playback…",
