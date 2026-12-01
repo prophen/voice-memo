@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { Miniflare } from 'miniflare';
+import { randomUUID } from 'node:crypto';
+const db = new DatabaseSync(':memory:');
+db.exec(await readFile('migrations/001_initial.sql', 'utf8'));
+db.exec('ALTER TABLE memos ADD COLUMN owner_id TEXT');
+db.exec(await readFile('migrations/002_accounts.sql', 'utf8'));
+db.exec(await readFile('migrations/003_delight.sql', 'utf8'));
+db.exec(await readFile('migrations/004_model_usage.sql', 'utf8'));
+const objects = new Map();
+const emails = [];
+const authCalls = [];
+const transcript = 'Prepare the Harakumo demo next Tuesday morning.';
+const token = 'existing.account.token';
+let revoked = false;
+let completions = 0;
+const json = (body, status = 200) => Response.json(body, { status });
+const outbound = async (request) => {
+  const url = new URL(request.url);
+  if (url.hostname === 'harakumo.com') {
+    assert.equal(request.headers.get('authorization'), url.pathname.startsWith('/api/auth-pools/') ? 'Bearer synthetic-auth-secret' : 'Bearer synthetic-project-key');
+    const body = await request.json();
+    if (url.pathname.endsWith('/verify')) return json({ valid: body.token === token && !revoked, claims: { sub: 'alice', email: 'test@example.invalid', email_verified: true } });
+    if (url.pathname === '/api/auth-pools/21') {
+      authCalls.push(body.action);
+      if (body.action === 'logout') { revoked = true; return json({ ok: true }); }
+      if (body.action === 'login') { revoked = false; return json({ token }); }
+      return json({ ok: true });
+    }
+    if (url.pathname === '/api/databases/27') {
+      return json({ results: db.prepare(body.sql).all(...(body.params ?? [])) });
+    }
+    if (url.pathname === '/api/storage/15') {
+      if (body.method === 'delete') { objects.delete(body.key); return json({ ok: true }); }
+      return json({ url: `https://storage.test/${body.key}`, expiresAt: new Date(Date.now() + 900000).toISOString() });
+    }
+    if (url.pathname === '/api/mail/send') { emails.push(body); return json({ message: { status: 'sent' } }); }
+  }
+  if (url.hostname === 'storage.test') {
+    const key = url.pathname.slice(1);
+    if (request.method === 'PUT') { objects.set(key, new Uint8Array(await request.arrayBuffer())); return new Response(null, { status: 200 }); }
+    const bytes = objects.get(key);
+    if (!bytes) return new Response('Missing', { status: 404 });
+    const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get('range') ?? '');
+    if (range) return new Response(bytes.slice(Number(range[1]), Number(range[2]) + 1), { status: 206, headers: { 'content-range': `bytes ${range[1]}-${range[2]}/${bytes.length}`, 'content-type': 'audio/webm' } });
+    return new Response(bytes, { headers: { 'content-type': 'audio/webm' } });
+  }
+  if (url.hostname === 'api.openai.com') {
+    assert.equal(request.headers.get('authorization'), 'Bearer synthetic-openai-key');
+    if (url.pathname === '/v1/live/sessions') {
+      const body = await request.json();
+      assert.equal(body.session.model, 'gpt-live-1.1');
+      assert.equal(body.session.store, false);
+      assert.equal(body.session.delegation.type, 'client');
+      assert.equal(body.session.audio.output.voice, 'cedar');
+      return json({ session: { id: 'live_synthetic' }, transport: { type: 'webrtc', sdp: 'v=0 synthetic answer' } });
+    }
+    if (url.pathname === '/v1/audio/transcriptions') {
+      const form = await request.formData(); assert(form.get('file').size > 0);
+      return json({ text: transcript });
+    }
+    if (url.pathname === '/v1/audio/speech') return new Response('synthetic mp3', { headers: { 'content-type': 'audio/mpeg' } });
+    if (url.pathname === '/v1/chat/completions') {
+      completions++;
+      const body = await request.json(); const system = body.messages[0].content;
+      let content;
+      if (system.includes('organize private')) content = { title: 'Harakumo demo', summary: 'Prepare a demo.', tags: ['work'], pullQuote: transcript, mood: 'hopeful', energy: 'steady' };
+      else if (system.includes('Extract one actionable')) content = { title: 'Prepare demo', description: 'Prepare the demo.', suggestedTime: 'null' };
+      else if (system.includes('Find exact contiguous')) { const input = JSON.parse(body.messages[1].content); content = { evidence: input.memos.filter((m) => m.text.includes(transcript)).slice(0,12).map((m) => ({ id: m.id, quote: transcript, relevance: 10 })) }; }
+      else if (system.includes('Answer using only')) { const input = JSON.parse(body.messages[1].content); content = { answer: 'You planned to prepare the Harakumo demo.', sourceIds: [input.evidence[0].id] }; }
+      else return json({ choices: [{ message: { content: '- [ ] Prepare the Harakumo demo.' } }] });
+      return json({ choices: [{ message: { content: JSON.stringify(content) } }] });
+    }
+  }
+  throw new Error(`Unexpected outbound request: ${request.method} ${url.origin}${url.pathname}`);
+};
+const mf = new Miniflare({ modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound });
+const base = 'https://voicememo.test';
+let cookie = `memo_account=${token}`;
+const dispatch = (path, init = {}) => mf.dispatchFetch(base + path, init);
+async function rpc(path, input, mutation = false, authenticated = true) {
+  const headers = { 'content-type': 'application/json', 'x-voice-memo': '1', origin: base, ...(authenticated ? { cookie } : {}) };
+  const response = await dispatch(`/api/trpc/${path}${mutation ? '' : `?input=${encodeURIComponent(JSON.stringify({ json: input }))}`}`, { method: mutation ? 'POST' : 'GET', headers, ...(mutation ? { body: JSON.stringify({ json: input }) } : {}) });
+  const data = await response.json();
+  return { status: response.status, headers: response.headers, data: data.result?.data?.json, error: data.error };
+}
+async function voice(input) {
+  const response = await dispatch('/api/voice', { method: 'POST', headers: { cookie, origin: base, 'x-voice-memo': '1', 'content-type': 'application/json' }, body: JSON.stringify(input) });
+  assert.equal(response.status, 200, await response.clone().text()); return response;
+}
+try {
+  assert.equal((await dispatch('/api/health')).status, 200);
+  const htmlResponse = await dispatch('/login'); const html = await htmlResponse.text();
+  assert.equal(htmlResponse.status, 200); assert(html.includes('id="root"')); assert(!html.includes('starting page'));
+  for (const route of ['/', '/memos/' + randomUUID()]) assert.equal((await dispatch(route)).status, 200);
+  for (const route of ['/not-a-route', '/assets/missing.js', '/share/bad-token', '/share/' + randomUUID()]) assert.equal((await dispatch(route)).status, 404);
+  const js = /src="([^"]+\.js)"/.exec(html)[1];
+  const asset = await dispatch(js); assert(asset.headers.get('cache-control').includes('immutable'));
+  assert.equal((await dispatch(js, { headers: { 'if-none-match': asset.headers.get('etag') } })).status, 304);
+  assert.equal((await dispatch('/api/voice', { method: 'POST', body: 'raw audio' })).status, 401);
+  assert.equal((await rpc('auth.me', undefined, false, false)).status, 401);
+  assert.equal((await dispatch('/api/live', { method: 'POST', body: '{}' })).status, 401);
+  assert.equal((await dispatch('/api/live', { method: 'GET' })).status, 405);
+  const liveResponse = await dispatch('/api/live', { method: 'POST', headers: { cookie, origin: base, 'x-voice-memo': '1', 'content-type': 'application/json' }, body: JSON.stringify({ sdp: 'v=0 synthetic offer with audio', voice: 'cedar' }) });
+  assert.equal(liveResponse.status, 201);
+  assert.equal((await liveResponse.json()).session.id, 'live_synthetic');
+  assert.equal((await dispatch('/api/live', { method: 'POST', headers: { cookie, origin: 'https://evil.test', 'x-voice-memo': '1' }, body: '{}' })).status, 401);
+  assert.equal((await rpc('auth.me')).data.id, 'alice'); // Existing cookie, no login.
+  assert.equal((await rpc('auth.logout', undefined, true)).status, 200);
+  assert.equal((await rpc('auth.me')).status, 401);
+  const login = await rpc('auth.submit', { action: 'login', email: 'test@example.invalid', password: 'synthetic-password' }, true, false);
+  assert.equal(login.status, 200); assert(login.headers.get('set-cookie').includes('HttpOnly')); assert(login.headers.get('set-cookie').includes('Secure')); cookie = login.headers.get('set-cookie').split(';')[0];
+  for (const input of [{ action: 'signup', email: 'test@example.invalid', password: 'synthetic-password' }, { action: 'send-verification', email: 'test@example.invalid' }, { action: 'verify-email', email: 'test@example.invalid', code: '123456' }, { action: 'forgot-password', email: 'test@example.invalid' }, { action: 'reset-password', email: 'test@example.invalid', code: '123456', password: 'synthetic-new-password' }]) assert.equal((await rpc('auth.submit', input, true, false)).status, 200);
+  assert.equal(authCalls.length, 7);
+  const id = randomUUID();
+  const presign = await rpc('memos.presignUpload', { memoId: id, contentType: 'audio/webm', size: 10, durationMs: 1000 }, true);
+  assert.equal(presign.status, 200);
+  await outbound(new Request(presign.data.url, { method: 'PUT', body: '0123456789' }));
+  const ready = await rpc('memos.confirmUpload', { memoId: id }, true);
+  assert.equal(ready.status, 200, JSON.stringify(ready)); assert.equal(ready.data.status, 'ready'); assert.equal(ready.data.mood, 'hopeful');
+  assert.equal((await rpc('memos.byId', { id })).data.transcript, transcript);
+  assert.equal((await rpc('memos.list', { search: 'Harakumo' })).data.memos.length, 1);
+  const old = randomUUID();
+  db.prepare('INSERT INTO memos (id,owner_id,created_at,updated_at,status,audio_key,audio_bytes,audio_content_type,duration_ms,transcript,title) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(old,'alice','2026-11-29T10:00:00.000Z','2026-11-29T10:00:00.000Z','ready','old/audio.webm',10,'audio/webm',47000,transcript,'Old memo'); objects.set('old/audio.webm', new TextEncoder().encode('abcdefghij'));
+  for (const memo of [id, old]) {
+    const audio = await dispatch(`/api/audio/${memo}`, { headers: { cookie, range: 'bytes=2-5' } }); assert.equal(audio.status, 206); assert.equal((await audio.arrayBuffer()).byteLength, 4);
+  }
+  assert.equal((await dispatch(`/api/audio/${old}`)).status, 401);
+  const draft = await rpc('memos.turnInto', { id, kind: 'todo', requestId: randomUUID() }, true); assert.equal(draft.status, 200);
+  assert.equal((await rpc('memos.deleteDraft', { id, draftId: draft.data.id }, true)).status, 200);
+  assert.equal((await rpc('memos.reminder', { id }, true)).data.suggestedTime, null);
+  assert.equal((await rpc('memos.email', { id, requestId: randomUUID(), to: 'test@example.invalid', includeSummary: true }, true)).status, 200); assert.equal(emails.length, 1);
+  const shared = await rpc('memos.share', { id, enabled: true }, true);
+  assert.equal((await rpc('memos.shared', { token: shared.data.token }, false, false)).data.transcript, transcript);
+  assert.equal((await dispatch('/share/' + shared.data.token)).status, 200);
+  assert.equal((await rpc('memos.share', { id, enabled: false }, true)).status, 200);
+  assert.equal((await dispatch('/share/' + shared.data.token)).status, 404);
+  const answer = await rpc('memos.ask', { question: 'What about the demo?', timezone: 'America/Los_Angeles' }, true); assert.equal(answer.status, 200, JSON.stringify(answer)); assert(answer.data.sources.length > 0);
+  const day = { start: '2026-11-29T08:00:00.000Z', end: '2026-11-30T08:00:00.000Z', timezone: 'America/Los_Angeles' };
+  assert.equal((await rpc('memos.digest', day, true)).status, 200); const count = completions;
+  assert.equal((await rpc('memos.digest', day, true)).status, 200); assert.equal(completions, count);
+  const question = await (await voice({ action: 'presign', contentType: 'audio/webm', size: 10 })).json();
+  await outbound(new Request(question.url, { method: 'PUT', body: '0123456789' }));
+  assert.equal((await (await voice({ action: 'transcribe', ticket: question.ticket })).json()).text, transcript);
+  assert.equal(await (await voice({ text: answer.data.answer })).text(), 'synthetic mp3');
+  assert.equal((await rpc('memos.delete', { id }, true)).status, 200);
+  assert.equal((await rpc('memos.byId', { id })).status, 404);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM memo_actions WHERE memo_id=?').get(id).n, 0);
+  assert.equal((await dispatch('/api/voice', { method: 'POST', headers: { cookie, origin: 'https://evil.test', 'x-voice-memo': '1', 'content-type': 'application/json' }, body: JSON.stringify({ text: 'no' }) })).status, 401);
+  console.log('Packaged workerd integration passed: static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
+} finally { await mf.dispose(); db.close(); }

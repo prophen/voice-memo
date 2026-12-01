@@ -1,0 +1,79 @@
+{
+  "name": "voice-memo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "next build --webpack",
+    "check": "npm run lint && npm run typecheck",
+    "dev": "next dev --turbo",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
+    "format:write": "prettier --write \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "preview": "next build && next start",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "migrate": "tsx scripts/migrate.ts",
+    "test": "vitest run",
+    "test:smoke": "tsx scripts/smoke.ts",
+    "deploy:prepare": "npm run check && npm test && npm run build && npm run test:smoke && node scripts/prepare-deploy.mjs",
+    "edge:build": "vite build && node scripts/edge/build.mjs",
+    "edge:dev": "npm run edge:build && node scripts/edge/dev.mjs",
+    "edge:test": "node scripts/edge/smoke.mjs",
+    "edge:prepare": "npm run check && npm test && npm run edge:build && npm run edge:test"
+  },
+  "dependencies": {
+    "@fix-webm-duration/fix": "^1.0.1",
+    "@harakumo/sdk": "^0.5.0",
+    "@t3-oss/env-nextjs": "^0.13.11",
+    "@tanstack/react-query": "^5.69.0",
+    "@trpc/client": "^11.0.0",
+    "@trpc/react-query": "^11.0.0",
+    "@trpc/server": "^11.0.0",
+    "lucide-react": "^1.84.0",
+    "next": "^16.4.6",
+    "openai": "^7.65.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "server-only": "^0.0.1",
+    "superjson": "^2.2.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3.3.1",
+    "@next/env": "^16.4.6",
+    "@tailwindcss/postcss": "^4.0.15",
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.23.0",
+    "eslint-config-next": "^16.4.6",
+    "jsdom": "^31.0.1",
+    "miniflare": "^4.20260730.0",
+    "postcss": "^8.5.3",
+    "prettier": "^3.5.3",
+    "prettier-plugin-tailwindcss": "^0.6.11",
+    "tailwindcss": "^4.0.15",
+    "tsx": "^4.23.15",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.27.0",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "ct3aMetadata": {
+    "initVersion": "7.40.0"
+  },
+  "packageManager": "npm@11.19.1",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "overrides": {
+    "miniflare": {
+      "undici": "7.30.2"
+    },
+    "sharp": "0.35.6"
+  }
+}

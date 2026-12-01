@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thoughtjar Theme</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@700;800&display=swap" rel="stylesheet">
+<style>
+/* ---------- Page chrome (not part of the proposal) ---------- */
+:root{
+  --pg-bg:#EEEBE6; --pg-text:#2A2622; --pg-dim:#6B645C; --pg-line:#D8D2C8; --pg-card:#F8F6F2; --pg-sel:#2A2622; --pg-seltext:#fff;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--pg-bg);color:var(--pg-text);font:15px/1.5 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.chrome{position:sticky;top:0;z-index:20;background:rgba(238,235,230,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--pg-line);padding:12px 16px}
+.chrome-in{max-width:1180px;margin:0 auto;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.chrome h1{font:700 15px Inter;margin:0 8px 0 0}
+.seg-ctl{display:inline-flex;background:#E2DDD5;border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg-ctl button{border:0;background:transparent;font:500 13px Inter;color:var(--pg-text);padding:6px 11px;border-radius:8px;cursor:pointer}
+.seg-ctl button[aria-pressed="true"]{background:var(--pg-sel);color:var(--pg-seltext)}
+.seg-ctl button:focus-visible{outline:2px solid #2E2470;outline-offset:1px}
+.intro{max-width:1180px;margin:18px auto 14px;padding:0 16px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px}
+.intro h2{font:800 26px/1.15 Nunito,sans-serif;margin:0 0 6px}
+.intro p{margin:0 0 8px;color:var(--pg-text)}
+.intro .dim{color:var(--pg-dim)}
+.intro ul{margin:0;padding-left:18px}
+.intro li{margin:2px 0}
+.intro h3{font:600 12px Inter;margin:0 0 4px;color:var(--pg-dim);text-transform:none}
+@media (max-width:760px){.intro{grid-template-columns:1fr}}
+.stage{padding:0 16px 40px;display:flex;justify-content:center}
+.frame-wrap{width:100%;max-width:1180px;transition:max-width .25s}
+.frame-wrap.phone{max-width:390px}
+.notes{max-width:1180px;margin:0 auto 60px;padding:0 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.note{background:var(--pg-card);border:1px solid var(--pg-line);border-radius:14px;padding:16px 18px}
+.note h3{font:700 16px Nunito,sans-serif;margin:0 0 8px}
+.note p,.note li{font-size:14px}
+.note ul{padding-left:18px;margin:0}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:6px}
+.sw{border-radius:10px;border:1px solid rgba(0,0,0,.08);padding:30px 8px 6px;font:500 11px/1.3 Inter}
+.sw b{display:block;font-weight:600}
+code{font:12.5px ui-monospace,Menlo,monospace;background:#E5E0D8;padding:1px 5px;border-radius:5px}
+
+/* ---------- Thoughtjar tokens (from the brief) ---------- */
+.frame{
+  --cream:#FFF8EC; --cream-100:#FFFDF7; --cream-200:#FBEFD9; --cream-300:#F3E1C2;
+  --amber:#E38D24; --amber-600:#C9761A; --amber-700:#A65F14; --amber-800:#8F5210; --amber-100:#FCE9CF;
+  --glow:#FFE27A; --glow-soft:#FFF3C4;
+  --ink:#3B2A1A; --ink-muted:#7A6450;
+  --night:#2E2470; --night-900:#1E1850;
+  --shadow-warm:0 4px 20px -6px rgba(166,95,20,.25);
+  --shadow-glow:0 0 0 6px rgba(255,226,122,.45),0 0 24px rgba(255,226,122,.7);
+  --display:Nunito,ui-rounded,system-ui,sans-serif;
+  --r-chip:6px; --r-ctl:8px; --r-card:10px; --r-lg:12px;
+  container:frame / inline-size;
+  position:relative;
+  font:16px/1.5 Inter,system-ui,sans-serif;
+  color:var(--text);background:var(--bg);
+  border-radius:12px;overflow:clip;
+  box-shadow:0 1px 0 rgba(0,0,0,.04),0 20px 50px -20px rgba(60,40,20,.35);
+  min-height:720px;
+}
+.frame.d2{
+  --bg:var(--cream);--surface:var(--cream-100);--surface-2:var(--cream-200);--line:var(--cream-300);
+  --text:var(--ink);--muted:var(--ink-muted);--shadow:var(--shadow-warm);
+  --focus:var(--night);--link:var(--night);--chip-bg:var(--glow-soft);--chip-fg:var(--ink);
+  --sec-bg:var(--amber-100);--sec-fg:var(--amber-800);--hl:var(--glow-soft);--danger:#9B2C1F;
+  --jar-window:var(--cream);--meter-off:var(--cream-300);
+}
+.frame.d2.dark{
+  --bg:var(--night-900);--surface:var(--night);--surface-2:#3A2F86;--line:rgba(255,248,236,.12);
+  --text:var(--cream);--muted:#C8BFEA;--shadow:0 12px 32px -14px rgba(0,0,0,.6);
+  --focus:var(--glow);--link:var(--glow);--chip-bg:rgba(255,226,122,.14);--chip-fg:var(--glow);
+  --sec-bg:rgba(227,141,36,.2);--sec-fg:#F7BE72;--hl:rgba(255,226,122,.13);--danger:#FFA08F;
+  --jar-window:var(--night-900);--meter-off:rgba(255,248,236,.12);
+  color-scheme:dark;
+}
+.frame :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.frame button{font:inherit;color:inherit;cursor:pointer}
+.frame h1,.frame h2,.frame h3{font-family:var(--display);font-weight:800;margin:0;letter-spacing:-.005em}
+.frame p{margin:0}
+.muted{color:var(--muted)}
+.num{font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* shared components */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--shadow)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:var(--r-ctl);padding:10px 18px;font:600 15px/1.2 Inter,sans-serif;text-decoration:none;white-space:nowrap}
+.btn.primary{background:var(--amber);color:var(--ink)}
+.btn.primary:hover{background:var(--amber-600)}
+.btn.secondary{background:var(--sec-bg);color:var(--sec-fg)}
+.btn.secondary:hover{filter:brightness(.97)}
+.btn.ghost{background:transparent;color:var(--muted);padding:10px 12px}
+.btn.danger{background:transparent;color:var(--danger);padding:10px 4px}
+.btn.sm{padding:7px 14px;font-size:14px}
+.chip{display:inline-flex;align-items:center;background:var(--chip-bg);color:var(--chip-fg);border-radius:var(--r-chip);padding:2px 8px;font:600 12.5px/1.6 Inter;white-space:nowrap}
+.link{color:var(--link);font-weight:600;text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:0}
+.ic{flex:none;display:block}
+.field{display:grid;gap:6px}
+.field label{font-weight:600;font-size:14px}
+.input{width:100%;font:16px Inter;color:var(--text);background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r-ctl);padding:12px 14px}
+.input::placeholder{color:var(--muted)}
+.search{display:flex;align-items:center;gap:8px;background:var(--surface-2);border-radius:var(--r-ctl);padding:0 12px;color:var(--muted)}
+.search input{border:0;background:transparent;font:15px Inter;color:var(--text);padding:10px 0;width:100%;min-width:0}
+.search input:focus{outline:none}
+.search:focus-within{outline:2px solid var(--focus);outline-offset:2px}
+
+/* logo */
+.logo-img{display:inline-block;line-height:0}
+.logo{display:inline-flex;align-items:center;gap:calc(var(--h)*.28);position:relative;font:800 calc(var(--h)*.78)/1 var(--display);color:var(--amber);text-decoration:none;letter-spacing:-.01em;padding-top:calc(var(--h)*.25)}
+.logo .jar{height:var(--h);width:auto}
+.logo .logo-ff{position:absolute;left:calc(var(--h)*.5);top:calc(var(--h)*-.12)}
+.wordmark{transform:translateY(-.04em)}
+
+/* firefly */
+.ff .halo{transform-box:fill-box;transform-origin:center}
+.ff.pulse .halo{animation:halo 1.8s ease-in-out infinite}
+.ff.pulse .belly{animation:belly 1.8s ease-in-out infinite}
+.ff.float{animation:float 4s ease-in-out infinite}
+@keyframes halo{0%,100%{opacity:.45;transform:scale(.85)}50%{opacity:1;transform:scale(1.15)}}
+@keyframes belly{0%,100%{filter:brightness(.95)}50%{filter:brightness(1.12)}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+
+/* record button */
+.rec-btn{--s:72px;width:var(--s);height:var(--s);border-radius:50%;border:0;background:var(--amber);color:var(--ink);display:grid;place-items:center;flex:none;transition:box-shadow .3s,background .2s;box-shadow:0 6px 18px -6px rgba(166,95,20,.55)}
+.rec-btn:hover{background:var(--amber-600)}
+.rec-btn .rec-dot{width:34%;height:34%;border-radius:50%;background:var(--ink)}
+.rec-btn.is-rec{box-shadow:var(--shadow-glow);animation:recglow 1.8s ease-in-out infinite}
+.rec-btn:disabled{opacity:.55;cursor:progress;box-shadow:none}
+@keyframes recglow{0%,100%{box-shadow:0 0 0 4px rgba(255,226,122,.35),0 0 14px rgba(255,226,122,.5)}50%{box-shadow:0 0 0 9px rgba(255,226,122,.55),0 0 34px rgba(255,226,122,.85)}}
+
+/* processing badge */
+.proc{display:inline-flex;align-items:center;gap:6px;font:600 13px Inter;color:var(--muted)}
+
+/* shared memo-detail parts */
+.player{display:flex;align-items:center;gap:14px;padding:14px 18px}
+.play{width:48px;height:48px;border-radius:50%;border:0;background:var(--amber);color:var(--ink);display:grid;place-items:center;flex:none}
+.play:hover{background:var(--amber-600)}
+.scrub{position:relative;flex:1;height:44px;display:flex;align-items:center;gap:2px;cursor:pointer;min-width:0}
+.scrub i{flex:1;border-radius:3px;background:var(--meter-off);min-width:0}
+.ptime{flex:none}
+.scrub i.past{background:var(--amber)}
+.scrub .tick{position:absolute;bottom:-6px;width:2px;height:6px;border-radius:2px;background:var(--muted);opacity:.6}
+.scrub .tick.q{background:var(--amber);opacity:1;height:8px;bottom:-8px}
+.ptime{font:600 14px Inter;color:var(--muted);white-space:nowrap}
+.seg-row{display:grid;grid-template-columns:52px 1fr;gap:10px;width:100%;text-align:left;background:transparent;border:0;border-radius:var(--r-chip);padding:8px 10px;color:var(--text);font:15.5px/1.55 Inter}
+.seg-row:hover{background:var(--surface-2)}
+.seg-row .t{font:600 13px/1.9 Inter;color:var(--muted);font-variant-numeric:tabular-nums}
+.seg-row.cur{background:var(--hl)}
+.seg-row.quote .x{text-decoration:underline;text-decoration-color:var(--amber);text-decoration-thickness:2px;text-underline-offset:4px}
+.blk-h{font:800 17px var(--display);margin-bottom:8px}
+.quote-blk{font:700 20px/1.4 var(--display);position:relative}
+.quote-blk .qt{display:block;font:600 13px Inter;color:var(--muted);margin-top:8px}
+.turn-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.turn-tabs button{border:0;border-radius:var(--r-ctl);padding:7px 14px;font:600 14px Inter;background:var(--surface-2);color:var(--text)}
+.turn-tabs button[aria-selected="true"]{background:var(--amber);color:var(--ink)}
+.draft{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-ctl);padding:14px 16px;font-size:15px}
+.draft ol,.draft ul{margin:0;padding-left:20px}
+.draft li{margin:3px 0}
+.draft-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.tools{display:grid;gap:4px}
+.tool{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.tool:first-child{border-top:0}
+.tool .tl{display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px}
+.tool .tl .ic{color:var(--muted)}
+
+/* layout helpers */
+.frame .wrap,.frame .detail,.frame .col,.frame .list,.frame .group{grid-template-columns:minmax(0,1fr)}
+.frame .card{min-width:0}
+
+/* =================== D2 · Porch Light =================== */
+.d2 .top{display:flex;align-items:center;justify-content:space-between;padding:22px 32px}
+.d2 .top .acts{display:flex;gap:8px}
+.d2 .wrap{max-width:720px;margin:0 auto;padding:8px 24px 48px;display:grid;gap:36px}
+.d2 .capture{position:relative;padding:36px 28px 30px;display:grid;justify-items:center;gap:16px;text-align:center;border-radius:var(--r-lg);overflow:hidden}
+.d2 .capture::before{content:"";position:absolute;inset:auto -20% -60% -20%;height:90%;background:radial-gradient(closest-side,rgba(255,226,122,.0),transparent);transition:background .4s;pointer-events:none}
+.d2 .capture.rec::before{background:radial-gradient(closest-side,rgba(255,226,122,.55),rgba(255,226,122,0))}
+.d2 .capture h1{font-size:28px}
+.d2 .capture .tm{font:800 44px/1 var(--display);font-variant-numeric:tabular-nums}
+.d2 .bigjar{position:relative;width:132px;height:170px}
+.d2 .bigjar svg{width:100%;height:100%;overflow:visible}
+.d2 .bigjar .ff{position:absolute;right:-62px;top:-34px}
+.d2 .wave{display:flex;align-items:center;justify-content:center;gap:4px;height:48px;width:100%;max-width:360px}
+.d2 .wave i{width:5px;border-radius:4px;background:var(--amber);transition:height .09s}
+.d2 .cap-acts{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+.d2 .rec-lbl{font:700 15px Inter}
+.d2 .day{font:800 15px var(--display);color:var(--muted);margin:0 6px 10px}
+.d2 .list{display:grid;gap:28px}
+.d2 .list-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.d2 .list-head h2{font-size:24px}
+.d2 .list-head .search{width:220px}
+.d2 .group{display:grid;gap:12px}
+.d2 .mcard{display:grid;grid-template-columns:1fr auto;gap:4px 16px;padding:18px 20px;text-decoration:none;color:inherit;border-radius:var(--r-card);cursor:pointer;text-align:left;width:100%;font:inherit;transition:transform .15s,box-shadow .15s}
+.d2 .mcard:hover{transform:translateY(-1px);box-shadow:0 8px 26px -8px rgba(166,95,20,.32)}
+.d2 .mcard .ti{font:800 18px/1.3 var(--display)}
+.d2 .mcard .sm{grid-column:1;color:var(--muted);font-size:15px}
+.d2 .mcard .rt{grid-row:1/3;grid-column:2;text-align:right;display:grid;align-content:start;gap:2px;font-size:14px;color:var(--muted)}
+.d2 .mcard .rt b{color:var(--text);font:700 15px Inter;font-variant-numeric:tabular-nums}
+.d2 .mcard .tg{grid-column:1/-1;display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.d2 .mcard.fresh{box-shadow:0 0 0 2px var(--glow),var(--shadow)}
+.d2 .empty{display:grid;justify-items:center;gap:14px;text-align:center;padding:40px 20px}
+.d2 .empty h2{font-size:26px}
+.d2 .detail{display:grid;gap:22px}
+.d2 .back{display:inline-flex;align-items:center;gap:4px;color:var(--link);font-weight:600;font-size:15px;background:none;border:0;padding:0;justify-self:start}
+.d2 .dhead{display:grid;gap:10px}
+.d2 .dhead h1{font-size:36px;line-height:1.12}
+.d2 .meta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;color:var(--muted);font-size:15px}
+.d2 .player{padding:12px 20px 12px 12px}
+.d2 .play{width:56px;height:56px}
+.d2 .pad{padding:22px 24px}
+.d2 .summary{font-size:17.5px;line-height:1.6}
+.d2 .quote-wrap{background:var(--glow-soft);border-radius:var(--r-card);padding:24px 26px;position:relative}
+.d2 .quote-wrap .ff{position:absolute;right:14px;top:-22px}
+.d2 details.tx{border-radius:var(--r-card)}
+.d2 details.tx summary{list-style:none;cursor:pointer;padding:18px 24px;font:800 17px var(--display);display:flex;justify-content:space-between;align-items:center}
+.d2 details.tx summary::-webkit-details-marker{display:none}
+.d2 details.tx[open] summary .chev{transform:rotate(180deg)}
+.d2 details.tx .body{padding:0 14px 14px}
+.d2 .toolrow{display:flex;gap:8px;flex-wrap:wrap}
+@container frame (max-width:640px){
+  .d2 .top{padding:16px 18px}
+  .d2 .top .acts .btn span{display:none}
+  .d2 .wrap{padding:4px 16px 40px;gap:28px}
+  .d2 .capture{padding:28px 18px 24px;border-radius:var(--r-lg)}
+  .d2 .list-head{flex-direction:column;align-items:stretch}
+  .d2 .list-head .search{width:auto}
+  .d2 .dhead h1{font-size:28px}
+  .d2 .mcard{padding:16px 18px}
+}
+
+
+/* dark (Night Jar colors on the same layout) */
+.d2.dark{background:radial-gradient(1200px 600px at 70% -10%,#2A2170 0%,var(--night-900) 55%)}
+.d2.dark .input{background:var(--night-900);border-color:rgba(255,248,236,.22)}
+.d2.dark .draft{background:var(--night-900)}
+.d2.dark .toast{background:var(--cream);color:var(--ink)}
+.d2.dark .quote-wrap{background:var(--night);box-shadow:0 0 0 1px rgba(255,226,122,.35),0 0 40px -14px rgba(255,226,122,.55)}
+.d2.dark .quote-blk{color:var(--glow)}
+.d2.dark .capture .tm{color:var(--glow);text-shadow:0 0 18px rgba(255,226,122,.4)}
+.d2.dark .mcard:hover{box-shadow:0 10px 28px -10px rgba(0,0,0,.7)}
+.d2.dark .signin-card{background:rgba(46,36,112,.85)}
+
+/* sign in (all) */
+.signin{min-height:720px;display:grid;place-items:center;padding:40px 16px}
+.signin-card{width:100%;max-width:420px;padding:34px 30px;display:grid;gap:18px}
+.signin-card h1{font-size:28px}
+.signin-card .btn{width:100%;padding:13px 18px}
+.d2 .signin-card{border-radius:var(--r-lg);max-width:440px;text-align:center}
+.d2 .signin-card .field{text-align:left}
+.d2 .signin-card .hero{justify-self:center;margin:-6px 0 -6px}
+.code-input{letter-spacing:.5em;font:700 22px var(--display);text-align:center}
+
+/* toast */
+.toast{position:absolute;left:50%;bottom:20px;transform:translateX(-50%) translateY(20px);opacity:0;transition:.25s;background:var(--ink);color:var(--cream);padding:9px 16px;border-radius:8px;font:600 14px Inter;pointer-events:none;z-index:9;white-space:nowrap}
+.toast.show{opacity:1;transform:translateX(-50%)}
+
+@media (prefers-reduced-motion:reduce){
+  .ff.pulse .halo,.ff.pulse .belly,.ff.float,.rec-btn.is-rec{animation:none}
+  .ff.pulse .halo{opacity:1}
+  .d2 .mcard{transition:none}
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <radialGradient id="ffGlow" cx=".45" cy=".55" r=".6"><stop offset="0" stop-color="#FFFBE0"/><stop offset=".55" stop-color="#FFE98F"/><stop offset="1" stop-color="#FFD54A"/></radialGradient>
+    <radialGradient id="ffHalo"><stop offset="0" stop-color="#FFE27A" stop-opacity=".95"/><stop offset=".5" stop-color="#FFE27A" stop-opacity=".45"/><stop offset="1" stop-color="#FFE27A" stop-opacity="0"/></radialGradient>
+  </defs>
+</svg>
+
+<div class="chrome">
+  <div class="chrome-in">
+    <h1>Thoughtjar · chosen direction</h1>
+    <div class="seg-ctl" id="dirCtl" aria-label="Appearance"></div>
+    <div class="seg-ctl" id="scrCtl" aria-label="Screen"></div>
+    <div class="seg-ctl" id="wCtl" aria-label="Width"></div>
+  </div>
+</div>
+
+<section class="intro" id="intro"></section>
+
+<div class="stage"><div class="frame-wrap" id="fw"><div class="frame d1" id="frame"></div></div></div>
+
+<section class="notes">
+  <div class="note">
+    <h3>Tokens</h3>
+    <div class="swatches">
+      <div class="sw" style="background:#FFF8EC"><b>cream</b>#FFF8EC</div>
+      <div class="sw" style="background:#FFFDF7"><b>cream-100</b>#FFFDF7</div>
+      <div class="sw" style="background:#F3E1C2"><b>cream-300</b>#F3E1C2</div>
+      <div class="sw" style="background:#E38D24"><b>amber</b>#E38D24</div>
+      <div class="sw" style="background:#FCE9CF"><b>amber-100</b>#FCE9CF</div>
+      <div class="sw" style="background:#8F5210;color:#FFF8EC"><b>amber-800 (new)</b>#8F5210</div>
+      <div class="sw" style="background:#C8BFEA"><b>night-muted (new)</b>#C8BFEA</div>
+      <div class="sw" style="background:#FFE27A"><b>glow</b>#FFE27A</div>
+      <div class="sw" style="background:#FFF3C4"><b>glow-soft</b>#FFF3C4</div>
+      <div class="sw" style="background:#3B2A1A;color:#FFF8EC"><b>ink</b>#3B2A1A</div>
+      <div class="sw" style="background:#7A6450;color:#FFF8EC"><b>ink-muted</b>#7A6450</div>
+      <div class="sw" style="background:#2E2470;color:#FFF8EC"><b>night</b>#2E2470</div>
+      <div class="sw" style="background:#1E1850;color:#FFF8EC"><b>night-900</b>#1E1850</div>
+    </div>
+    <p style="margin-top:10px">Nunito 800 for headings, timers and the wordmark. Inter for everything else. Ink text on amber buttons. Radii: chip 6, control 8, card 10, panel 12, record/play round.</p>
+  </div>
+  <div class="note"><h3>Logo amber vs brand amber</h3>
+    <div style="display:flex;gap:8px;margin:6px 0 10px"><div class="sw" style="flex:1;background:#E38D24"><b>Brief #E38D24</b>ink text 5.3:1</div><div class="sw" style="flex:1;background:#E5750A"><b>Logo PNG ≈#E5750A</b>ink text ≈4.5:1, borderline</div></div>
+    <p>The logo files are a deeper, redder orange than the brief's amber, so the header logo and the amber buttons don't quite match. The page currently uses your PNGs in the header and on sign-in.</p></div>
+  <div class="note"><h3>Handoff</h3><p>The updated brief is <code>design-explorations/thoughtjar-theme-brief.md</code>. It folds in the contrast fixes, the radii, the dark tokens, and how this repo is styled (plain CSS classes in <code>globals.css</code>, fonts self-hosted for both the Next and edge builds).</p></div>
+  <div class="note">
+    <h3>About this demo</h3>
+    <ul>
+      <li>The header and sign-in use your PNGs from <code>public/thoughtjar/</code> (trimmed copies). The recorder jar and firefly are SVG drawings, so they can animate.</li>
+      <li>Recording, levels, transcription and playback are simulated. Nothing uses the microphone or the network except Google Fonts.</li>
+      <li>All memo content is made up. Features match the current app: record, library, detail, Turn into (to-do list, post for X, blog outline), reminder, public link, email, delete, sign in with an email code.</li>
+      <li>Glow pulses and rising light stop under <code>prefers-reduced-motion</code>. Every glow state also has a text label.</li>
+    </ul>
+  </div>
+</section>
+
+<script>
+const MEMOS = [
+  {n:14,title:"The bakery idea, again",date:"Today",time:"8:12 AM",len:"2:14",tags:["ideas","food"],sum:"Test a bread stand at the Saturday market with three loaves before committing."},
+  {n:13,title:"Thursday standup notes",date:"Today",time:"7:40 AM",len:"3:41",tags:["work"],sum:"Ship the export fix. Ask Dana about the release date."},
+  {n:12,title:"Hook that showed up in the car",date:"Yesterday",time:"6:05 PM",len:"0:48",tags:["music"],sum:"Four-bar melody with placeholder lyrics."},
+  {n:11,title:"Call Mom about the weekend",date:"Yesterday",time:"12:30 PM",len:"1:05",tags:["family"],sum:"Saturday lunch. Bring the photo album."},
+  {n:10,title:"Mile three thoughts",date:"Thu, Nov 27",time:"6:48 AM",len:"4:12",tags:["running","ideas"],sum:"Easy pace today. Maybe sign up for the spring half."},
+  {n:9,title:"Gift list, half finished",date:"Wed, Nov 26",time:"9:15 PM",len:"1:37",tags:["errands"],sum:"Scarf for Jo, book for Sam, still stuck on Dad."}
+];
+const DUR = 134;
+const DETAIL = {
+  summary:"You want to test a small bread stand at the Saturday market before committing to anything bigger. Start with three loaves at $8 each and see what sells out first.",
+  quote:{t:52,text:"If the sourdough sells out by ten, that's the answer."},
+  segs:[[0,"Okay, the bakery thing again. I keep coming back to it."],[9,"Not a shop. Just a table at the Saturday market, one morning."],[21,"Three loaves to start: sourdough, the seeded rye, and the olive one."],[34,"Eight dollars each feels right. Maybe a little sample board."],[52,"If the sourdough sells out by ten, that's the answer."],[68,"I need to ask about the permit, and whether I can use Jo's oven."],[91,"Do a trial bake this Sunday and time how long it actually takes."],[118,"Okay. That's the plan."]],
+  drafts:{
+    todo:`<ol><li>Ask the market office about a one-day vendor permit</li><li>Ask Jo about borrowing the oven</li><li>Trial bake on Sunday: sourdough, seeded rye, olive</li><li>Price test at $8 a loaf</li></ol>`,
+    x:`<p>Thinking about a tiny bread stand at the Saturday market. Three loaves, $8 each. If the sourdough's gone by 10am, I'll take that as a sign.</p>`,
+    blog:`<ol><li><b>Why a table, not a shop</b>: the cheapest way to test demand</li><li><b>The three loaves</b>: sourdough, seeded rye, olive</li><li><b>Pricing at $8</b> and the sample board</li><li><b>The sell-out test</b>: what "gone by ten" would mean</li><li><b>Next steps</b>: permit, oven, trial bake</li></ol>`
+  }
+};
+const DIRS = {d2:{}};
+const INTRO = `<div><h2>Porch Light, with a Night Jar dark mode</h2><p>One layout, two color sets. Light uses cream and amber. Dark swaps in night and night-900 and follows the device setting. Corners are now subtle: chips 6px, buttons and inputs 8px, cards 10px, large panels 12px. Only the record and play buttons stay round.</p></div>
+<div><h3>Changed from the first pass</h3><ul><li>Pill buttons, chips and tabs are now slightly rounded rectangles.</li><li>Dark mode keeps Porch Light's single column instead of Night Jar's two panes, so the two themes share one set of components.</li><li>Secondary button text is amber-800 (5.2:1) and the focus ring is solid night (glow in dark).</li></ul></div>`;
+const SCREENS = [["library","Library"],["recording","Recording"],["processing","Transcribing"],["memo","Memo"],["empty","Empty"],["signin","Sign in"]];
+
+const S = {theme:"light",dir:"d2",screen:"library",rec:"idle",t0:0,draft:"todo",pos:31,playing:false,width:"desktop",sign:"email",fresh:null,token:0};
+const $ = (s,el=document)=>el.querySelector(s);
+const frame = $("#frame");
+const fmt = s=>{s=Math.max(0,Math.floor(s));return `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`};
+const tc = s=>{s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s/60)%60;return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`};
+
+const IC = {
+  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  stop:'<rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor" stroke="none"/>',
+  play:'<path d="M8 5.2v13.6L19 12z" fill="currentColor" stroke="none"/>',
+  pause:'<rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
+  back:'<path d="M15 18l-6-6 6-6"/>',
+  search:'<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  cal:'<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  mail:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7l8 6 8-6"/>',
+  trash:'<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/>',
+  chat:'<path d="M5 18.5V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8z"/>',
+  chev:'<path d="M6 9l6 6 6-6"/>',
+  out:'<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>'
+};
+const ic=(n,s=18)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+
+function firefly(size,cls=""){
+  return `<svg class="ff ${cls}" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true" style="overflow:visible">
+  <circle class="halo" cx="22" cy="42" r="21" fill="url(#ffHalo)"/>
+  <ellipse cx="21" cy="21" rx="13" ry="7" transform="rotate(-28 21 21)" fill="#F4C78C" opacity=".6"/>
+  <ellipse cx="16" cy="29" rx="11" ry="6" transform="rotate(-8 16 29)" fill="#F4C78C" opacity=".45"/>
+  <ellipse class="belly" cx="23" cy="41" rx="13.5" ry="11.5" transform="rotate(-35 23 41)" fill="url(#ffGlow)"/>
+  <ellipse cx="38.5" cy="27" rx="13" ry="12" transform="rotate(-35 38.5 27)" fill="#E38D24"/>
+  <path d="M40 16Q41.5 9.5 43.5 5.5M45 18Q49.5 12.5 53.5 9.5" stroke="#E38D24" stroke-width="1.9" fill="none" stroke-linecap="round"/>
+  <circle cx="43.5" cy="5.2" r="2" fill="#E38D24"/><circle cx="53.8" cy="9.2" r="2" fill="#E38D24"/>
+  <path d="M34 25.6q1.8-1.9 3.7 0M41 21.6q1.8-1.9 3.7 0M38.3 30.4q2.7 1.7 5.2-.9" stroke="#3B2A1A" stroke-width="1.45" fill="none" stroke-linecap="round"/>
+</svg>`;
+}
+function jarSVG(cls="jar",fillLvl=null){
+  const hs=[3,6,10,15,21,15,10,6,3];
+  const bars=hs.map((h,i)=>`<line x1="${12+i*3}" x2="${12+i*3}" y1="${37-h/2}" y2="${37+h/2}"/>`).join("");
+  const fill = fillLvl===null?"":`<clipPath id="jw"><rect x="8.5" y="20" width="31" height="34" rx="7"/></clipPath><rect data-fill clip-path="url(#jw)" x="8.5" y="${54-34*fillLvl}" width="31" height="${34*fillLvl}" fill="#FFE27A" opacity=".85" style="transition:y .12s,height .12s"/>`;
+  return `<svg class="${cls}" viewBox="0 0 48 62" aria-hidden="true">
+  <rect x="7" y="0" width="34" height="7.5" rx="3.2" fill="#E38D24"/>
+  <rect x="10" y="9" width="28" height="5" rx="1.5" fill="#E38D24"/>
+  <rect x="3" y="12.5" width="42" height="49.5" rx="11.5" fill="#E38D24"/>
+  <rect x="8.5" y="20" width="31" height="34" rx="7" fill="var(--jar-window)"/>
+  ${fill}
+  <g stroke="#E38D24" stroke-width="1.8" stroke-linecap="round">${bars}</g>
+  <circle cx="9.8" cy="37" r=".9" fill="#E38D24"/><circle cx="38.2" cy="37" r=".9" fill="#E38D24"/>
+</svg>`;
+}
+const LOGO_H="../public/thoughtjar/horizontal-trim.png", LOGO_S="../public/thoughtjar/stacked-trim.png";
+const logo=(h=52)=>`<a class="logo-img" href="#" data-act="lib"><img src="${LOGO_H}" alt="Thoughtjar" height="${h}" style="height:${h}px;width:auto;display:block"></a>`;
+const chips=t=>t.map(x=>`<span class="chip">${x}</span>`).join("");
+const procBadge=(sz=22)=>`<span class="proc">${firefly(sz,"pulse")}<span>Transcribing…</span></span>`;
+function recBtn(size,icon="dot"){
+  const r=S.rec==="rec", p=S.rec==="proc";
+  const inner = r?ic("stop",Math.round(size*.36)):(icon==="dot"?'<span class="rec-dot"></span>':ic("mic",Math.round(size*.4)));
+  return `<button class="rec-btn ${r?"is-rec":""}" style="--s:${size}px" data-act="toggle" ${p?"disabled":""} aria-label="${r?"Stop recording":p?"Transcribing":"Start recording"}">${inner}</button>`;
+}
+function memoList(){
+  if(S.screen==="empty") return [];
+  return S.fresh?[S.fresh,...MEMOS]:MEMOS;
+}
+function groups(list){
+  const g=[];list.forEach(m=>{let last=g[g.length-1];if(!last||last.d!==m.date){last={d:m.date,items:[]};g.push(last)}last.items.push(m)});return g;
+}
+/* -------- shared detail pieces -------- */
+const BARS = Array.from({length:64},(_,i)=>{const x=Math.sin(i*1.7)*.5+Math.sin(i*.37)*.35+Math.sin(i*5.1)*.15;return Math.round(28+Math.abs(x)*72)});
+function player(){
+  const pct=S.pos/DUR;
+  const bars=BARS.map((h,i)=>`<i style="height:${h}%" class="${i/BARS.length<pct?"past":""}"></i>`).join("");
+  const ticks=DETAIL.segs.map(([t])=>`<span class="tick ${t===DETAIL.quote.t?"q":""}" style="left:${t/DUR*100}%"></span>`).join("");
+  return `<div class="card player"><button class="play" data-act="play" aria-label="${S.playing?"Pause":"Play"}">${ic(S.playing?"pause":"play",22)}</button>
+  <div class="scrub" data-act="scrub" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="${DUR}" aria-valuenow="${Math.floor(S.pos)}" tabindex="0">${bars}${ticks}</div>
+  <span class="ptime"><span data-pos>${fmt(S.pos)}</span> / ${fmt(DUR)}</span></div>`;
+}
+function curSeg(){let c=0;DETAIL.segs.forEach(([t],i)=>{if(S.pos>=t)c=i});return c}
+function transcriptRows(){
+  const c=curSeg();
+  return DETAIL.segs.map(([t,x],i)=>`<button class="seg-row ${i===c?"cur":""} ${t===DETAIL.quote.t?"quote":""}" data-act="seek" data-t="${t}"><span class="t">${fmt(t)}</span><span class="x">${x}</span></button>`).join("");
+}
+function turnInto(){
+  const tabs=[["todo","To-do list"],["x","Post for X"],["blog","Blog outline"]];
+  return `<div class="turn-tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${S.draft===k}" data-act="draft" data-k="${k}">${l}</button>`).join("")}</div>
+  <div class="draft">${DETAIL.drafts[S.draft]}</div>
+  <div class="draft-actions"><button class="btn primary sm" data-act="toast" data-msg="Draft saved">Save draft</button><button class="btn secondary sm" data-act="toast" data-msg="Copied">Copy</button></div>`;
+}
+function toolsList(){
+  return `<div class="tools">
+  <div class="tool"><span class="tl">${ic("cal")}Calendar reminder</span><button class="btn secondary sm" data-act="toast" data-msg="Concept only">Turn into a reminder</button></div>
+  <div class="tool"><span class="tl">${ic("link")}Public link</span><button class="btn secondary sm" data-act="toast" data-msg="Concept only">Create link</button></div>
+  <div class="tool"><span class="tl">${ic("mail")}Email this memo</span><button class="btn secondary sm" data-act="toast" data-msg="Concept only">Email</button></div>
+  <div class="tool"><span class="tl">${ic("trash")}Delete note</span><button class="btn danger sm" data-act="toast" data-msg="Concept only">Delete</button></div></div>`;
+}
+function quoteBlk(){return `<p class="quote-blk">“${DETAIL.quote.text}”<span class="qt">Said at <button class="link" data-act="seek" data-t="${DETAIL.quote.t}">${fmt(DETAIL.quote.t)}</button></span></p>`}
+const m0 = MEMOS[0];
+
+/* -------- sign in -------- */
+function signin(hero){
+  const email=S.sign==="email";
+  return `<div class="signin"><form class="card signin-card" onsubmit="return false">
+    ${hero||""}
+    <div style="display:grid;gap:6px"><h1>${email?"Sign in":"Check your email"}</h1>
+    <p class="muted">${email?"We'll email you a six-digit code. No password.":"We sent a code to you@example.com. It expires in 10 minutes."}</p></div>
+    ${email?`<div class="field"><label for="em">Email</label><input class="input" id="em" type="email" placeholder="you@example.com" autocomplete="email"></div>
+      <button class="btn primary" data-act="sign">Send code</button>`
+    :`<div class="field"><label for="cd">Six-digit email code</label><input class="input code-input" id="cd" inputmode="numeric" maxlength="6" placeholder="••••••"></div>
+      <button class="btn primary" data-act="sign">Sign in</button>
+      <button class="link" data-act="signback" style="justify-self:center">Use a different email</button>`}
+  </form></div>`;
+}
+
+/* =================== D2 =================== */
+function d2(){
+  if(S.screen==="signin") return signin(`<div class="hero"><img src="${LOGO_S}" alt="Thoughtjar" style="height:150px;width:auto;display:block;margin:0 auto"></div>`);
+  const top=`<header class="top">${logo(32)}<div class="acts"><button class="btn secondary sm" data-act="toast" data-msg="Concept only">${ic("chat",16)}<span>Ask your memos</span></button><button class="btn ghost sm" data-act="toast" data-msg="Concept only" aria-label="Sign out">${ic("out",18)}</button></div></header>`;
+  if(S.screen==="memo") return top+`<div class="wrap">${d2Detail()}</div>`;
+  const r=S.rec, list=memoList();
+  let capture;
+  if(r==="rec"){
+    capture=`<section class="card capture rec" aria-label="Recorder"><div class="bigjar">${jarSVG("bj",.2)}${firefly(62,"pulse")}</div>
+      <div class="tm" data-time>${fmt((performance.now()-S.t0)/1000)}</div>
+      <div class="wave" data-wave aria-hidden="true">${Array.from({length:36},()=>'<i style="height:10%"></i>').join("")}</div>
+      <div class="cap-acts">${recBtn(84,"mic")}</div><p class="rec-lbl" role="status">Recording. Tap to stop and save.</p></section>`;
+  } else if(r==="proc"){
+    capture=`<section class="card capture" aria-label="Recorder"><div class="bigjar">${jarSVG("bj",.55)}${firefly(62,"pulse")}</div><p class="rec-lbl" role="status">Transcribing your ${S.fresh?S.fresh.len:""} memo…</p><p class="muted">You can keep browsing. It'll appear below.</p></section>`;
+  } else if(!list.length){
+    capture=`<section class="card capture" aria-label="Recorder"><div class="empty" style="padding:8px 0 0">${firefly(110,"float")}<h2>Your jar is empty. Catch a thought.</h2><p class="muted">Tap record and talk. You'll get a transcript, a summary and tags.</p></div><div class="cap-acts">${recBtn(96,"mic")}</div><p class="rec-lbl">Record</p></section>`;
+  } else {
+    capture=`<section class="card capture" aria-label="Recorder"><div class="bigjar">${jarSVG("bj",0)}${firefly(62,"float")}</div><div class="cap-acts">${recBtn(84,"mic")}</div><p class="rec-lbl">Record</p></section>`;
+  }
+  let lib="";
+  if(list.length){
+    lib=`<section class="list"><div class="list-head"><h2>Your memos</h2><label class="search">${ic("search",16)}<span class="sr">Filter memos</span><input placeholder="Filter"></label></div>
+    ${groups(list).map(g=>`<div class="group"><h3 class="day">${g.d}</h3>${g.items.map(m=>m.processing
+      ?`<div class="card mcard fresh"><span class="ti muted">New memo</span><span class="rt"><b>${m.len}</b>${m.time}</span><span class="sm">${procBadge(22)}</span></div>`
+      :`<a href="#" class="card mcard ${S.fresh===m?"fresh":""}" data-act="open"><span class="ti">${m.title}</span><span class="rt"><b>${m.len}</b>${m.time}</span><span class="sm">${m.sum}</span><span class="tg">${chips(m.tags)}</span></a>`).join("")}</div>`).join("")}</section>`;
+  }
+  return top+`<div class="wrap">${capture}${lib}</div>`;
+}
+function d2Detail(){
+  return `<div class="detail"><button class="back" data-act="lib">${ic("back",16)}All memos</button>
+  <div class="dhead"><h1>${m0.title}</h1><div class="meta"><span>${m0.date}, ${m0.time}</span><span aria-hidden="true">·</span><span class="num">${m0.len}</span><span aria-hidden="true">·</span><span>#${m0.n}</span></div><div style="display:flex;gap:6px">${chips(m0.tags)}</div></div>
+  ${player()}
+  <section class="card pad"><h2 class="blk-h">Summary</h2><p class="summary">${DETAIL.summary}</p></section>
+  <section class="quote-wrap">${firefly(40)}${quoteBlk()}</section>
+  <section class="card pad"><h2 class="blk-h">Turn into</h2>${turnInto()}</section>
+  <details class="card tx"><summary>Transcript ${ic("chev")}</summary><div class="body">${transcriptRows()}</div></details>
+  <section class="card pad">${toolsList()}</section></div>`;
+}
+
+/* =================== render & state =================== */
+function chromeCtl(){
+  $("#dirCtl").innerHTML=[["light","Light"],["dark","Dark"]].map(([k,l])=>`<button aria-pressed="${S.theme===k}" data-theme="${k}">${l}</button>`).join("");
+  $("#scrCtl").innerHTML=SCREENS.map(([k,l])=>`<button aria-pressed="${S.screen===k}" data-scr="${k}">${l}</button>`).join("");
+  $("#wCtl").innerHTML=[["desktop","Desktop"],["phone","Phone"]].map(([k,l])=>`<button aria-pressed="${S.width===k}" data-w="${k}">${l}</button>`).join("");
+  $("#intro").innerHTML=INTRO;
+}
+function render(){
+  frame.className=`frame d2 ${S.theme==="dark"?"dark":""}`;
+  frame.innerHTML=d2()+'<div class="toast" id="toast" role="status"></div>';
+  $("#fw").classList.toggle("phone",S.width==="phone");
+  chromeCtl();
+}
+function setScreen(s){
+  S.token++; S.screen=s; S.playing=false;
+  if(s==="recording"){S.rec="rec";S.t0=performance.now()-102000;S.fresh=null;loop();}
+  else if(s==="processing"){S.rec="proc";S.fresh={n:MEMOS[0].n+1,date:"Today",time:"Just now",len:"1:42",tags:[],processing:true};}
+  else {S.rec="idle";if(s!=="library")S.fresh=null;if(s==="library"&&S.fresh&&S.fresh.processing)S.fresh=null;}
+  if(s==="signin")S.sign="email";
+  render();
+}
+let lv=.2, lastBar=0;
+const wave=Array(36).fill(.1);
+function loop(){
+  if(S.rec!=="rec")return;
+  const el=(performance.now()-S.t0)/1000;
+  const target=Math.random()<.08?.05:.25+Math.random()*.7;
+  lv+= (target-lv)*.25;
+  frame.querySelectorAll("[data-time]").forEach(e=>e.textContent=fmt(el));
+  const m=frame.querySelector("[data-meter]");
+  if(m){const n=Math.round(lv*24);[...m.children].forEach((c,i)=>{c.className=i<n?(i>=20?"pk":"on"):""});}
+  const now=performance.now();
+  if(now-lastBar>85){lastBar=now;
+    const lane=frame.querySelector("[data-lane]");
+    if(lane){const b=document.createElement("i");b.style.height=Math.max(8,lv*100)+"%";lane.appendChild(b);if(lane.children.length>220)lane.firstChild.remove();}
+    const w=frame.querySelector("[data-wave]");
+    if(w){wave.shift();wave.push(lv);[...w.children].forEach((c,i)=>c.style.height=Math.max(8,wave[i]*100)+"%");}
+  }
+  const f=frame.querySelector("[data-fill]");
+  if(f){const fl=Math.min(.92,.12+el/150);f.setAttribute("y",54-34*fl);f.setAttribute("height",34*fl);f.setAttribute("opacity",(.55+lv*.45).toFixed(2));}
+  const nj=frame.querySelector("[data-nj]");
+  if(nj)nj.style.setProperty("--lvl",(.25+lv*.75).toFixed(2));
+  requestAnimationFrame(loop);
+}
+function startRec(){S.token++;S.screen="recording";S.rec="rec";S.t0=performance.now();S.fresh=null;render();loop();}
+function stopRec(){
+  const el=(performance.now()-S.t0)/1000;
+  S.rec="proc";S.screen="processing";
+  S.fresh={n:MEMOS[0].n+1,date:"Today",time:"Just now",len:fmt(Math.max(1,el)),tags:[],processing:true};
+  render();
+  const tok=++S.token;
+  setTimeout(()=>{if(tok!==S.token)return;
+    S.fresh={n:MEMOS[0].n+1,date:"Today",time:"Just now",len:S.fresh.len,tags:["home"],title:"Water the basil before Friday",sum:"The porch basil needs water before the trip. Ask Sam to check it Sunday."};
+    S.rec="idle";S.screen="library";render();
+  },2800);
+}
+let playTimer=null;
+function play(){
+  S.playing=!S.playing;
+  clearInterval(playTimer);
+  if(S.playing){playTimer=setInterval(()=>{if(S.screen!=="memo"){clearInterval(playTimer);S.playing=false;return}S.pos+=.25;if(S.pos>=DUR){S.pos=0;S.playing=false;clearInterval(playTimer);render();return}updPlay()},250);}
+  render();
+}
+function updPlay(){
+  const p=frame.querySelector("[data-pos]");if(!p)return;p.textContent=fmt(S.pos);
+  const bars=frame.querySelectorAll(".scrub i"),pct=S.pos/DUR;bars.forEach((b,i)=>b.classList.toggle("past",i/bars.length<pct));
+  const c=curSeg();frame.querySelectorAll(".seg-row").forEach((r,i)=>r.classList.toggle("cur",i===c));
+}
+function toast(msg){const t=$("#toast");if(!t)return;t.textContent=msg;t.classList.add("show");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),1400)}
+
+frame.addEventListener("click",e=>{
+  const a=e.target.closest("[data-act]");if(!a)return;
+  const act=a.dataset.act;
+  if(a.tagName==="A"||act==="sign")e.preventDefault();
+  if(act==="toggle"){S.rec==="rec"?stopRec():S.rec==="idle"&&startRec();}
+  else if(act==="open"){S.token++;S.screen="memo";S.rec="idle";render();window.scrollTo({top:0})}
+  else if(act==="lib"){setScreen("library")}
+  else if(act==="play")play();
+  else if(act==="seek"){S.pos=+a.dataset.t;updPlay();}
+  else if(act==="scrub"){const r=a.getBoundingClientRect();S.pos=Math.max(0,Math.min(DUR,(e.clientX-r.left)/r.width*DUR));updPlay();}
+  else if(act==="draft"){S.draft=a.dataset.k;render();}
+  else if(act==="toast")toast(a.dataset.msg);
+  else if(act==="sign"){if(S.sign==="email"){S.sign="code";render()}else{setScreen("library")}}
+  else if(act==="signback"){S.sign="email";render()}
+});
+document.querySelector(".chrome").addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.theme){S.theme=b.dataset.theme;if(S.rec==="rec"){render();loop()}else render();}
+  else if(b.dataset.scr)setScreen(b.dataset.scr);
+  else if(b.dataset.w){S.width=b.dataset.w;render();}
+});
+(function(){const [d,sc,w]=(location.hash.slice(1)||"").split("/");if(d==="dark"||d==="light")S.theme=d;if(w==="phone")S.width="phone";if(sc&&SCREENS.some(x=>x[0]===sc)){setScreen(sc);if(sc==="memo")S.pos=55,render();}else render();})();
+</script>
+</body>
+</html>
