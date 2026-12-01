@@ -13,12 +13,10 @@ This change keeps the existing recorder, waveform, transcription, titles, summar
 - **Library search:** searches titles, tags, summaries, and complete transcripts across all pages, scoped to the signed-in owner.
 - **Playback:** authenticated same-origin audio endpoint fetches a fresh storage URL server-side and supports byte ranges. Browser duration repair now uses that same endpoint. Loading failures and a 45-second timeout are visible.
 
-## Deployment and verification
+## Migrations and verification
 
-Run `npm run migrate` before deploying this build. Migration `004_model_usage` enforces a shared allowance of 100 AI operations per account per UTC day. Migration `003_delight` adds the digest cache and deletion trigger. The migration runner now keeps trigger bodies together. Fresh-install, repeat-application, and cascade behavior were checked against SQLite. Migration 003 was applied to the configured production database during the authorized deployment.
+Run `npm run migrate` before deploying this build. Migration `004_model_usage` enforces a shared allowance of 100 AI operations per account per UTC day. Migration `003_delight` adds the digest cache and deletion trigger. The migration runner now keeps trigger bodies together. Fresh-install, repeat-application, and cascade behavior were checked against SQLite.
 
-`OPENAI_TTS_MODEL` is optional and defaults to `gpt-4o-mini-tts` with the coral voice. Existing OpenAI credentials are reused. Transcript search, digests, reminders, and speech consume OpenAI usage. Stored public data is read dynamically; the public route is excluded from indexing.
+`OPENAI_TTS_MODEL` is optional and defaults to `gpt-4o-mini-tts` with the Marin voice. Existing OpenAI credentials are reused. Transcript search, digests, reminders, and speech consume OpenAI usage. Stored public data is read dynamically; the public route is excluded from indexing.
 
 Verification commands: `npm run check`, `npm test`, `npm run build`, `npm run test:smoke`. Tests cover ownership, citation validation, long-library batching, calendar escaping, byte ranges, playback failures, deletion cleanup retries, and wildcard escaping.
-
-Deployment 183 is live. Migration 003, its digest table and deletion trigger were verified remotely. The deployed build ID matches the packaged build. Signed-out route checks passed. The launch scanner still reports pre-existing public Privacy/Terms/About/Contact gaps and its previously documented password-toggle false negative; no real-browser or microphone acceptance is claimed.

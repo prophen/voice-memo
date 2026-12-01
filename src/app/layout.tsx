@@ -23,7 +23,7 @@ const description =
 
 // Absolute URLs for og:image and friends. APP_URL overrides for other hosts.
 const siteUrl = new URL(
-  process.env.APP_URL ?? "https://voicememo.harakumo.app",
+  process.env.APP_URL ?? "https://thoughtjar.app",
 );
 
 export const metadata: Metadata = {

@@ -1,123 +1,88 @@
-# No-sleep migration: deployed edge app
+# Edge runtime
 
-The user explicitly authorized production deployment. Deployment **184** migrated https://voicememo.harakumo.app to an edge program and Harakumo confirmed it stopped the previous server container. Deployment **185** restores static home-screen and social-preview images. No account, auth pool, secret, database, bucket, or plan was changed.
+Thoughtjar runs in production as a static React UI plus one same-origin edge worker. This replaced an earlier Next.js server container, which slept after five idle minutes and showed visitors a starting page on the next request. Accounts, data, storage and session cookies carried over unchanged.
 
-## Artifact and commands
+## Build and commands
 
-- `npm run edge:prepare`: lint, typecheck, unit tests, build the static UI and worker, then exercise the actual worker bundle in workerd with synthetic providers.
-- `npm run edge:build`: build only. Output is `edge-dist/worker.js` with all static assets embedded; no sibling-asset service or undocumented `env.ASSETS` binding is assumed.
-- `npm run edge:test`: run the packaged workerd integration suite. Uses in-memory SQLite and simulated Auth, Storage, OpenAI and Mail. Does not send email, create accounts, or touch real data.
-- `npm run edge:dev`: serve the built worker at http://127.0.0.1:8787 using `.env.local`. This is local hosting but calls the configured real services; writes are real. It does not deploy.
-- Existing `npm run dev`, `npm run build`, and Next deployment scripts remain available.
+- `npm run edge:prepare`: runs lint, typecheck and unit tests, builds the static UI and the worker, then runs the built worker bundle in workerd against synthetic providers. Run this before every deploy.
+- `npm run edge:build`: build only. The output is `edge-dist/worker.js`, with every static asset embedded in it. It doesn't rely on a separate asset service or an `env.ASSETS` binding.
+- `npm run edge:test`: runs the packaged workerd integration suite with in-memory SQLite and simulated Auth, Storage, OpenAI and Mail. It doesn't send email, create accounts or touch real data.
+- `npm run edge:dev`: serves the built worker at http://127.0.0.1:8787 using `.env.local`. It calls your real configured services, so writes are real.
+- `npm run dev`, `npm run build` and the Next.js deployment scripts still work.
 
-Only `edge-dist/` is the future upload root. It contains root `worker.js`, the first match in Harakumo's deployment recognition. It contains no `package.json`, Next server, `node_modules`, `.env`, or start script. The builder enforces the 10 MiB ceiling, scans client and worker output for local environment values, rejects server credentials/code in the client bundle, and records hashes and size under `.git/deployment/edge/`.
+`edge-dist/` is the upload root. It contains `worker.js` at its root and no `package.json`, Next server, `node_modules`, `.env` or start script. The builder enforces a 10 MiB limit, scans the client and worker output for local environment values, rejects server credentials or server code in the client bundle, and records hashes and sizes under `.git/deployment/edge/`.
 
-The UI uses the existing React components and styles through a small navigation adapter; Vite supplies the static build. Shared HTTP handlers under `src/server/http` serve the existing tRPC router, voice API and authenticated audio. Next Route Handlers are thin exports of the same implementation. Domain modules do not import `next/*`. `node:async_hooks` isolates each request's `env` bindings; no binding is written to global `process.env` and no singleton AI client retains another request's credentials. These Node imports, plus the existing digest fingerprint's `node:crypto`, request Harakumo's documented Node compatibility layer.
+The UI reuses the same React components and styles through a small navigation adapter, and Vite produces the static build. Shared HTTP handlers under `src/server/http` serve the tRPC router, the voice API and authenticated audio. The Next.js route handlers are thin exports of the same code, and domain modules don't import `next/*`. Each request gets its own `env` bindings through `node:async_hooks`. Nothing is written to the global `process.env`, and no shared AI client keeps another request's credentials. These Node imports, along with `node:crypto` for the digest fingerprint, rely on the host's Node compatibility layer.
 
-## Preserved behavior
+## Behavior carried over
 
-The exact cookie remains `memo_account`, HttpOnly, Path=/, SameSite=Lax, Secure in production, with a seven-day lifetime. Remote verification is deliberately retained to honor sign-out-everywhere and revocation immediately. Accounts and resource IDs are unchanged. Browser auth stays same-origin; public Auth endpoints are not enabled. No client IP header is trusted or forwarded.
-
-All current memo features remain: recording/waveform, title/summary/tags/quote, new-note mood/energy, draft transforms, reminders, email, Ask/citations, digest, sharing and deletion. Ask retains the current batched full-transcript retrieval; this hosting migration does not add embeddings. Shared links remain text-only to preserve the promise made when existing links were created. `/share/:token` and `/s/:token` both work in the SPA, with a public owner-independent read limited to the explicit share token. Revoked/missing links return 404 and are not cached. Audio and drafts remain private.
-
-The requested email UI change is shared by Next and the SPA: **Email this memo** is now a native, keyboard-accessible collapsed disclosure at the bottom of the summary/quote/drafts box. Reminder time hints now require a literal matching quote from the transcript; `null`, `"null"`, missing and invented hints are hidden.
+- The session cookie is still `memo_account`: `HttpOnly`, `Path=/`, `SameSite=Lax`, `Secure` in production, and valid for seven days.
+- Sessions are still verified remotely on every request, so sign-out everywhere and revocation take effect immediately.
+- Browser auth stays same-origin, and the auth provider's public endpoints stay disabled. The worker never trusts or forwards a client IP header.
+- Every memo feature works as before.
+- Share links stay text-only. `/share/:token` and `/s/:token` both resolve, and a public read is limited to that one token. Revoked or missing links return 404 and aren't cached. Audio and drafts stay private.
 
 ## Edge-specific changes
 
-- The Harakumo server adapter uses small HTTPS fetch calls rather than bundling its Node SDK.
-- Browser question recordings now presign and PUT directly to Storage. The API receives only a signed, expiring ticket bound to owner, key, MIME type and exact size (maximum 2 MiB), then transcribes the stored object. Invalid, tampered and foreign tickets are rejected. Temporary audio cleanup runs after transcription. An interrupted upload or failed cleanup can leave a private temporary object; manual cleanup of expired `questions/` objects may be needed, as with interrupted memo uploads.
-- Original audio is streamed through the authenticated same-origin endpoint with bounded memory and byte ranges. It also handles a provider that ignores Range without buffering the whole recording. Storage signed URLs never enter the audio player.
-- Digest day boundaries use `America/Los_Angeles`, including 23/25-hour DST days. Generation is on app open, explicit refresh, or returning focus on a new day; there is no digest interval, background cron, agent, function or keep-alive traffic. Existing recording-duration timers are browser capture controls only.
-- Hashed assets use immutable one-year cache headers and ETags. HTML, API responses, audio and share pages use no-store. Embedded gzip bytes are marked as already encoded so workerd does not compress them a second time.
-- Synthetic tests caught an internal proxy Host-header mismatch. The worker normalizes Host from the authoritative request URL before the shared origin check; cross-origin mutations remain rejected.
-- Miniflare is a local test dependency, not a deployment platform or runtime dependency. Patched sharp/undici versions are pinned via overrides for local tooling.
+- The Harakumo adapter makes small HTTPS fetch calls instead of bundling the Node SDK.
+- **Voice question uploads:** the browser uploads question recordings straight to Storage using a presigned URL. The API receives only a signed, expiring ticket tied to the owner, storage key, MIME type and exact size (2 MiB at most), and rejects invalid, tampered or foreign tickets. The temporary audio is deleted after transcription. If an upload is interrupted or cleanup fails, a private temporary object can be left behind, so expired `questions/` objects may occasionally need manual cleanup.
+- **Audio playback:** original audio streams through the authenticated same-origin endpoint with bounded memory and byte-range support. This still works when the storage provider ignores Range requests. Signed storage URLs never reach the audio player.
+- **Daily recap timing:**
+  - Day boundaries use `America/Los_Angeles`, including the 23- and 25-hour daylight-saving days.
+  - Recaps are generated when the app opens, when you refresh, or when the page regains focus on a new day.
+  - There are no cron jobs, background workers or keep-alive requests.
+- **Caching:** hashed assets get immutable one-year cache headers and ETags. HTML, API responses, audio and share pages use `no-store`. Embedded gzip bytes are marked as already encoded so they aren't compressed twice.
+- **Host header:** the worker takes the Host from the request URL before the same-origin check, which fixes a mismatch caused by an internal proxy. Cross-origin mutations are still rejected.
+- **Local-only tooling:** Miniflare is a local test dependency only. Patched sharp and undici versions are pinned through `overrides`.
 
-## Verified locally
+## Later changes
 
-- Lint and TypeScript; 57 unit tests (including request environment isolation, exact cookie attributes, ticket tampering/owner/expiry, Pacific DST, reminder null handling, citation validity and audio ranges).
-- Actual built worker running in workerd, with in-memory SQLite and mocked provider HTTP: static routing and caching, existing-cookie acceptance, all auth actions, revoke/logout/login, memo presign/process/read/search, old/new audio ranges, drafts and deletion, reminder extraction, one email request, public sharing/revocation, Ask, digest cache reuse, question upload/transcription, TTS and note deletion.
-- Asset size and secret scanning. No unbundled npm imports, no `next/*` in server domain code.
+- **Auth credential:** sign-in and token verification use the pool-scoped `HARAKUMO_AUTH_CLIENT_SECRET` when it's set, and fall back to `HARAKUMO_API_KEY`. Login errors now tell invalid credentials apart from upstream service failures. Raw provider messages and personal data are never logged.
+- **Live voice (Pip):** the Talk button connects to GPT-Live over browser WebRTC.
+  - **Session setup:** an authenticated, same-origin `POST /api/live` exchanges the SDP offer using the server-only OpenAI key. The server fixes the model, instructions and delegation settings, validates the chosen voice, and returns only the session ID and SDP answer.
+  - **Data and limits:** provider-side storage is disabled with `store: false`. Each owner has a burst limit on new sessions.
+  - **Memo lookups:** Pip passes questions back to the authenticated memo search, and its answers cite only validated memo quotes.
+  - **Ending a session:** End stops the microphone and playback immediately. Hiding the page, navigating away, a disconnect, or the 15-minute limit also release all resources.
+  - **Voices:** Marin is the default, and ten voices are available.
 
-These tests prove runtime and request-contract compatibility, not real email delivery, live microphone quality, or Harakumo's production CPU/wall-clock limits.
+## Verification
 
-## Cutover gates still outstanding
+Automated coverage:
 
-The user subsequently authorized deployment. The production edge classification and immediate HTTP checks passed. Remaining real-account/microphone and delayed idle acceptance checks must still be reported separately; there was no spare-project spike. The original acceptance gates are retained below:
+- Lint and typecheck.
+- Unit tests for:
+  - Request environment isolation and exact cookie attributes.
+  - Ticket tampering, ownership and expiry.
+  - Pacific daylight-saving days and reminder edge cases.
+  - Citation validity and audio byte ranges.
+  - Live session routing, auth and CSRF.
+- The built worker running in workerd against mocked providers, covering:
+  - Routing, caching and every auth action.
+  - Memo upload, processing and search; audio ranges; drafts and deletion.
+  - Reminders, email, sharing and revocation.
+  - Ask, digest caching, question transcription, speech and note deletion.
 
-1. After explicit deployment authorization, deploy the artifact to the agreed preview/spare project if available; verify the log says edge program and Node compatibility accepts the imports.
-2. Exercise existing-account session continuity and the real signup/verification/reset flow with an authorized test mailbox. Do not reset or recreate the owner's account. Real email tests require the recipient and test messages to be authorized.
-3. Check real microphone capture, old and new playback, question transcription/TTS, mail and all current memo operations. Test a near-15-MiB recording and a large library against the 50 ms Hobby CPU limit and unconfirmed wall-clock limits. Model/network waits are excluded from CPU time, but memory copies and JSON processing are not.
-4. Deploy to existing project 96 only when authorized. Do not create new data resources or change secrets. Run the live API and session checks immediately.
-5. Leave the app entirely idle for 20+ minutes, then record cold/warm TTFB and confirm the first document is the app, without a container starting page. Until then, no measured no-sleep claim is made.
+These tests prove runtime and request-contract compatibility. They don't prove real email delivery, microphone quality on specific devices, or the host's production CPU and wall-clock limits.
 
 ## Rollback
 
-The frozen pre-migration deployment package is `.git/deployment/rollback-183/`, copied before any changes. Its build ID is `PsYxno9Rq3T1jfxerB0aL`; `production-build.tar.gz` SHA-256 is `e1769b157267ccf9ed983cb7befddd53f3f74278f5cba9b463a336594b3d765f`.
+**To an earlier edge build** (for a bad release): check out the last good commit and run:
 
-After an authorized cutover, rollback is `harakumo deploy 96 .git/deployment/rollback-183 --message 'Restore known-good deployment 183'`. This artifact has no worker entrypoint and restores the known-good server app; sleeping returns. Database 27, bucket 15, pool 21 and session cookies remain compatible. Never delete the project or data resources as rollback.
+```sh
+npm run edge:prepare
+harakumo deploy <project-id> edge-dist
+```
 
-### iPhone sign-in follow-up — deployment 186
+`harakumo deploys <project-id>` lists recent deployments if you need to find when the last good one went out.
 
-After a reported iPhone login failure, authentication actions and remote token
-verification now prefer the existing pool-scoped HARAKUMO_AUTH_CLIENT_SECRET.
-The API key remains a fallback for older local configurations. No credentials
-were rotated and no account or memo data changed. Login errors now distinguish
-invalid credentials from upstream authorization/service failures; raw provider
-messages and personal data are never logged. The original screenshot alone
-cannot establish whether its failure was bad credentials or service access.
+**To the Next.js server runtime** (if the edge runtime itself is the problem): run:
 
-Validation: lint/typecheck, 58 tests, and packaged workerd integration passed.
-Production deployment 186 is ready on edge; a nonexistent diagnostic account
-returns the expected invalid-credentials message and health passes. A successful
-login with the owner's credentials and an actual iPhone remains unverified.
+```sh
+npm run deploy:prepare                       # checks, builds and packages into .git/deployment/package
+harakumo deploy <project-id> .git/deployment/package --dry-run
+harakumo deploy <project-id> .git/deployment/package
+```
 
-### Tap-to-talk and reading space
+The package has no `worker.js`, so Harakumo runs it as a Node server (`next start`). A copy of the last server package from before the cutover was also kept locally under `.git/deployment/`. That copy isn't in the repository.
 
-Talk creates/resumes a Web Audio context directly in the tap handler, records a
-question, and finishes after 1.6 seconds of silence following sustained speech.
-Initial silence cancels after ten seconds; questions are capped at one minute.
-Done speaking provides a manual fallback. Microphone tracks stop before upload,
-retrieval, and automatic spoken playback. Stop cancels pending client requests
-and prevents delayed answers from starting; hiding the page or unmounting also
-releases recording/playback resources. Server work already in progress may finish.
-
-Follow-ups include up to six question/answer exchanges kept only in page memory.
-History is bounded and used for reference resolution, never accepted as citation
-evidence. New conversation clears it. Typed questions and manual Listen remain.
-Answers, sources, dates, quotes and audio captions have separate spacing; source
-dates use their own line and longer questions wrap in a textarea.
-
-Validation: lint/typecheck, 68 tests (including mocked browser audio lifecycle,
-silence/manual finish/cancellation, history bounds and citation grounding), and
-packaged workerd integration passed. These checks do not replace physical iPhone
-testing; microphone sensitivity and OS audio interruptions vary by device.
-
-### GPT-Live voice replacement
-
-The Talk button now uses GPT-Live 1.1 over browser WebRTC. An authenticated,
-same-origin POST /api/live exchanges the SDP offer using the server-only OpenAI
-key. The server fixes the model/instructions/client delegation and validates the
-voice; it returns only session ID and SDP answer. Recording storage is disabled
-with store:false. Session creation has a per-isolate, per-owner burst limit.
-
-Live speech replaces the recording/upload/transcription/TTS pipeline for Talk.
-Client delegation uses timestamped input/output captions to query the existing
-authenticated memo search, then supplies bounded commentary with the matching
-delegation ID. Sources still come from validated memo quotes. New user fragments
-cancel stale in-flight lookup results. Caption history is bounded in page memory;
-provider session context handles live follow-ups. The full-duplex microphone stays
-on until muted/ended; UI states this explicitly. End stops mic/playback immediately
-and requests session.close, waiting up to five seconds for finalization before
-releasing the peer. Hiding the page, navigation, disconnect, and a 15-minute cap
-also clean up resources. No database migrations or new hosting services.
-
-Marin is the default; the conversation selector offers ten supported voices.
-Manual Listen/digest speech also defaults to Marin rather than Coral.
-
-Validation: 69 tests, lint/types, packaged workerd integration (including Live
-session routing/auth/CSRF), and a real GPT-Live 1.1 WebSocket startup followed by
-confirmed session.closed. The connection probe used no personal memos or audio.
-Physical iPhone WebRTC playback and perceived voice quality remain unverified.
-References: https://developers.openai.com/api/docs/guides/voice-webrtc,
-https://developers.openai.com/api/docs/guides/live-delegation,
-https://developers.openai.com/api/docs/guides/live-conversations.
+The database, bucket, auth pool and session cookies work with both runtimes, so a rollback never requires deleting or recreating data resources, and signed-in users stay signed in. On the server runtime, the app goes back to sleeping when idle, so the first visit after a quiet period shows a starting page.
