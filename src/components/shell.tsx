@@ -1,9 +1,10 @@
 "use client";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "~/trpc/react";
-import { LogOut, MessageCircle } from "lucide-react";
-import { Link } from "~/components/navigation";
+import { LogOut } from "lucide-react";
 import { Brand } from "./brand";
+import { PipBoundary } from "./pip/pip-provider";
+import { PipButton, PipSheet } from "./pip/pip-sheet";
 export function Shell({
   children,
   edge = false,
@@ -21,7 +22,7 @@ export function Shell({
     },
   });
   return (
-    <>
+    <PipBoundary>
       <a className="skip-link" href="#main">
         Skip to content
       </a>
@@ -29,19 +30,7 @@ export function Shell({
         <div className="wrap topbar-inner">
           <Brand />
           <div className="topbar-actions">
-            <Link
-              className="btn small"
-              href="/#ask-heading"
-              aria-label="Ask your memos"
-              onClick={() =>
-                requestAnimationFrame(() =>
-                  document.getElementById("ask-heading")?.focus(),
-                )
-              }
-            >
-              <MessageCircle size={18} aria-hidden="true" />
-              <span>Ask your memos</span>
-            </Link>
+            <PipButton />
             <button
               className="btn small sign-out"
               aria-label={
@@ -73,6 +62,7 @@ export function Shell({
           Thoughtjar. Private to your account. Recordings up to 15 minutes.
         </div>
       </footer>
-    </>
+      <PipSheet />
+    </PipBoundary>
   );
 }

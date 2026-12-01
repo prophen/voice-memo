@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "~/components/navigation";
 import { api } from "~/trpc/react";
 import { durationLabel } from "~/lib/memo";
-import { MemoAssistant } from "./memo-assistant";
+import { MorningRewind } from "./memo-assistant";
 import { Search } from "lucide-react";
 import { Firefly } from "./mascot";
 import { Recorder } from "./recorder";
@@ -28,10 +28,6 @@ function dayLabel(date: Date) {
 
 export function MemoLibrary() {
   const utils = api.useUtils();
-  useEffect(() => {
-    if (window.location.hash === "#ask-heading")
-      document.getElementById("ask-heading")?.focus();
-  }, []);
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
   const memos = api.memos.list.useQuery(
@@ -239,7 +235,7 @@ export function MemoLibrary() {
           </nav>
         )}
       </section>
-      <MemoAssistant />
+      <MorningRewind />
     </main>
   );
 }

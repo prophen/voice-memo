@@ -4,6 +4,7 @@ import { z } from "zod";
 import { routeUser, boundedBody } from "../route-auth";
 import { getOpenAI, transcribe } from "../openai";
 import { audioTypes, audioExtension } from "~/lib/memo";
+import { liveVoices } from "~/lib/live";
 import { runtimeEnv } from "../runtime";
 import { resourceId } from "~/lib/config";
 import { getHarakumo } from "../harakumo";
@@ -11,7 +12,10 @@ import { readAudio } from "../services/storage";
 import { signVoiceTicket, readVoiceTicket } from "../services/voice-ticket";
 import { logFailure } from "../diagnostics";
 const input = z.union([
-  z.object({ text: z.string().trim().min(1).max(4096) }),
+  z.object({
+    text: z.string().trim().min(1).max(4096),
+    voice: z.enum(liveVoices).default("marin"),
+  }),
   z.object({
     action: z.literal("presign"),
     contentType: z.enum(audioTypes),
@@ -48,7 +52,7 @@ export async function serveVoice(request: Request) {
       await reserveModelOperation(user.id);
       const speech = await getOpenAI().audio.speech.create({
         model: runtimeEnv("OPENAI_TTS_MODEL") ?? "gpt-4o-mini-tts",
-        voice: "marin",
+        voice: data.voice,
         input: data.text,
         response_format: "mp3",
       });

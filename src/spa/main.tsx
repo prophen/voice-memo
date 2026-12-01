@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { z } from "zod";
 import { api, TRPCReactProvider } from "~/trpc/react";
 import { Shell } from "~/components/shell";
+import { PipProvider } from "~/components/pip/pip-provider";
 import { Login } from "~/components/login";
 import { MemoLibrary } from "~/components/memo-library";
 import { MemoDetail } from "~/components/memo-detail";
@@ -95,7 +96,10 @@ function App() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <TRPCReactProvider>
-      <App />
+      {/* Above the routes, so opening a memo keeps Pip's chat and call. */}
+      <PipProvider>
+        <App />
+      </PipProvider>
     </TRPCReactProvider>
   </StrictMode>,
 );
