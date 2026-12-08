@@ -8,6 +8,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+## WebMCP first
+
+- Before reading or clicking a web page, check `document.modelContext` and use its available tools when they fit the task. This applies to browser automation scripts as well as browser tools. Fall back to reading the page when no suitable WebMCP tool exists.
+
 ## Commit completed tasks
 
 - Automatically create a Git commit when a requested task is complete, after running the checks appropriate to the change. This is standing authorization; do not ask for confirmation to commit.
