@@ -484,23 +484,32 @@ describe("memo spelling corrections", () => {
     mocks.query.mockResolvedValueOnce([{ ...row, status: "ready" }]).mockResolvedValueOnce([{ id }]);
     await expect((await caller()).memos.updateText({ ...edit, field })).resolves.toEqual({ ok: true });
     const [sql, values] = mocks.query.mock.calls[1] as [string, unknown[]];
-    expect(sql).toContain(`SET ${field} = ?`);
-    expect(sql).toContain(`owner_id = ? AND status = 'ready' AND ${field} = ?`);
-    expect(values).toEqual([edit.text, expect.any(String), id, "alice", edit.original]);
-    expect(sql).not.toContain("pull_quote");
+    expect(sql).toContain("SET transcript = ?, summary = ?, title = ?, pull_quote = ?, tags_json = ?");
+    expect(sql).toContain(`owner_id = ? AND status = 'ready' AND ${field} = ? AND updated_at = ?`);
+    expect(values).toEqual([field === "transcript" ? edit.text : null, field === "summary" ? edit.text : null, null, null, "[]", expect.any(String), id, "alice", edit.original, row.updated_at]);
   });
-  it("preserves the original quote after correcting both summary and quoted transcript text", async () => {
+  it.each(["transcript", "summary"] as const)("propagates corrections from %s atomically to all memo fields", async (field) => {
     const db = new DatabaseSync(":memory:");
     try {
-      db.exec("CREATE TABLE memos (id TEXT, owner_id TEXT, status TEXT, updated_at TEXT, transcript TEXT, summary TEXT, pull_quote TEXT)");
-      db.prepare("INSERT INTO memos VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, "alice", "ready", row.updated_at, "Helo world", "Say helo", "Helo world");
+      db.exec("CREATE TABLE memos (id TEXT, owner_id TEXT, status TEXT, updated_at TEXT, transcript TEXT, summary TEXT, title TEXT, tags_json TEXT, pull_quote TEXT)");
+      db.prepare("INSERT INTO memos VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, "alice", "ready", row.updated_at, "Helo world. Helo again.", "Helo world. Helo again.", "Helo world", '["helo", "world", "hello"]', "Helo world");
       mocks.query.mockImplementation(async (sql: string, params: SQLInputValue[]) => db.prepare(sql).all(...params));
       const api = await caller();
-      await api.memos.updateText({ id, field: "summary", original: "Say helo", text: "Say hello" });
-      await api.memos.updateText(edit);
-      expect(db.prepare("SELECT transcript, summary, pull_quote FROM memos WHERE id = ?").get(id)).toEqual({
-        transcript: "Hello world", summary: "Say hello", pull_quote: "Helo world",
+      await api.memos.updateText({ id, field, original: "Helo world. Helo again.", text: "Hello world. Helo again." });
+      expect(db.prepare("SELECT transcript, summary, title, tags_json, pull_quote FROM memos WHERE id = ?").get(id)).toEqual({
+        transcript: "Hello world. Hello again.", summary: "Hello world. Hello again.", title: "Hello world", tags_json: '["hello","world"]', pull_quote: "Hello world",
       });
+      await expect(api.memos.updateText({ id, field, original: "Helo world. Helo again.", text: "Other text" })).rejects.toMatchObject({ code: "CONFLICT" });
+      // Opting out edits just the selected text; the corrected quote is retained.
+      await api.memos.updateText({ id, field, original: "Hello world. Hello again.", text: "Hi world. Hello again.", applyThroughout: false });
+      expect(db.prepare("SELECT pull_quote FROM memos WHERE id = ?").get(id)).toEqual({ pull_quote: "Hello world" });
+      // A concurrent change to any memo field must prevent the whole stale write.
+      mocks.query.mockImplementation(async (sql: string, params: SQLInputValue[]) => {
+        if (sql.startsWith("UPDATE memos")) db.prepare("UPDATE memos SET title = ?, updated_at = ? WHERE id = ?").run("Concurrent title", "new revision", id);
+        return db.prepare(sql).all(...params);
+      });
+      await expect(api.memos.updateText({ id, field, original: "Hi world. Hello again.", text: "Hey world. Hello again." })).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(db.prepare("SELECT title, pull_quote FROM memos WHERE id = ?").get(id)).toEqual({ title: "Concurrent title", pull_quote: "Hello world" });
     } finally {
       db.close();
     }

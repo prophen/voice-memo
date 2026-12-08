@@ -1,3 +1,4 @@
+import { applyWordCorrections, correctEditedText, wordCorrections } from "~/lib/word-corrections";
 import { memoText, memoTextField, MAX_SPELLCHECK_TEXT } from "~/lib/memo-edit";
 import { correctSpelling } from "~/server/services/spelling";
 import { reserveModelOperation } from "~/server/services/model-usage";
@@ -95,18 +96,32 @@ export const memosRouter = createTRPCRouter({
       }
     }),
   updateText: protectedProcedure
-    .input(idInput.extend({ field: memoTextField, text: memoText, original: z.string().max(100_000) }))
+    .input(idInput.extend({ field: memoTextField, text: memoText, original: z.string().max(100_000), applyThroughout: z.boolean().default(true) }))
     .mutation(async ({ input, ctx }) => {
       const memo = await getMemo(input.id, ctx.user.id);
       if (memo.status !== "ready") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Wait for processing before editing." });
-      // The field is an enum, never an arbitrary SQL identifier. Compare the
-      // original text atomically so another tab cannot silently lose its edits.
+      const corrections = input.applyThroughout ? wordCorrections(input.original, input.text) : [];
+      function bounded<T>(apply: () => T): T {
+        try { return apply(); } catch (error) {
+          if (error instanceof RangeError) throw new TRPCError({ code: "BAD_REQUEST", message: "These corrections would make a memo field too long. Turn off Apply throughout this memo or use a shorter replacement." });
+          throw error;
+        }
+      }
+      const correct = (text: string | null) => text === null ? null : bounded(() => applyWordCorrections(text, corrections));
+      // Apply corrections to the original fields once, then preserve the user's
+      // explicitly changed words. This handles a -> b, b -> c without cascading.
+      const edited = bounded(() => correctEditedText(input.original, input.text, corrections));
+      const transcript = input.field === "transcript" ? edited : correct(memo.transcript);
+      const summary = input.field === "summary" ? edited : correct(memo.summary);
+      const title = correct(memo.title);
+      const quote = correct(memo.pull_quote);
+      const tagsJson = corrections.length ? JSON.stringify([...new Set(z.array(z.string()).parse(JSON.parse(memo.tags_json)).map((tag) => bounded(() => applyWordCorrections(tag, corrections))))]) : memo.tags_json;
       const updatedAt = new Date(Math.max(Date.now(), Date.parse(memo.updated_at) + 1)).toISOString();
-      // Keep the quote from the original recording when correcting text. An
-      // exact transcript match controls highlighting, not whether the quote exists.
+      // Save all memo fields atomically. The revision check protects other fields
+      // too if a concurrent correction arrives after this memo was read.
       const [saved] = await query<{ id: string }>(
-        `UPDATE memos SET ${input.field} = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND status = 'ready' AND ${input.field} = ? RETURNING id`,
-        [input.text, updatedAt, input.id, ctx.user.id, input.original],
+        `UPDATE memos SET transcript = ?, summary = ?, title = ?, pull_quote = ?, tags_json = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND status = 'ready' AND ${input.field} = ? AND updated_at = ? RETURNING id`,
+        [transcript, summary, title, quote, tagsJson, updatedAt, input.id, ctx.user.id, input.original, memo.updated_at],
       );
       if (!saved) throw new TRPCError({ code: "CONFLICT", message: "This memo changed since you started editing. Copy your edits, then cancel and reopen the editor to load the latest text." });
       return { ok: true };

@@ -93,6 +93,7 @@ it("previews AI corrections, supports undo, and only persists on save", async ()
     field: "summary",
     original: "Helo world",
     text: "Hello world",
+    applyThroughout: true,
   });
   await act(async () => mocks.saveSuccess!());
   expect(container.querySelector("textarea")).toBeNull();
@@ -107,4 +108,27 @@ it("cancels without saving and restores persisted text on reopening", async () =
   expect(mocks.save).not.toHaveBeenCalled();
   await click("Correct summary");
   expect(container.querySelector("textarea")?.value).toBe("Helo world");
+});
+
+it("shows detected replacements and allows saving only the selected field", async () => {
+  await click("Correct summary");
+  await act(async () =>
+    mocks.suggestSuccess!({ text: "Hello world" }, { text: "Helo world" }),
+  );
+  expect(
+    container.querySelector('[aria-label="Word corrections"]')?.textContent,
+  ).toContain("Helo → Hello");
+  const checkbox = container.querySelector<HTMLInputElement>(
+    'input[type="checkbox"]',
+  )!;
+  expect(checkbox.checked).toBe(true);
+  await act(async () => checkbox.click());
+  await click("Save corrections");
+  expect(mocks.save).toHaveBeenCalledWith({
+    id: "memo",
+    field: "summary",
+    original: "Helo world",
+    text: "Hello world",
+    applyThroughout: false,
+  });
 });

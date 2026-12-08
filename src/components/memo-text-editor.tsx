@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { wordCorrections } from "~/lib/word-corrections";
 import { api } from "~/trpc/react";
 import { MAX_MEMO_TEXT, MAX_SPELLCHECK_TEXT } from "~/lib/memo-edit";
 
@@ -17,6 +18,11 @@ export function MemoTextEditor({
   const [original, setOriginal] = useState(text);
   const [beforeSuggestion, setBeforeSuggestion] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [applyThroughout, setApplyThroughout] = useState(true);
+  const corrections = useMemo(
+    () => (draft === null ? [] : wordCorrections(original, draft)),
+    [original, draft],
+  );
   async function refresh() {
     await Promise.all([
       utils.memos.byId.invalidate({ id }),
@@ -51,6 +57,7 @@ export function MemoTextEditor({
           type="button"
           className="link-btn"
           onClick={() => {
+            setApplyThroughout(true);
             setOriginal(text);
             setDraft(text);
             setMessage("");
@@ -67,7 +74,13 @@ export function MemoTextEditor({
           onSubmit={(event) => {
             event.preventDefault();
             if (!busy && draft.trim() && draft !== original)
-              save.mutate({ id, field, text: draft, original });
+              save.mutate({
+                id,
+                field,
+                text: draft,
+                original,
+                applyThroughout,
+              });
           }}
         >
           <label htmlFor={`${field}-edit`}>Edit {field}</label>
@@ -85,11 +98,39 @@ export function MemoTextEditor({
           />
           <p className="note">
             Edit directly or check spelling for suggestions. Changes appear on
-            shared links after saving.{" "}
-            {field === "transcript"
-              ? "The summary and saved drafts are not rewritten."
-              : "The transcript is not rewritten."}
+            shared links after saving. Saved drafts and previously sent emails
+            stay unchanged.
           </p>
+          {corrections.length > 0 && (
+            <div>
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={applyThroughout}
+                  disabled={busy}
+                  onChange={(event) => setApplyThroughout(event.target.checked)}
+                />
+                Apply these word corrections throughout this memo
+              </label>
+              <p className="note">
+                Updates matching whole words in the transcript, summary, title,
+                quote, and tags, including capitalization variants.
+              </p>
+              <ul aria-label="Word corrections">
+                {corrections.map(({ from, to }) => (
+                  <li key={from}>
+                    {from} → {to}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {draft !== original && corrections.length === 0 && (
+            <p className="note">
+              No unambiguous word replacements detected. Only this {field} will
+              change.
+            </p>
+          )}
           <div className="turn-buttons">
             <button
               type="button"
