@@ -1,0 +1,8 @@
+assets/*.mp4
+renders/
+.hyperframes/
+.media/
+node_modules/
+transcript.json
+.transcode-cache/
+.waveform-cache/

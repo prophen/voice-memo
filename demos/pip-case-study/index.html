@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[{"id":"headline","type":"string","label":"Demo headline","default":"Talk to your memos"}]'>
+<head>
+<meta charset="UTF-8" />
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; }
+html, body { width:1920px; height:1080px; overflow:hidden; background:#20174c; font-family:Inter,sans-serif; color:#fff; }
+#root { position:relative; width:1920px; height:1080px; }
+#background { position:absolute; inset:0; background:#20174c; }
+#viewport { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; }
+#camera { position:absolute; width:1920px; height:1080px; top:0; left:0; }
+#conversation { position:absolute; width:1920px; height:1080px; object-fit:contain; }
+#label { position:absolute; left:0; top:0; width:1920px; height:150px; background:#20174c; }
+#label .heading { position:absolute; left:108px; top:25px; font-size:50px; font-weight:700; letter-spacing:-1.4px; }
+#label .brand { position:absolute; right:108px; top:36px; color:#ffd260; font-size:32px; font-weight:700; }
+#label .note { position:absolute; left:110px; top:90px; font-size:30px; color:#ddd4f5; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="54.4" data-width="1920" data-height="1080">
+<div id="background"></div>
+<div id="viewport" data-layout-allow-overflow>
+ <div id="camera">
+ <video id="conversation" class="clip" src="assets/conversation.mp4" data-start="0" data-duration="54.4" data-track-index="0" playsinline data-has-audio="true"></video>
+ </div>
+</div>
+<div id="label" class="clip" data-start="0" data-duration="6" data-track-index="1" data-track-kind="graphics">
+ <div class="heading" data-var-text="headline">Talk to your memos</div>
+ <div class="brand">Thoughtjar · Pip</div>
+ <div class="note">Recorded conversation · Edited to shorten waits</div>
+</div>
+</div>
+<script>
+const tl = gsap.timeline({paused:true});
+tl.set('#camera', {transformOrigin:'100% 0%', scale:1}, 0);
+window.__timelines = window.__timelines || {};
+window.__timelines.main = tl;
+</script>
+</body>
+</html>
