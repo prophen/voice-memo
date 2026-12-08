@@ -1,0 +1,10 @@
+assets/*.mp4
+assets/*.webm
+assets/*.wav
+renders/
+.hyperframes/
+.media/
+.transcode-cache/
+.waveform-cache/
+node_modules/
+.thumbnails/

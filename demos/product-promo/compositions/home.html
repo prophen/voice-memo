@@ -1,0 +1,20 @@
+<template>
+<style>
+#root { position:absolute; inset:0; background:#21184f; color:#fff9e8; font-family:Nunito,sans-serif; }
+#home-copy { position:absolute; left:120px; top:200px; width:445px; }
+#home-copy h1 { font-size:64px; font-weight:800; line-height:1.08; letter-spacing:-1.8px; margin:0; }
+#home-copy p { font-size:32px; line-height:1.45; color:#ded7ee; margin:36px 0 0; }
+#home-frame { position:absolute; left:600px; top:125px; width:1200px; height:830px; }
+#home-video { position:absolute; inset:0; width:1200px; height:830px; object-fit:contain; }
+.note { position:absolute; left:120px; bottom:100px; font-size:28px; }
+</style>
+<div id="root" data-composition-id="home" data-width="1920" data-height="1080">
+<div id="home-copy"><h1>Keep the thought.<br>Find the thread.</h1><p>Record a voice memo.<br>Or upload audio.</p></div>
+<div id="home-frame"><video id="home-video" class="clip" src="assets/home.mp4" data-start="0" data-duration="6" data-track-index="0" muted playsinline></video></div><p class="note">Real app footage · waits shortened</p>
+</div>
+<script>
+const tl=gsap.timeline({paused:true});
+tl.fromTo('#home-frame',{clipPath:'inset(0 8% 0 0)'},{clipPath:'inset(0 0% 0 0)',duration:0.5,ease:'power2.out'},0);
+window.__timelines['home']=tl;
+</script>
+</template>

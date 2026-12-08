@@ -1,0 +1,20 @@
+<template>
+<style>
+#root { position:absolute; inset:0; background:#21184f; color:#fff9e8; font-family:Nunito,sans-serif; }
+#transcript-copy { position:absolute; left:120px; top:200px; width:445px; }
+#transcript-copy h1 { font-size:64px; font-weight:800; line-height:1.08; letter-spacing:-1.8px; margin:0; }
+#transcript-copy p { font-size:32px; line-height:1.45; color:#ded7ee; margin:36px 0 0; }
+#transcript-frame { position:absolute; left:600px; top:125px; width:1200px; height:830px; }
+#transcript-video { position:absolute; inset:0; width:1200px; height:830px; object-fit:contain; }
+.note { position:absolute; left:120px; bottom:100px; font-size:28px; }
+</style>
+<div id="root" data-composition-id="transcript" data-width="1920" data-height="1080">
+<div id="transcript-copy"><h1>Keep the<br>context.</h1><p>Follow the quote into<br>the full transcript.</p></div>
+<div id="transcript-frame"><video id="transcript-video" class="clip" src="assets/transcript.mp4" data-start="0" data-duration="5" data-track-index="0" muted playsinline></video></div>
+</div>
+<script>
+const tl=gsap.timeline({paused:true});
+tl.fromTo('#transcript-frame',{clipPath:'inset(0 8% 0 0)'},{clipPath:'inset(0 0% 0 0)',duration:0.5,ease:'power2.out'},0);
+window.__timelines['transcript']=tl;
+</script>
+</template>

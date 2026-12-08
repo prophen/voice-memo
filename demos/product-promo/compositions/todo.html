@@ -1,0 +1,20 @@
+<template>
+<style>
+#root { position:absolute; inset:0; background:#f4b43c; color:#24194e; font-family:Nunito,sans-serif; }
+#todo-copy { position:absolute; left:120px; top:200px; width:445px; }
+#todo-copy h1 { font-size:64px; font-weight:800; line-height:1.08; letter-spacing:-1.8px; margin:0; }
+#todo-copy p { font-size:32px; line-height:1.45; color:#39285d; margin:36px 0 0; }
+#todo-frame { position:absolute; left:600px; top:125px; width:1200px; height:830px; }
+#todo-video { position:absolute; inset:0; width:1200px; height:830px; object-fit:contain; }
+.note { position:absolute; left:120px; bottom:100px; font-size:28px; }
+</style>
+<div id="root" data-composition-id="todo" data-width="1920" data-height="1080">
+<div id="todo-copy"><h1>Give it<br>a next step.</h1><p>Turn a memo into<br>a to-do list.</p></div>
+<div id="todo-frame"><video id="todo-video" class="clip" src="assets/todo.mp4" data-start="0" data-duration="8" data-track-index="0" muted playsinline></video></div>
+</div>
+<script>
+const tl=gsap.timeline({paused:true});
+tl.fromTo('#todo-frame',{clipPath:'inset(0 8% 0 0)'},{clipPath:'inset(0 0% 0 0)',duration:0.5,ease:'power2.out'},0);
+window.__timelines['todo']=tl;
+</script>
+</template>
