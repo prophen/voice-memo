@@ -1,3 +1,4 @@
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("~/server/services/model-usage", () => ({ reserveModelOperation: vi.fn() }));
@@ -485,9 +486,24 @@ describe("memo spelling corrections", () => {
     const [sql, values] = mocks.query.mock.calls[1] as [string, unknown[]];
     expect(sql).toContain(`SET ${field} = ?`);
     expect(sql).toContain(`owner_id = ? AND status = 'ready' AND ${field} = ?`);
-    expect(values).toEqual([edit.text, expect.any(String), ...(field === "transcript" ? [edit.text] : []), id, "alice", edit.original]);
-    if (field === "transcript") expect(sql).toContain("pull_quote = CASE WHEN instr(?, pull_quote)");
-    else expect(sql).not.toContain("pull_quote");
+    expect(values).toEqual([edit.text, expect.any(String), id, "alice", edit.original]);
+    expect(sql).not.toContain("pull_quote");
+  });
+  it("preserves the original quote after correcting both summary and quoted transcript text", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec("CREATE TABLE memos (id TEXT, owner_id TEXT, status TEXT, updated_at TEXT, transcript TEXT, summary TEXT, pull_quote TEXT)");
+      db.prepare("INSERT INTO memos VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, "alice", "ready", row.updated_at, "Helo world", "Say helo", "Helo world");
+      mocks.query.mockImplementation(async (sql: string, params: SQLInputValue[]) => db.prepare(sql).all(...params));
+      const api = await caller();
+      await api.memos.updateText({ id, field: "summary", original: "Say helo", text: "Say hello" });
+      await api.memos.updateText(edit);
+      expect(db.prepare("SELECT transcript, summary, pull_quote FROM memos WHERE id = ?").get(id)).toEqual({
+        transcript: "Hello world", summary: "Say hello", pull_quote: "Helo world",
+      });
+    } finally {
+      db.close();
+    }
   });
   it("rejects a stale edit instead of overwriting it", async () => {
     mocks.query.mockResolvedValueOnce([{ ...row, status: "ready" }]).mockResolvedValueOnce([]);

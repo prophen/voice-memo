@@ -102,9 +102,11 @@ export const memosRouter = createTRPCRouter({
       // The field is an enum, never an arbitrary SQL identifier. Compare the
       // original text atomically so another tab cannot silently lose its edits.
       const updatedAt = new Date(Math.max(Date.now(), Date.parse(memo.updated_at) + 1)).toISOString();
+      // Keep the quote from the original recording when correcting text. An
+      // exact transcript match controls highlighting, not whether the quote exists.
       const [saved] = await query<{ id: string }>(
-        `UPDATE memos SET ${input.field} = ?, updated_at = ?${input.field === "transcript" ? ", pull_quote = CASE WHEN instr(?, pull_quote) > 0 THEN pull_quote ELSE NULL END" : ""} WHERE id = ? AND owner_id = ? AND status = 'ready' AND ${input.field} = ? RETURNING id`,
-        [input.text, updatedAt, ...(input.field === "transcript" ? [input.text] : []), input.id, ctx.user.id, input.original],
+        `UPDATE memos SET ${input.field} = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND status = 'ready' AND ${input.field} = ? RETURNING id`,
+        [input.text, updatedAt, input.id, ctx.user.id, input.original],
       );
       if (!saved) throw new TRPCError({ code: "CONFLICT", message: "This memo changed since you started editing. Copy your edits, then cancel and reopen the editor to load the latest text." });
       return { ok: true };
