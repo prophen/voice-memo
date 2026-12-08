@@ -4,6 +4,7 @@ import { forgetDeletedMemo } from "~/trpc/deleted-memo";
 import { useEffect, useState, useRef } from "react";
 import { Link } from "~/components/navigation";
 import { useRouter } from "~/components/navigation";
+import { MemoTextEditor } from "./memo-text-editor";
 import { MemoTools } from "./memo-tools";
 import { ChevronDown } from "lucide-react";
 import { Firefly } from "./mascot";
@@ -287,6 +288,7 @@ export function MemoDetail({ id }: { id: string }) {
                     Summary
                   </h2>
                   <p>{data.summary}</p>
+                  {data.status === "ready" && <MemoTextEditor key={`${id}-summary`} id={id} field="summary" text={data.summary} />}
                 </section>
               )}
               {data.pullQuote && (
@@ -447,6 +449,7 @@ export function MemoDetail({ id }: { id: string }) {
                   data.transcript
                 )}
               </p>
+              {data.status === "ready" && <MemoTextEditor key={`${id}-transcript`} id={id} field="transcript" text={data.transcript} />}
             </details>
           )}
           <MemoTools

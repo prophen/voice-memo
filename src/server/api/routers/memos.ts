@@ -1,3 +1,5 @@
+import { memoText, memoTextField, MAX_SPELLCHECK_TEXT } from "~/lib/memo-edit";
+import { correctSpelling } from "~/server/services/spelling";
 import { reserveModelOperation } from "~/server/services/model-usage";
 import { conversationHistory } from "~/lib/conversation";
 import {
@@ -79,6 +81,34 @@ async function cleanupAudio(
 }
 const generateOnce = singleFlight<Action>();
 export const memosRouter = createTRPCRouter({
+  correctSpelling: protectedProcedure
+    .input(idInput.extend({ text: memoText.refine((text) => text.length <= MAX_SPELLCHECK_TEXT, "Check spelling on text up to 20,000 characters.") }))
+    .mutation(async ({ input, ctx }) => {
+      const memo = await getMemo(input.id, ctx.user.id);
+      if (memo.status !== "ready") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Wait for processing before editing." });
+      await reserveModelOperation(ctx.user.id);
+      try {
+        return await correctSpelling(input.text);
+      } catch (error) {
+        logFailure("correct-spelling", error, input.id);
+        throw new TRPCError({ code: "BAD_GATEWAY", message: "Could not check spelling. Your text is unchanged. Try again or edit it yourself." });
+      }
+    }),
+  updateText: protectedProcedure
+    .input(idInput.extend({ field: memoTextField, text: memoText, original: z.string().max(100_000) }))
+    .mutation(async ({ input, ctx }) => {
+      const memo = await getMemo(input.id, ctx.user.id);
+      if (memo.status !== "ready") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Wait for processing before editing." });
+      // The field is an enum, never an arbitrary SQL identifier. Compare the
+      // original text atomically so another tab cannot silently lose its edits.
+      const updatedAt = new Date(Math.max(Date.now(), Date.parse(memo.updated_at) + 1)).toISOString();
+      const [saved] = await query<{ id: string }>(
+        `UPDATE memos SET ${input.field} = ?, updated_at = ?${input.field === "transcript" ? ", pull_quote = CASE WHEN instr(?, pull_quote) > 0 THEN pull_quote ELSE NULL END" : ""} WHERE id = ? AND owner_id = ? AND status = 'ready' AND ${input.field} = ? RETURNING id`,
+        [input.text, updatedAt, ...(input.field === "transcript" ? [input.text] : []), input.id, ctx.user.id, input.original],
+      );
+      if (!saved) throw new TRPCError({ code: "CONFLICT", message: "This memo changed since you started editing. Copy your edits, then cancel and reopen the editor to load the latest text." });
+      return { ok: true };
+    }),
   shared: publicProcedure
     .input(z.object({ token: z.string().uuid() }))
     .query(async ({ input }) => {

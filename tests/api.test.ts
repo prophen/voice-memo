@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("~/server/services/model-usage", () => ({ reserveModelOperation: vi.fn() }));
 const mocks = vi.hoisted(() => ({
+  spelling: vi.fn(),
   query: vi.fn(),
   mail: vi.fn(),
   presign: vi.fn(),
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   readAudio: vi.fn(),
   transform: vi.fn(),
 }));
+vi.mock("~/server/services/spelling", () => ({ correctSpelling: mocks.spelling }));
 vi.mock("~/server/db", () => ({ query: mocks.query }));
 vi.mock("~/server/harakumo", () => ({
   getHarakumo: () => ({
@@ -460,5 +462,54 @@ describe("memo tools and privacy", () => {
       /^\/api\/audio\//,
     );
     expect(mocks.presign).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("memo spelling corrections", () => {
+  const edit = { id, field: "transcript" as const, original: "Helo world", text: "Hello world" };
+  it("requires authentication for editing and suggestions", async () => {
+    const api = await caller(false);
+    await expect(api.memos.updateText(edit)).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(api.memos.correctSpelling({ id, text: edit.original })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
+  it("does not edit another owner's memo", async () => {
+    mocks.query.mockResolvedValueOnce([]);
+    await expect((await caller()).memos.updateText(edit)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mocks.query).toHaveBeenCalledExactlyOnceWith(expect.any(String), [id, "alice"]);
+  });
+  it.each(["transcript", "summary"] as const)("saves %s with atomic ownership and conflict guards", async (field) => {
+    mocks.query.mockResolvedValueOnce([{ ...row, status: "ready" }]).mockResolvedValueOnce([{ id }]);
+    await expect((await caller()).memos.updateText({ ...edit, field })).resolves.toEqual({ ok: true });
+    const [sql, values] = mocks.query.mock.calls[1] as [string, unknown[]];
+    expect(sql).toContain(`SET ${field} = ?`);
+    expect(sql).toContain(`owner_id = ? AND status = 'ready' AND ${field} = ?`);
+    expect(values).toEqual([edit.text, expect.any(String), ...(field === "transcript" ? [edit.text] : []), id, "alice", edit.original]);
+    if (field === "transcript") expect(sql).toContain("pull_quote = CASE WHEN instr(?, pull_quote)");
+    else expect(sql).not.toContain("pull_quote");
+  });
+  it("rejects a stale edit instead of overwriting it", async () => {
+    mocks.query.mockResolvedValueOnce([{ ...row, status: "ready" }]).mockResolvedValueOnce([]);
+    await expect((await caller()).memos.updateText(edit)).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+  it("rejects editing during processing and blank text", async () => {
+    mocks.query.mockResolvedValueOnce([{ ...row, status: "processing" }]);
+    const api = await caller();
+    await expect(api.memos.updateText(edit)).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(api.memos.updateText({ ...edit, text: "  " })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(mocks.query).toHaveBeenCalledTimes(1);
+  });
+  it("returns spelling suggestions without persisting them", async () => {
+    mocks.query.mockResolvedValueOnce([{ ...row, status: "ready" }]);
+    mocks.spelling.mockResolvedValueOnce({ text: edit.text });
+    await expect((await caller()).memos.correctSpelling({ id, text: edit.original })).resolves.toEqual({ text: edit.text });
+    expect(mocks.query).toHaveBeenCalledTimes(1);
+  });
+  it("leaves text untouched when spelling fails", async () => {
+    mocks.query.mockResolvedValueOnce([{ ...row, status: "ready" }]);
+    mocks.spelling.mockRejectedValueOnce(new Error("truncated"));
+    await expect((await caller()).memos.correctSpelling({ id, text: edit.original })).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+    expect(mocks.query).toHaveBeenCalledTimes(1);
   });
 });

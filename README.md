@@ -10,6 +10,7 @@ Record a voice memo and Thoughtjar transcribes it, gives it a title, summary, ta
 
 - **Recorder** with a live waveform. A recording saves and processes as soon as you stop. WebM/Opus is preferred, with MP4/M4A and Ogg fallbacks. Recordings are capped at 15 minutes or 15 MiB.
 - **Transcript, title, summary, tags and an exact quote**, plus tentative mood and energy labels backed by quotes.
+- **Spelling corrections:** edit a ready memo’s transcript or summary with Save/Cancel, or use Check spelling for AI suggestions you can review and undo before saving. Automatic checks support up to 20,000 characters; manual edits support 100,000. Saved corrections update shared text and future searches and recaps. Other fields and existing drafts are not rewritten; quotes no longer present in the transcript are removed.
 - **Drafts:** to-do list, X post (280 characters max) and blog outline, saved with the memo.
 - **Ask and Pip:** typed or spoken questions across your whole library, with verbatim supporting citations and optional spoken answers.
 - **Morning rewind:** a recap of yesterday's memos, prepared when you open the app.

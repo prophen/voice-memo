@@ -2338,3 +2338,15 @@ body:has(.login-main) {
   display: flex;
   justify-content: flex-end;
 }
+
+.memo-text-editor {
+  margin-top: 16px;
+}
+.transcript > .memo-text-editor {
+  padding: 0 24px 20px;
+}
+.memo-text-editor textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.6;
+}
