@@ -61,6 +61,8 @@ Production deployment 227 passed a fresh `npm run edge:prepare` (lint, typecheck
 
 User-confirmed on the iPhone 12 Pro Max after deployment:
 
+- The 15-minute limit test stopped recording automatically, saved, and synced successfully (December 9, 2026). Full-length audio playback and whether the phone remained locked during this test were not separately confirmed.
+
 - A recording paused after upload survived signing out everywhere and signing back into the same account, then synced into exactly one memo with a transcript (December 9, 2026).
 - Local recording timestamps displayed successfully after update `5d008dd`.
 - Debug pause after upload: with Airplane Mode enabled and Wi-Fi off, offline resume retained the recording; after reconnecting, sync recovered automatically without a manual Sync tap. The user confirmed the one-memo/transcript check passed (December 9, 2026). This covers the gap before confirmation, not loss of connectivity during audio transfer.
@@ -80,7 +82,6 @@ Remaining device acceptance before the first TestFlight build:
 - Interrupt the audio transfer itself and retry; check that one memo is created. Recovery between upload and confirmation has passed.
 - Sign out, sign into another account, and verify no local audio is exposed or uploaded to that account.
 - Expire or revoke the session externally while the app retains its cached login; verify local recordings survive reauthentication. Explicit sign-out and same-account sign-in have passed.
-- Reach the 15-minute limit; verify finalization and understandable status.
 
 ### Repeatable interrupted-confirmation check (Debug only)
 
