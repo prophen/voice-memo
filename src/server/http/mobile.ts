@@ -1,0 +1,131 @@
+import "server-only";
+import { TRPCError } from "@trpc/server";
+import { z } from "zod";
+import { createCaller } from "~/server/api/root";
+import { getSession, SESSION_COOKIE } from "~/lib/session";
+import { authAction } from "~/server/services/auth";
+import { boundedBody } from "~/server/route-auth";
+import { serveAudio } from "./audio";
+
+const login = z.object({
+  email: z
+    .string()
+    .trim()
+    .email()
+    .max(254)
+    .transform((v) => v.toLowerCase()),
+  password: z.string().min(8).max(256),
+});
+const statuses: Partial<Record<TRPCError["code"], number>> = {
+  BAD_REQUEST: 400,
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  CONFLICT: 409,
+  PRECONDITION_FAILED: 412,
+  TOO_MANY_REQUESTS: 429,
+  BAD_GATEWAY: 502,
+};
+function json(value: unknown, status = 200) {
+  return Response.json(value, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+async function body(request: Request) {
+  if (!request.headers.get("content-type")?.startsWith("application/json"))
+    throw new TRPCError({ code: "BAD_REQUEST", message: "Expected JSON." });
+  try {
+    return JSON.parse(
+      new TextDecoder().decode(await boundedBody(request, 8192)),
+    ) as unknown;
+  } catch {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Invalid or oversized JSON.",
+    });
+  }
+}
+/** Native-only transport: no cookie authentication, CORS, or browser token exposure. */
+export async function serveMobile(request: Request) {
+  try {
+    if (request.headers.has("origin") || request.headers.has("sec-fetch-site"))
+      return json(
+        { error: "Use the web application to sign in from a browser." },
+        403,
+      );
+    const path = new URL(request.url).pathname.replace(
+      /^\/api\/mobile\/v1/,
+      "",
+    );
+    if (path === "/login" && request.method === "POST") {
+      const input = login.parse(await body(request));
+      const { token } = await authAction("login", input);
+      const user = token ? await getSession(token) : null;
+      if (!user) return json({ error: "Please sign in again." }, 401);
+      if (!user.verified)
+        return json({ error: "Verify your email in the web app first." }, 403);
+      return json({ token, user });
+    }
+    const match = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/.exec(
+      request.headers.get("authorization") ?? "",
+    );
+    if (!match || match[1]!.length > 4096)
+      return json({ error: "Please sign in again." }, 401);
+    // Construct a fresh internal context. Never forward a caller's cookie.
+    const headers = new Headers({ cookie: `${SESSION_COOKIE}=${match[1]}` });
+    const caller = createCaller({ headers });
+    if (path === "/session" && request.method === "GET")
+      return json(await caller.auth.me());
+    if (path === "/logout" && request.method === "POST")
+      return json(await caller.auth.logout());
+    if (path === "/memos" && request.method === "GET") {
+      const offset = z.coerce
+        .number()
+        .int()
+        .min(0)
+        .parse(new URL(request.url).searchParams.get("offset") ?? 0);
+      return json(await caller.memos.list({ offset }));
+    }
+    if (path === "/uploads" && request.method === "POST") {
+      // The existing procedure validates the complete input and enforces ownership.
+      const input = await body(request);
+      return json(
+        await caller.memos.presignUpload(
+          input as Parameters<typeof caller.memos.presignUpload>[0],
+        ),
+      );
+    }
+    const memo = /^\/memos\/([^/]+)(\/confirm|\/audio)?$/.exec(path);
+    if (memo) {
+      const id = z.string().uuid().parse(memo[1]);
+      if (!memo[2] && request.method === "GET")
+        return json(await caller.memos.byId({ id }));
+      if (memo[2] === "/confirm" && request.method === "POST")
+        return json(await caller.memos.confirmUpload({ memoId: id }));
+      if (memo[2] === "/audio" && request.method === "GET") {
+        if (request.headers.has("range"))
+          headers.set("range", request.headers.get("range")!);
+        return serveAudio(new Request(request.url, { headers }), id);
+      }
+    }
+    return json(
+      { error: "Unknown mobile endpoint or unsupported method." },
+      404,
+    );
+  } catch (error) {
+    if (error instanceof z.ZodError)
+      return json({ error: "Check the request fields." }, 400);
+    if (error instanceof TRPCError) {
+      const status = statuses[error.code] ?? 500;
+      return json(
+        { error: status === 500 ? "Please try again shortly." : error.message },
+        status,
+      );
+    }
+    return json(
+      { error: "Service unavailable. Please try again shortly." },
+      503,
+    );
+  }
+}

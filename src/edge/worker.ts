@@ -1,4 +1,5 @@
 import assets from "virtual:edge-assets";
+import { serveMobile } from "~/server/http/mobile";
 import { withRuntimeEnv, type RuntimeEnv } from "~/server/runtime";
 import { handleTRPC } from "~/server/http/trpc";
 import { serveAudio } from "~/server/http/audio";
@@ -22,6 +23,7 @@ function methodNotAllowed(allow: string) {
 }
 async function route(request: Request) {
   const path = new URL(request.url).pathname;
+  if (path.startsWith("/api/mobile/v1/")) return serveMobile(request);
   if (path === "/api/health")
     return Response.json(
       { ok: true, runtime: "edge", version: "no-sleep-v1" },

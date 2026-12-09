@@ -107,3 +107,7 @@ If you host your own copy, set `APP_URL` and change the `og:image` URL in `src/s
 ## License
 
 [MIT](LICENSE)
+
+## Native iPhone app
+
+The initial SwiftUI client lives in [`ios/`](ios/README.md). See its README for Xcode setup, the mobile API, validation, and the remaining device-testing requirements. Widgets and Apple Watch are planned follow-on targets.

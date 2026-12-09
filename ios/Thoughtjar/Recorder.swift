@@ -1,0 +1,94 @@
+import AVFoundation
+import Observation
+import ThoughtjarCore
+
+@MainActor @Observable final class Recorder: NSObject, AVAudioRecorderDelegate {
+    private(set) var isRecording = false
+    private(set) var isFinalizing = false
+    private(set) var startedAt: Date?
+    var onSaved: (() -> Void)?
+    var onError: ((String) -> Void)?
+    private var audio: AVAudioRecorder?
+    private var current: LocalRecording?
+    private let store: RecordingStore
+    private var observers: [NSObjectProtocol] = []
+    init(store: RecordingStore) {
+        self.store = store
+        super.init()
+        for name in [AVAudioSession.interruptionNotification, AVAudioSession.routeChangeNotification, AVAudioSession.mediaServicesWereResetNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                let interruption = (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
+                let unplugged = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+                let reset = notification.name == AVAudioSession.mediaServicesWereResetNotification
+                if interruption || unplugged || reset {
+                    Task { @MainActor [weak self] in self?.stop() }
+                }
+            })
+        }
+    }
+    func start(ownerID: String, server: String) async throws {
+        guard !isRecording, !isFinalizing else { return }
+        guard await AVAudioApplication.requestRecordPermission() else {
+            throw APIError(status: 0, message: "Allow microphone access in Settings to record a thought.")
+        }
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+        try session.setActive(true)
+        do {
+            let item = LocalRecording(ownerID: ownerID, server: server)
+            try store.save(item) // Persist ownership before opening the microphone.
+            let recorder = try AVAudioRecorder(url: store.audioURL(item.id), settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: 44_100,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderBitRateKey: 64_000,
+                AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+            ])
+            recorder.delegate = self
+            guard recorder.record(forDuration: 900) else { throw APIError(status: 0, message: "The microphone could not start recording.") }
+            current = item; audio = recorder; isRecording = true; startedAt = Date()
+        } catch {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            throw error
+        }
+    }
+    func stop() {
+        guard isRecording else { return }
+        audio?.stop()
+        finish()
+    }
+    private func finish() {
+        guard let item = current, !isFinalizing else { return }
+        isRecording = false; isFinalizing = true; current = nil; startedAt = nil
+        audio = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        Task {
+            defer { isFinalizing = false }
+            do { try await recover(item); isFinalizing = false; onSaved?() }
+            catch { onError?("The recording is still on this device, but could not be finalized: \(error.localizedDescription)") }
+        }
+    }
+    func recover(_ item: LocalRecording) async throws {
+        let asset = AVURLAsset(url: store.audioURL(item.id))
+        let duration = try await asset.load(.duration).seconds
+        guard duration.isFinite, duration > 0 else { throw APIError(status: 0, message: "No playable audio was found.") }
+        var saved = item
+        saved.durationMs = min(900_000, max(1, Int(duration * 1000)))
+        saved.phase = .pending
+        try store.save(saved)
+    }
+    nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+        let identity = ObjectIdentifier(recorder)
+        Task { @MainActor [weak self] in
+            guard let self, let active = self.audio, ObjectIdentifier(active) == identity else { return }
+            self.finish()
+        }
+    }
+    nonisolated func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: (any Error)?) {
+        let identity = ObjectIdentifier(recorder)
+        Task { @MainActor [weak self] in
+            guard let self, let active = self.audio, ObjectIdentifier(active) == identity else { return }
+            self.stop()
+        }
+    }
+}

@@ -1,0 +1,49 @@
+import Foundation
+
+public struct Account: Codable, Equatable, Sendable {
+    public let id: String
+    public let email: String
+    public let verified: Bool
+}
+public struct Session: Codable, Sendable {
+    public let token: String
+    public let user: Account
+}
+public struct Memo: Codable, Identifiable, Sendable {
+    public let id: String
+    public let createdAt: String
+    public let status: String
+    public let title: String?
+    public let summary: String?
+    public let transcript: String?
+    public let error: String?
+    public let durationMs: Int
+    public let canRetry: Bool
+}
+public struct MemoPage: Codable, Sendable {
+    public let memos: [Memo]
+    public let hasMore: Bool
+}
+public struct Upload: Codable, Sendable {
+    public let memoId: String
+    public let url: URL
+}
+public struct APIError: Error, LocalizedError, Sendable {
+    public let status: Int
+    public let message: String
+    public var errorDescription: String? { message }
+    public init(status: Int, message: String) { self.status = status; self.message = message }
+}
+public struct LocalRecording: Codable, Identifiable, Equatable, Sendable {
+    public enum Phase: String, Codable, Sendable { case recording, pending, uploaded, synced }
+    public let id: UUID
+    public let ownerID: String
+    public let server: String
+    public let createdAt: Date
+    public var durationMs: Int
+    public var phase: Phase
+    public init(ownerID: String, server: String) {
+        id = UUID(); self.ownerID = ownerID; self.server = server
+        createdAt = Date(); durationMs = 0; phase = .recording
+    }
+}

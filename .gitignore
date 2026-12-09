@@ -53,3 +53,11 @@ yarn-error.log*
 
 # private planning notes (contain personal details)
 /docs/voice-memo-plan.md
+
+# Native build output and per-developer Xcode state
+/ios/ThoughtjarCore/.build/
+/ios/ThoughtjarCore/.swiftpm/
+/ios/build/
+/ios/Thoughtjar.xcodeproj/
+/ios/Thoughtjar/Info.plist
+**/xcuserdata/

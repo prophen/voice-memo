@@ -1,0 +1,42 @@
+name: Thoughtjar
+options:
+  bundleIdPrefix: app.thoughtjar
+  deploymentTarget:
+    iOS: '17.0'
+packages:
+  ThoughtjarCore:
+    path: ThoughtjarCore
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    TARGETED_DEVICE_FAMILY: '1'
+    CODE_SIGN_STYLE: Automatic
+    CURRENT_PROJECT_VERSION: '1'
+    MARKETING_VERSION: '0.1.0'
+targets:
+  Thoughtjar:
+    type: application
+    platform: iOS
+    sources: [Thoughtjar]
+    dependencies:
+      - package: ThoughtjarCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.ios
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: Thoughtjar/Info.plist
+      properties:
+        CFBundleDisplayName: Thoughtjar
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSMicrophoneUsageDescription: Record your thoughts as private voice memos.
+        UIBackgroundModes: [audio]
+        ThoughtjarServerURL: https://thoughtjar.app
+schemes:
+  Thoughtjar:
+    build:
+      targets:
+        Thoughtjar: all
+    run:
+      config: Debug

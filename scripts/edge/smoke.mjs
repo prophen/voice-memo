@@ -149,5 +149,27 @@ try {
   assert.equal((await rpc('memos.byId', { id })).status, 404);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM memo_actions WHERE memo_id=?').get(id).n, 0);
   assert.equal((await dispatch('/api/voice', { method: 'POST', headers: { cookie, origin: 'https://evil.test', 'x-voice-memo': '1', 'content-type': 'application/json' }, body: JSON.stringify({ text: 'no' }) })).status, 401);
-  console.log('Packaged workerd integration passed: static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
+  // Native API exercises the same real router and synthetic providers in workerd.
+  const mobileHeaders = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const mobileLogin = await dispatch('/api/mobile/v1/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'test@example.invalid', password: 'synthetic-password' }) });
+  assert.equal(mobileLogin.status, 200);
+  assert.equal((await mobileLogin.json()).token, token);
+  assert.equal(mobileLogin.headers.get('set-cookie'), null);
+  assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 200);
+  assert.equal((await dispatch('/api/mobile/v1/memos', { headers: { cookie } })).status, 401);
+  assert.equal((await dispatch('/api/mobile/v1/login', { method: 'POST', headers: { origin: base }, body: '{}' })).status, 403);
+  const nativeID = randomUUID();
+  const nativeUpload = await dispatch('/api/mobile/v1/uploads', { method: 'POST', headers: mobileHeaders, body: JSON.stringify({ memoId: nativeID, contentType: 'audio/mp4', size: 8, durationMs: 1000 }) });
+  assert.equal(nativeUpload.status, 200);
+  const nativeSigned = await nativeUpload.json();
+  await outbound(new Request(nativeSigned.url, { method: 'PUT', body: 'abcdefgh' }));
+  const nativeConfirm = await dispatch(`/api/mobile/v1/memos/${nativeID}/confirm`, { method: 'POST', headers: mobileHeaders });
+  assert.equal(nativeConfirm.status, 200);
+  assert.equal((await nativeConfirm.json()).status, 'ready');
+  const nativeDetail = await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders });
+  assert.equal((await nativeDetail.json()).transcript, transcript);
+  assert.equal((await dispatch(`/api/mobile/v1/memos/${nativeID}/audio`, { headers: { ...mobileHeaders, range: 'bytes=2-5' } })).status, 206);
+  assert.equal((await dispatch('/api/mobile/v1/logout', { method: 'POST', headers: mobileHeaders })).status, 200);
+  assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 401);
+  console.log('Packaged workerd integration passed: mobile login/upload/transcript/audio/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
 } finally { await mf.dispose(); db.close(); }

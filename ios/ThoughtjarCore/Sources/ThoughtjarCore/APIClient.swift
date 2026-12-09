@@ -1,0 +1,70 @@
+import Foundation
+
+@MainActor public protocol MemoTransport {
+    func memo(id: UUID) async throws -> Memo
+    func presign(_ recording: LocalRecording, size: Int) async throws -> Upload
+    func upload(file: URL, to: URL) async throws
+    func confirm(id: UUID) async throws -> Memo
+}
+@MainActor public final class APIClient: MemoTransport {
+    public let baseURL: URL
+    public var token: String?
+    private let session: URLSession
+    public init(baseURL: URL, token: String? = nil, session: URLSession? = nil) throws {
+        guard baseURL.scheme == "https", baseURL.host != nil,
+              baseURL.user == nil, baseURL.password == nil,
+              baseURL.query == nil, baseURL.fragment == nil,
+              baseURL.path.isEmpty || baseURL.path == "/" else {
+            throw APIError(status: 0, message: "Configure an HTTPS server origin.")
+        }
+        self.baseURL = baseURL; self.token = token
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 180
+        self.session = session ?? URLSession(configuration: configuration)
+    }
+    private func call<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil) async throws -> T {
+        var request = URLRequest(url: baseURL.appending(path: "api/mobile/v1/" + path))
+        request.httpMethod = method; request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let (data, response) = try await session.data(for: request)
+        try Self.validate(data, response)
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+    private static func validate(_ data: Data, _ response: URLResponse) throws {
+        guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard (200..<300).contains(response.statusCode) else {
+            struct Failure: Decodable { let error: String }
+            let message = (try? JSONDecoder().decode(Failure.self, from: data).error) ?? "The server could not complete this request. Try again."
+            throw APIError(status: response.statusCode, message: message)
+        }
+    }
+    public func login(email: String, password: String) async throws -> Session {
+        try await call("login", method: "POST", body: JSONEncoder().encode(["email": email, "password": password]))
+    }
+    public func account() async throws -> Account { try await call("session") }
+    public func logout() async throws {
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await call("logout", method: "POST")
+    }
+    public func list() async throws -> MemoPage { try await call("memos") }
+    public func memo(id: UUID) async throws -> Memo { try await call("memos/\(id.uuidString.lowercased())") }
+    public func presign(_ recording: LocalRecording, size: Int) async throws -> Upload {
+        struct Input: Encodable { let memoId: String; let size: Int; let durationMs: Int; let contentType = "audio/mp4" }
+        return try await call("uploads", method: "POST", body: JSONEncoder().encode(Input(memoId: recording.id.uuidString.lowercased(), size: size, durationMs: recording.durationMs)))
+    }
+    public func upload(file: URL, to url: URL) async throws {
+        guard url.scheme == "https" else { throw URLError(.secureConnectionFailed) }
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.setValue("audio/mp4", forHTTPHeaderField: "Content-Type")
+        // Signed storage requests never carry the account bearer token.
+        let (data, response) = try await session.upload(for: request, fromFile: file)
+        try Self.validate(data, response)
+    }
+    public func confirm(id: UUID) async throws -> Memo {
+        try await call("memos/\(id.uuidString.lowercased())/confirm", method: "POST")
+    }
+}

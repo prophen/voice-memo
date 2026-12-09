@@ -1,0 +1,106 @@
+import Foundation
+import Observation
+import ThoughtjarCore
+
+@MainActor @Observable final class AppModel {
+    var account: Account?
+    var memos: [Memo] = []
+    var recordings: [LocalRecording] = []
+    var message: String?
+    var busy = false
+    var hasMore = false
+    let api: APIClient?
+    let store: RecordingStore?
+    let recorder: Recorder?
+    private var syncer: RecordingSync?
+    var server: String { api?.baseURL.absoluteString ?? "" }
+    init() {
+        do {
+            let configured = Bundle.main.object(forInfoDictionaryKey: "ThoughtjarServerURL") as? String ?? "https://thoughtjar.app"
+            guard let url = URL(string: configured) else { throw URLError(.badURL) }
+            let client = try APIClient(baseURL: url)
+            let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("Recordings", isDirectory: true)
+            let storage = try RecordingStore(root: root)
+            api = client; store = storage; recorder = Recorder(store: storage)
+            syncer = RecordingSync(store: storage, api: client)
+        } catch {
+            api = nil; store = nil; recorder = nil; message = error.localizedDescription
+        }
+        recorder?.onSaved = { [weak self] in
+            guard let self else { return }
+            self.reloadLocal()
+            Task { await self.sync() }
+        }
+        recorder?.onError = { [weak self] in self?.message = $0 }
+        do {
+            if let session = try KeychainSession.load(server: server) {
+                account = session.user; api?.token = session.token; reloadLocal()
+            }
+        } catch { message = error.localizedDescription }
+    }
+    func login(email: String, password: String) async {
+        guard let api, !busy else { return }
+        busy = true; defer { busy = false }
+        do {
+            let session = try await api.login(email: email, password: password)
+            try KeychainSession.save(session, server: server)
+            api.token = session.token; account = session.user; message = nil
+            reloadLocal()
+            try await loadLibrary()
+        } catch { message = error.localizedDescription }
+    }
+    func logout() async {
+        guard let api, !busy, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
+        busy = true; defer { busy = false }
+        do {
+            // Revocation failure leaves the session intact so it can be retried.
+            try await api.logout()
+            try clearSession()
+        } catch { message = error.localizedDescription }
+    }
+    private func clearSession() throws {
+        try KeychainSession.clear(server: server)
+        api?.token = nil; account = nil; memos = []; recordings = []; message = nil
+    }
+    func reloadLocal() {
+        guard let account, let store else { return }
+        do { recordings = try store.recordings(ownerID: account.id, server: server) }
+        catch { message = "Could not read saved recordings: \(error.localizedDescription)" }
+    }
+    func startRecording() async {
+        guard let account, let recorder, !busy else { return }
+        busy = true; defer { busy = false }
+        do { try await recorder.start(ownerID: account.id, server: server); message = nil }
+        catch { message = error.localizedDescription }
+    }
+    func refresh() async {
+        guard !busy, account != nil, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
+        busy = true; defer { busy = false }
+        reloadLocal()
+        for item in recordings where item.phase == .recording {
+            do { try await recorder?.recover(item) }
+            catch { message = "An interrupted recording could not be recovered. Its file has been kept on this device." }
+        }
+        reloadLocal()
+        do { _ = try await api?.account(); try await loadLibrary() }
+        catch let error as APIError where error.status == 401 || error.status == 403 {
+            do { try clearSession(); message = error.message } catch { message = error.localizedDescription }
+        }
+        catch { message = "You can record offline. Sync is unavailable: \(error.localizedDescription)" }
+    }
+    private func loadLibrary() async throws {
+        guard let api else { return }
+        let page = try await api.list(); memos = page.memos; hasMore = page.hasMore
+    }
+    func sync() async {
+        guard !busy, let account, let syncer, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
+        busy = true; defer { busy = false; reloadLocal() }
+        message = nil; reloadLocal()
+        do {
+            for item in recordings where item.phase == .pending || item.phase == .uploaded {
+                try await syncer.sync(item, ownerID: account.id, server: server)
+            }
+            try await loadLibrary()
+        } catch { message = "Your recordings remain on this device. \(error.localizedDescription)" }
+    }
+}

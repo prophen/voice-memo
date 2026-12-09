@@ -1,0 +1,61 @@
+import Foundation
+
+/// Files are retained until explicit removal; failed uploads never delete audio.
+@MainActor public final class RecordingStore {
+    public let root: URL
+    public init(root: URL) throws {
+        self.root = root
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        #if os(iOS)
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: root.path)
+        #endif
+    }
+    public func audioURL(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString).appendingPathExtension("m4a") }
+    public func save(_ recording: LocalRecording) throws {
+        let data = try JSONEncoder().encode(recording)
+        try data.write(to: root.appendingPathComponent(recording.id.uuidString).appendingPathExtension("json"), options: .atomic)
+    }
+    public func recordings(ownerID: String, server: String) throws -> [LocalRecording] {
+        try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }
+            .map { try JSONDecoder().decode(LocalRecording.self, from: Data(contentsOf: $0)) }
+            .filter { $0.ownerID == ownerID && $0.server == server }
+            .sorted { $0.createdAt > $1.createdAt }
+    }
+}
+@MainActor public final class RecordingSync {
+    private let store: RecordingStore
+    private let api: any MemoTransport
+    private var active = Set<UUID>()
+    public init(store: RecordingStore, api: any MemoTransport) { self.store = store; self.api = api }
+    public func sync(_ recording: LocalRecording, ownerID: String, server: String) async throws {
+        guard recording.ownerID == ownerID, recording.server == server else {
+            throw APIError(status: 403, message: "Sign in to the account that recorded this memo.")
+        }
+        guard recording.phase != .recording, recording.phase != .synced, !active.contains(recording.id) else { return }
+        active.insert(recording.id); defer { active.remove(recording.id) }
+        var item = recording
+        // Reconcile before retrying: the previous confirmation response may have been lost.
+        var remote: Memo?
+        do { remote = try await api.memo(id: item.id) }
+        catch let error as APIError where error.status == 404 { remote = nil }
+        if remote?.status == "ready" {
+            item.phase = .synced; try store.save(item); return
+        }
+        if remote == nil || (remote?.status == "uploading" && item.phase != .uploaded) {
+            let file = store.audioURL(item.id)
+            let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard size > 0, size <= 15 * 1024 * 1024, (1...900_000).contains(item.durationMs) else {
+                throw APIError(status: 400, message: "Recording must contain audio and be no longer than 15 minutes or 15 MB.")
+            }
+            let upload = try await api.presign(item, size: size)
+            try await api.upload(file: file, to: upload.url)
+            item.phase = .uploaded; try store.save(item)
+        }
+        let confirmed = try await api.confirm(id: item.id)
+        if confirmed.status == "ready" { item.phase = .synced; try store.save(item) }
+        if confirmed.status == "error" {
+            throw APIError(status: 502, message: confirmed.error ?? "Audio is saved. Retry processing shortly.")
+        }
+    }
+}
