@@ -78,9 +78,23 @@ private struct JarHero: View {
     }
 }
 
+private enum AppAppearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
 struct ContentView: View {
     @Bindable var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("thoughtjar.appearance") private var appearance = AppAppearance.system
     @State private var email = ""
     @State private var password = ""
     @State private var tab = 0
@@ -119,6 +133,19 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(JarStyle.page, for: .navigationBar)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Picker("Appearance", selection: $appearance) {
+                            ForEach(AppAppearance.allCases) { option in
+                                Text(option.label).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "circle.lefthalf.filled")
+                    }
+                    .accessibilityLabel("Appearance")
+                    .accessibilityValue(appearance.label)
+                }
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: 9) {
                         ThoughtJar().frame(width: 22, height: 29)
@@ -140,6 +167,7 @@ struct ContentView: View {
                 if phase == .active { Task { await model.refresh(); await model.sync() } }
             }
         }
+        .preferredColorScheme(appearance.colorScheme)
     }
 
     private var signIn: some View {

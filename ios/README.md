@@ -29,6 +29,12 @@ The recorder, library, memo detail, sign-in, and account sheet now share the web
 
 Validation on December 9, 2026: signed Debug device build and unsigned Release build passed; all six Swift core checks passed; Release binary inspection confirmed debug controls/hooks are excluded and the font/artwork are bundled. Nunito’s PostScript name was verified. The signed Debug app was installed on the iPhone 12 Pro Max; automatic launch was blocked because the phone was locked. Open Thoughtjar after unlocking to review it. Physical-device visual review (light/dark appearance, larger text, and screen transitions) remains pending; no simulator runtime is installed. The existing interrupted-audio-transfer acceptance check is still pending and was not repeated for this visual change.
 
+### Appearance and parity roadmap
+
+The user approved the initial native visual design on December 9, 2026. A top-left **Appearance** menu now offers **System**, **Light**, and **Dark**, including on sign-in. The device-local preference persists across launches and applies to the navigation hierarchy and presented sheets; System remains the default. This change passed signed Debug and unsigned Release builds and was installed and launched on the iPhone 12 Pro Max. Manual switching/persistence review remains pending. Recording and sync code were not changed.
+
+See [FEATURE-PARITY-PLAN.md](FEATURE-PARITY-PLAN.md) for the source-audited feature inventory, phased implementation order, backend dependencies, and acceptance criteria. Typed Ask Pip is prioritized immediately after memo/playback foundations, followed by spoken answers, morning rewind, and live conversation. The roadmap is planning only; these features are not yet implemented.
+
 ## Implemented slice
 
 - SwiftUI sign-in, recording, latest 50 memos, summary and transcript screens.
