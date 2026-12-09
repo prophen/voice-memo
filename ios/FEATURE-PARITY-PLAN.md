@@ -8,6 +8,19 @@ Keep the native jar/firefly design and the verified durable recording behavior. 
 
 Use existing server services and their authorization, limits, and idempotency. Extend the JSON bearer API rather than embedding the website or maintaining a second AI implementation. Existing `/api/mobile/v1/memos/:id` responses already contain richer web data; expand Swift models to consume it. Mobile routes currently expose login/session/logout, paginated listing, detail, upload/confirmation, and authenticated audio only. Most other capabilities need explicit native routes before they can work in production.
 
+## Implementation issues
+
+The first four deliverables are tracked in GitHub. Start with #13; the remaining roadmap phases will be broken into issues as they approach implementation.
+
+| Order | Issue | Dependencies |
+| --- | --- | --- |
+| 1 | [#13 — Memo details and native audio playback](https://github.com/prophen/voice-memo/issues/13) | Ready to start |
+| 2 | [#14 — Typed Ask Pip with citations and follow-ups](https://github.com/prophen/voice-memo/issues/14) | #13 for complete source navigation; typed API work can proceed independently of playback codec work |
+| 3 | [#15 — Pip voices, spoken answers and morning rewind](https://github.com/prophen/voice-memo/issues/15) | #13, #14 |
+| 4 | [#16 — Live Talk to Pip](https://github.com/prophen/voice-memo/issues/16) | #13, #14, #15; begin with a native transport spike |
+
+Each issue includes scope, source references, acceptance criteria and validation requirements. These are planning dependencies, not claims of completed work. Keep this table and the issue checklists current as implementation lands.
+
 ## Feature inventory
 
 | Web capability | iPhone today | Planned delivery |
