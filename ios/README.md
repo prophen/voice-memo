@@ -1,6 +1,6 @@
 # Thoughtjar for iPhone
 
-An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a shared Swift package suitable for a later Watch client. This is a development foundation, not an App Store release. The iPhone target passed an unsigned iOS Simulator build with Xcode 27.2 on December 8, 2026. App launch and physical-device recording tests remain outstanding; no simulator runtime was installed at verification time.
+An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a shared Swift package suitable for a later Watch client. This is a development foundation, not an App Store release. The iPhone target passed an unsigned iOS Simulator build and a signed physical-device build with Xcode 27.2 on December 8, 2026. The signed app was installed and launched successfully on an iPhone 12 Pro Max using devicectl. Recording, lock-screen behavior, and end-to-end sync remain unverified; no simulator runtime was installed at verification time.
 
 ## Open and run
 
@@ -66,7 +66,7 @@ Device acceptance before the first TestFlight build:
 
 ## Next milestones
 
-1. Select a signing team and validate on a real iPhone; verify lock-screen recording, interruptions, and sync. The unsigned simulator build already passes.
+1. Deploy the mobile API, then validate sign-in, lock-screen recording, interruptions, and sync on the connected iPhone. Simulator compilation and signed device build/install/launch already pass.
 2. Pagination/search, audio playback, local-copy cleanup, automatic retry scheduling, library caching, and native account lifecycle screens.
 3. Thoughtjar jar/firefly design and Pip's native voice experience.
 4. WidgetKit target with explicit privacy decisions and deep links/App Intents.
