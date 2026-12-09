@@ -1,6 +1,6 @@
 # Thoughtjar for iPhone
 
-An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a shared Swift package suitable for a later Watch client. This is a development foundation, not an App Store release. The iPhone target has not been built or device-tested yet because this development Mac has Command Line Tools but no full Xcode/iOS SDK.
+An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a shared Swift package suitable for a later Watch client. This is a development foundation, not an App Store release. The iPhone target passed an unsigned iOS Simulator build with Xcode 27.2 on December 8, 2026. App launch and physical-device recording tests remain outstanding; no simulator runtime was installed at verification time.
 
 ## Open and run
 
@@ -19,7 +19,7 @@ Project generation configures this project's Xcode workspace to use `/Volumes/Ex
 
 The command-line examples below explicitly use the same external Derived Data location. Standalone Swift core checks use `/Volumes/Expansion/Developer/Thoughtjar/SwiftPM` for their build directory. Use that `--scratch-path` option when running Swift package commands; plain `swift run` still defaults to a local `.build` directory.
 
-This configuration is specific to Thoughtjar and does not change other projects or Xcode's global preferences. It does not relocate simulator runtimes, installed SDKs, archives, global compiler/package caches, or existing local build output. Those can still consume internal storage. The full Xcode/iOS build remains to be verified once Xcode is installed.
+This configuration is specific to Thoughtjar and does not change other projects or Xcode's global preferences. It does not relocate simulator runtimes, installed SDKs, archives, global compiler/package caches, or existing local build output. Those can still consume internal storage. An unsigned iOS Simulator build has been verified using this external Derived Data location.
 
 ## Implemented slice
 
@@ -40,10 +40,12 @@ Sync uses foreground URLSession requests, not an OS-managed background transfer 
 
 ```sh
 npm run edge:prepare
+# Use the installed Xcode on Expansion; the system default may still be Command Line Tools.
+export DEVELOPER_DIR=/Volumes/Expansion/applications/Xcode.app/Contents/Developer
 swift run --package-path ios/ThoughtjarCore \
   --scratch-path /Volumes/Expansion/Developer/Thoughtjar/SwiftPM ThoughtjarCoreChecks
 xcodegen generate --spec ios/project.yml
-# Once full Xcode and iOS simulator support are installed:
+# Compile for Simulator (launching also requires an installed simulator runtime):
 xcodebuild -project ios/Thoughtjar.xcodeproj -scheme Thoughtjar \
   -derivedDataPath /Volumes/Expansion/Developer/Thoughtjar/DerivedData \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
@@ -64,7 +66,7 @@ Device acceptance before the first TestFlight build:
 
 ## Next milestones
 
-1. Build and validate on a real iPhone; address any SDK/compiler and audio-session findings.
+1. Select a signing team and validate on a real iPhone; verify lock-screen recording, interruptions, and sync. The unsigned simulator build already passes.
 2. Pagination/search, audio playback, local-copy cleanup, automatic retry scheduling, library caching, and native account lifecycle screens.
 3. Thoughtjar jar/firefly design and Pip's native voice experience.
 4. WidgetKit target with explicit privacy decisions and deep links/App Intents.
