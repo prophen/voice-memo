@@ -78,6 +78,12 @@ Remaining device acceptance before the first TestFlight build:
 - Expire/revoke the session; verify local recordings survive reauthentication.
 - Reach the 15-minute limit; verify finalization and understandable status.
 
+### Repeatable interrupted-confirmation check (Debug only)
+
+Enable **Pause next sync after upload** in **Sync testing · Debug build**, then record and save a short sample. Wait for **Paused after upload**. The audio and uploaded metadata are durable at this point, and the confirmation request that starts transcript processing has not been sent. Foreground auto-sync stays paused too.
+
+Turn on Airplane Mode with Wi-Fi off, then tap **Resume sync**. Expect a network error with the recording retained. Reconnect and tap **Sync saved recordings**; verify exactly one memo and transcript. The toggle is one-shot and off by default; restarting the app clears the pause. These controls and the pause hook are compiled out of Release builds. This tests interruption between upload and confirmation, not a connection drop partway through uploading bytes.
+
 ## Next milestones
 
 1. Complete the remaining device acceptance checks above, especially interrupted upload retry and session/account changes. Production deployment, basic end-to-end use, short lock-screen recording, offline recovery with automatic sync, phone-call interruption handling, and headset disconnection handling are verified; simulator compilation and signed device build/install/launch also pass.

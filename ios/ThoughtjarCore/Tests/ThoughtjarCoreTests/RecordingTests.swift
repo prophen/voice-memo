@@ -4,6 +4,7 @@ import ThoughtjarCore
 @MainActor private final class Transport: MemoTransport {
     var remote: Memo?
     var uploaded = 0
+    var confirmations = 0
     var loseConfirmation = false
     func memo(id: UUID) async throws -> Memo {
         guard let remote else { throw APIError(status: 404, message: "Missing") }; return remote
@@ -13,6 +14,7 @@ import ThoughtjarCore
     }
     func upload(file: URL, to: URL) async throws { uploaded += 1 }
     func confirm(id: UUID) async throws -> Memo {
+        confirmations += 1
         let memo = try JSONDecoder().decode(Memo.self, from: Data("{\"id\":\"\(id.uuidString)\",\"createdAt\":\"2026-12-08\",\"status\":\"ready\",\"title\":\"Test\",\"transcript\":\"Hello\",\"durationMs\":1000,\"canRetry\":false}".utf8))
         remote = memo
         if loseConfirmation { throw URLError(.networkConnectionLost) }
@@ -63,6 +65,35 @@ import ThoughtjarCore
         catch is APIError { }
     }
 }
+#if DEBUG
+@MainActor func pauseBeforeConfirmationPreservesRetry() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try RecordingStore(root: root)
+    var item = LocalRecording(ownerID: "alice", server: "https://example.com")
+    item.phase = .pending; item.durationMs = 1000
+    try store.save(item)
+    try Data("audio".utf8).write(to: store.audioURL(item.id))
+    let api = Transport()
+    let sync = RecordingSync(store: store, api: api)
+    sync.beforeConfirmation = { throw DebugSyncPause() }
+    do {
+        try await sync.sync(item, ownerID: item.ownerID, server: item.server)
+        throw CheckFailure("Expected debug pause")
+    } catch is DebugSyncPause { }
+    try check(api.uploaded == 1 && api.confirmations == 0)
+    let reopened = try RecordingStore(root: root)
+    let saved = try require(reopened.recordings(ownerID: item.ownerID, server: item.server).first)
+    try check(saved.phase == .uploaded)
+    try check(FileManager.default.fileExists(atPath: reopened.audioURL(item.id).path))
+    // The server has the upload reservation, but no transcript yet.
+    api.remote = try JSONDecoder().decode(Memo.self, from: Data("{\"id\":\"\(item.id.uuidString)\",\"createdAt\":\"2026-12-09\",\"status\":\"uploading\",\"durationMs\":1000,\"canRetry\":false}".utf8))
+    sync.beforeConfirmation = nil
+    try await sync.sync(saved, ownerID: item.ownerID, server: item.server)
+    try check(api.uploaded == 1 && api.confirmations == 1)
+    try check(try reopened.recordings(ownerID: item.ownerID, server: item.server).first?.phase == .synced)
+}
+#endif
 struct CheckFailure: Error { let message: String; init(_ message: String) { self.message = message } }
 func check(_ value: @autoclosure () throws -> Bool) throws {
     guard try value() else { throw CheckFailure("Assertion failed") }
@@ -76,6 +107,10 @@ func require<T>(_ value: T?) throws -> T {
         try await lostConfirmationDoesNotDuplicateUpload()
         try await cannotUploadToDifferentAccount()
         try rejectsInsecureServer()
+        #if DEBUG
+        try await pauseBeforeConfirmationPreservesRetry()
+        print("Passed debug pause/retry check.")
+        #endif
         print("Passed 4 Swift core checks: durable storage, account isolation, lost-response recovery, HTTPS configuration.")
     }
 }

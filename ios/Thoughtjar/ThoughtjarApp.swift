@@ -67,6 +67,22 @@ struct ContentView: View {
                                 .disabled(model.busy || model.isSyncing || model.recorder?.isRecording == true || model.recorder?.isFinalizing == true)
                         }
                     }
+                    #if DEBUG
+                    Section("Sync testing · Debug build") {
+                        if model.syncPaused {
+                            Text("Paused after upload. Audio is saved; transcript processing has not started.")
+                            Text("Turn on Airplane Mode and turn Wi-Fi off, then resume to test recovery.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button("Resume sync") { Task { await model.resumeSync() } }
+                                .disabled(model.busy || model.isSyncing)
+                        } else {
+                            Toggle("Pause next sync after upload", isOn: $model.pauseNextSync)
+                                .disabled(model.isSyncing)
+                            Text("Pauses once before transcript processing. Normal sync resumes after the test.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    #endif
                     Section("Your library") {
                         if model.memos.isEmpty { Text("Your synced thoughts will appear here.").foregroundStyle(.secondary) }
                         ForEach(model.memos) { memo in

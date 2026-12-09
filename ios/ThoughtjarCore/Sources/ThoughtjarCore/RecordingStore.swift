@@ -23,7 +23,14 @@ import Foundation
             .sorted { $0.createdAt > $1.createdAt }
     }
 }
+#if DEBUG
+public struct DebugSyncPause: Error { public init() {} }
+#endif
+
 @MainActor public final class RecordingSync {
+    #if DEBUG
+    public var beforeConfirmation: (() throws -> Void)?
+    #endif
     private let store: RecordingStore
     private let api: any MemoTransport
     private var active = Set<UUID>()
@@ -52,6 +59,9 @@ import Foundation
             try await api.upload(file: file, to: upload.url)
             item.phase = .uploaded; try store.save(item)
         }
+        #if DEBUG
+        try beforeConfirmation?()
+        #endif
         let confirmed = try await api.confirm(id: item.id)
         if confirmed.status == "ready" { item.phase = .synced; try store.save(item) }
         if confirmed.status == "error" {

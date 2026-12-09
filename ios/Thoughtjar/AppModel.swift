@@ -11,6 +11,14 @@ import ThoughtjarCore
     private(set) var isSyncing = false
     private(set) var syncingRecordingID: UUID?
     private var syncRequested = false
+    #if DEBUG
+    var pauseNextSync = false
+    private(set) var syncPaused = false
+    func resumeSync() async {
+        syncPaused = false
+        await sync()
+    }
+    #endif
     var hasMore = false
     let api: APIClient?
     let store: RecordingStore?
@@ -29,6 +37,15 @@ import ThoughtjarCore
         } catch {
             api = nil; store = nil; recorder = nil; message = error.localizedDescription
         }
+        #if DEBUG
+        syncer?.beforeConfirmation = { [weak self] in
+            guard let self, self.pauseNextSync else { return }
+            self.pauseNextSync = false
+            self.syncPaused = true
+            self.reloadLocal()
+            throw DebugSyncPause()
+        }
+        #endif
         recorder?.onSaved = { [weak self] in
             guard let self else { return }
             self.reloadLocal()
@@ -63,6 +80,9 @@ import ThoughtjarCore
     }
     private func clearSession() throws {
         try KeychainSession.clear(server: server)
+        #if DEBUG
+        syncPaused = false; pauseNextSync = false
+        #endif
         api?.token = nil; account = nil; memos = []; recordings = []; message = nil
     }
     func reloadLocal() {
@@ -96,6 +116,9 @@ import ThoughtjarCore
         let page = try await api.list(); memos = page.memos; hasMore = page.hasMore
     }
     func sync() async {
+        #if DEBUG
+        guard !syncPaused else { return }
+        #endif
         // A save during an in-flight upload schedules another pass through the queue.
         if isSyncing { syncRequested = true; return }
         guard !busy, let account, let syncer else { return }
@@ -117,6 +140,11 @@ import ThoughtjarCore
                 syncingRecordingID = nil
                 try await loadLibrary()
             } while syncRequested
-        } catch { message = "Your recordings remain on this device. \(error.localizedDescription)" }
+        } catch {
+            #if DEBUG
+            if error is DebugSyncPause { return }
+            #endif
+            message = "Your recordings remain on this device. \(error.localizedDescription)"
+        }
     }
 }
