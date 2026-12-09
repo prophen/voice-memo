@@ -19,6 +19,26 @@ public struct Memo: Codable, Identifiable, Sendable {
     public let error: String?
     public let durationMs: Int
     public let canRetry: Bool
+    public let tags: [String]?
+    public let mood: String?
+    public let energy: String?
+    public let pullQuote: String?
+    public let audioContentType: String?
+    public let shareToken: String?
+    public let actions: [MemoAction]?
+    public var isUnfinished: Bool { status == "uploading" || status == "processing" || status == "error" }
+    public var canDiscard: Bool { (status == "uploading" || status == "error") && transcript == nil }
+    public var quoteRange: Range<String.Index>? {
+        guard let transcript, let pullQuote, !pullQuote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let words = pullQuote.split(whereSeparator: { $0.isWhitespace }).map { NSRegularExpression.escapedPattern(for: String($0)) }
+        return transcript.range(of: words.joined(separator: "\\s+"), options: .regularExpression)
+    }
+}
+public struct MemoAction: Codable, Identifiable, Sendable {
+    public let id: String
+    public let kind: String?
+    public let content: String?
+    public let created_at: String?
 }
 public struct MemoPage: Codable, Sendable {
     public let memos: [Memo]
@@ -35,7 +55,7 @@ public struct APIError: Error, LocalizedError, Sendable {
     public init(status: Int, message: String) { self.status = status; self.message = message }
 }
 public struct LocalRecording: Codable, Identifiable, Equatable, Sendable {
-    public enum Phase: String, Codable, Sendable { case recording, pending, uploaded, synced }
+    public enum Phase: String, Codable, Sendable { case recording, pending, uploaded, synced, discarding }
     public let id: UUID
     public let ownerID: String
     public let server: String

@@ -116,3 +116,28 @@ it("revokes the native token on logout", async () => {
     everywhere: true,
   });
 });
+
+it("discards unfinished native uploads through owner-scoped cancellation markers", async () => {
+  const id = "ac8e387f-fb89-4a4e-94e0-12c53658c953";
+  const response = await serveMobile(request(`/memos/${id}/discard`, "POST"));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ ok: true });
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(mocks.query).toHaveBeenCalledWith(
+    expect.stringContaining("INSERT OR IGNORE INTO cancelled_user_uploads"),
+    [id, "alice", id, "alice"],
+  );
+  expect(mocks.query).toHaveBeenCalledWith(
+    expect.stringContaining("status IN ('uploading','error') AND transcript IS NULL RETURNING"),
+    [id, "alice"],
+  );
+});
+it("rejects invalid, browser and expired-session discard requests before mutation", async () => {
+  const path = "/memos/ac8e387f-fb89-4a4e-94e0-12c53658c953/discard";
+  expect((await serveMobile(request("/memos/invalid/discard", "POST"))).status).toBe(400);
+  expect((await serveMobile(request(path, "POST", undefined, { origin: "https://example.com" }))).status).toBe(403);
+  expect((await serveMobile(request(path, "GET"))).status).toBe(404);
+  mocks.session.mockResolvedValueOnce(null);
+  expect((await serveMobile(request(path, "POST"))).status).toBe(401);
+  expect(mocks.query).not.toHaveBeenCalled();
+});

@@ -165,6 +165,7 @@ struct ContentView: View {
             .task { await model.refresh(); await model.sync() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await model.refresh(); await model.sync() } }
+                else { model.playback.stop() }
             }
         }
         .preferredColorScheme(appearance.colorScheme)
@@ -264,7 +265,8 @@ struct ContentView: View {
                                 Text(item.createdAt, format: .dateTime.year().month(.abbreviated).day().hour().minute().second()).font(.subheadline.weight(.semibold))
                                 Text(item.id == model.syncingRecordingID ? "Saved on iPhone · Syncing…" : localStatus(item.phase))
                                     .font(.caption).foregroundStyle(JarStyle.muted)
-                                if item.phase != .recording, let file = model.store?.audioURL(item.id) {
+                                if item.phase != .recording && item.phase != .discarding, let file = model.store?.audioURL(item.id) {
+                                    PlaybackControls(id: item.id, model: model)
                                     ShareLink(item: file) { Label("Export audio", systemImage: "square.and.arrow.up").font(.subheadline).frame(minHeight: 44) }
                                 }
                             }
@@ -288,7 +290,7 @@ struct ContentView: View {
                 }.multilineTextAlignment(.center).frame(maxWidth: .infinity).jarCard()
             }
             ForEach(model.memos) { memo in
-                NavigationLink { MemoView(memo: memo, api: model.api) } label: {
+                NavigationLink { MemoView(memo: memo, model: model) } label: {
                     VStack(alignment: .leading, spacing: 12) {
                         MemoMetadata(memo: memo)
                         HStack(alignment: .top) {
@@ -330,6 +332,7 @@ struct ContentView: View {
     private func localStatus(_ phase: LocalRecording.Phase) -> String {
         switch phase {
         case .recording: "Interrupted recording — recovery pending"
+        case .discarding: "Discard pending · Retry sync to finish"
         case .pending: "Saved on device · waiting to upload"
         case .uploaded: "Audio uploaded · processing pending"
         case .synced: "Synced · local copy retained"
@@ -388,38 +391,151 @@ private struct MemoMetadata: View {
     }
 }
 
+struct PlaybackControls: View {
+    let id: UUID
+    let model: AppModel
+    private var selected: Bool { model.playback.memoID == id }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { model.play(id) } label: {
+                Label(selected && model.playback.loading ? "Loading audio…" : selected && model.playback.playing ? "Pause" : "Play audio",
+                      systemImage: selected && model.playback.playing ? "pause.fill" : "play.fill").frame(minHeight: 44)
+            }.disabled(model.audioBlocked || (selected && model.playback.loading))
+            if model.audioBlocked { Text("Playback is available after recording and saving finish.").font(.caption) }
+            if selected {
+                if model.playback.duration > 0 {
+                    Slider(value: Binding(get: { model.playback.elapsed }, set: { model.playback.seek($0) }), in: 0...max(1, model.playback.duration))
+                        .accessibilityLabel("Audio position")
+                    Text("\(clock(model.playback.elapsed)) / \(clock(model.playback.duration))").font(.caption.monospacedDigit())
+                }
+                if let error = model.playback.error {
+                    Text(error).font(.caption)
+                    Button("Retry audio") { model.playback.stop(clearCache: true); model.play(id) }.disabled(model.audioBlocked)
+                }
+            }
+        }
+    }
+    private func clock(_ value: Double) -> String {
+        let seconds = Int(max(0, value.isFinite ? value : 0))
+        return "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
+    }
+}
+
 struct MemoView: View {
     @State var memo: Memo
-    let api: APIClient?
+    let model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
     @State private var error: String?
+    @State private var working = false
+    @State private var confirmingDiscard = false
+    @State private var highlight = false
+    @State private var refreshID = UUID()
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                MemoMetadata(memo: memo)
-                Text(memo.title ?? "Your thought").font(JarStyle.heading(32)).textSelection(.enabled)
-                if let error { Label(error, systemImage: "info.circle").font(.subheadline).foregroundStyle(JarStyle.muted).jarCard() }
-                if let summary = memo.summary {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    MemoMetadata(memo: memo)
+                    Text(memo.title ?? "Your thought").font(JarStyle.heading(32)).textSelection(.enabled)
+                    if let id = UUID(uuidString: memo.id) { PlaybackControls(id: id, model: model).jarCard() }
+                    if let error { Label(error, systemImage: "info.circle").font(.subheadline).foregroundStyle(JarStyle.muted).jarCard() }
+                    if memo.isUnfinished {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Label(memo.status == "processing" ? "Your thought is taking shape…" : memo.status == "error" ? "Processing needs attention" : "Audio upload unfinished", systemImage: "waveform")
+                            if let message = memo.error { Text(message).font(.subheadline) }
+                            if memo.canRetry {
+                                Button("Retry processing") { Task { await retry() } }.disabled(working || model.busy || model.isSyncing)
+                            }
+                            if memo.canDiscard {
+                                Button("Discard unfinished thought", role: .destructive) { confirmingDiscard = true }
+                                    .disabled(working || model.busy || model.isSyncing || model.audioBlocked)
+                            }
+                            if working { ProgressView() }
+                        }.jarCard()
+                    }
+                    if let summary = memo.summary {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Label("The essence", systemImage: "sparkles").font(JarStyle.heading(22, relativeTo: .title2))
+                            Text(summary).lineSpacing(5).textSelection(.enabled)
+                        }.jarCard()
+                    }
+                    if let quote = memo.pullQuote, !quote.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("“\(quote)”").font(.title3).textSelection(.enabled)
+                            if memo.quoteRange != nil {
+                                Button("Find in transcript") { highlight = true; withAnimation { proxy.scrollTo("quote", anchor: .center) } }
+                            }
+                        }.jarCard()
+                    }
+                    if !(memo.tags ?? []).isEmpty || memo.mood != nil || memo.energy != nil {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let tags = memo.tags, !tags.isEmpty { Text(tags.map { "#" + $0 }.joined(separator: "  ")) }
+                            if let mood = memo.mood { Text("Mood · \(mood)") }
+                            if let energy = memo.energy { Text("Energy · \(energy)") }
+                        }.font(.subheadline).textSelection(.enabled).jarCard()
+                    }
                     VStack(alignment: .leading, spacing: 14) {
-                        Label("The essence", systemImage: "sparkles").font(JarStyle.heading(22, relativeTo: .title2))
-                        Text(summary).lineSpacing(5).textSelection(.enabled)
+                        Label("In your words", systemImage: "text.alignleft").font(JarStyle.heading(22, relativeTo: .title2))
+                        if let transcript = memo.transcript, let range = memo.quoteRange {
+                            // Separate text blocks give scrolling a real passage anchor,
+                            // including quotes far below the start of a long transcript.
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(String(transcript[..<range.lowerBound]))
+                                Text(String(transcript[range])).background(highlight ? Color.yellow.opacity(0.3) : Color.clear).id("quote")
+                                Text(String(transcript[range.upperBound...]))
+                            }.lineSpacing(6).textSelection(.enabled)
+                        } else {
+                            Text(memo.transcript ?? "Your thought is still taking shape. Pull to refresh for its transcript.").lineSpacing(6).textSelection(.enabled)
+                        }
                     }.jarCard()
-                }
-                VStack(alignment: .leading, spacing: 14) {
-                    Label("In your words", systemImage: "text.alignleft").font(JarStyle.heading(22, relativeTo: .title2))
-                    Text(memo.transcript ?? "Your thought is still taking shape. Pull to refresh for its transcript.")
-                        .lineSpacing(6).textSelection(.enabled)
-                }.jarCard()
-                if let message = memo.error { Label(message, systemImage: "exclamationmark.circle").foregroundStyle(JarStyle.muted).jarCard() }
-            }.padding(20).frame(maxWidth: 680).frame(maxWidth: .infinity)
+                }.padding(20).frame(maxWidth: 680).frame(maxWidth: .infinity)
+            }
         }
         .background(JarStyle.page).foregroundStyle(JarStyle.ink)
         .navigationTitle("Your thought").navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(JarStyle.page, for: .navigationBar)
-        .task { await refresh() }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await refresh()
+            while !Task.isCancelled && memo.isUnfinished && model.account != nil {
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                guard !Task.isCancelled else { return }
+                await refresh()
+            }
+        }
         .refreshable { await refresh() }
+        .onDisappear { refreshID = UUID(); model.playback.stop() }
+        .onChange(of: model.account?.id) { _, _ in dismiss() }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { model.playback.stop() } }
+        .confirmationDialog("Discard this unfinished thought and its local audio?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+            Button("Discard thought", role: .destructive) { Task { await discard() } }
+            Button("Cancel", role: .cancel) { }
+        }
     }
     private func refresh() async {
-        guard let id = UUID(uuidString: memo.id), let api else { return }
-        do { memo = try await api.memo(id: id); error = nil } catch { self.error = error.localizedDescription }
+        guard !working, let owner = model.account?.id, let id = UUID(uuidString: memo.id), let api = model.api else { return }
+        let requestID = UUID(); refreshID = requestID
+        do {
+            let updated = try await api.memo(id: id)
+            guard !Task.isCancelled, model.account?.id == owner, refreshID == requestID else { return }
+            memo = updated; error = nil
+        } catch {
+            guard !Task.isCancelled, refreshID == requestID else { return }
+            model.handleAuthorization(error); self.error = error.localizedDescription
+        }
+    }
+    private func retry() async {
+        guard let id = UUID(uuidString: memo.id) else { return }
+        refreshID = UUID()
+        working = true; defer { working = false }
+        do { memo = try await model.retry(id); error = nil }
+        catch { model.handleAuthorization(error); self.error = error.localizedDescription }
+    }
+    private func discard() async {
+        guard let id = UUID(uuidString: memo.id) else { return }
+        refreshID = UUID()
+        working = true; defer { working = false }
+        do { try await model.discard(id); dismiss() }
+        catch { model.handleAuthorization(error); self.error = error.localizedDescription }
     }
 }

@@ -15,6 +15,12 @@ import Foundation
         let data = try JSONEncoder().encode(recording)
         try data.write(to: root.appendingPathComponent(recording.id.uuidString).appendingPathExtension("json"), options: .atomic)
     }
+    public func remove(_ item: LocalRecording) throws {
+        // Remove audio first: a failed cleanup leaves a durable discarding marker.
+        let audio = audioURL(item.id)
+        if FileManager.default.fileExists(atPath: audio.path) { try FileManager.default.removeItem(at: audio) }
+        try FileManager.default.removeItem(at: root.appendingPathComponent(item.id.uuidString).appendingPathExtension("json"))
+    }
     public func recordings(ownerID: String, server: String) throws -> [LocalRecording] {
         try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
@@ -39,7 +45,9 @@ public struct DebugSyncPause: Error { public init() {} }
         guard recording.ownerID == ownerID, recording.server == server else {
             throw APIError(status: 403, message: "Sign in to the account that recorded this memo.")
         }
-        guard recording.phase != .recording, recording.phase != .synced, !active.contains(recording.id) else { return }
+        guard let durable = try store.recordings(ownerID: ownerID, server: server).first(where: { $0.id == recording.id }),
+              durable.phase != .discarding, durable.phase != .synced else { return }
+        guard recording.phase != .recording, recording.phase != .synced, recording.phase != .discarding, !active.contains(recording.id) else { return }
         active.insert(recording.id); defer { active.remove(recording.id) }
         var item = recording
         // Reconcile before retrying: the previous confirmation response may have been lost.
@@ -67,5 +75,26 @@ public struct DebugSyncPause: Error { public init() {} }
         if confirmed.status == "error" {
             throw APIError(status: 502, message: confirmed.error ?? "Audio is saved. Retry processing shortly.")
         }
+    }
+}
+
+/// The caller serializes this operation against sync. A durable intent is saved
+/// before networking, so relaunch or a lost response cannot resurrect the upload.
+@MainActor public struct RecordingDiscard {
+    public static func run(id: UUID, ownerID: String, server: String, store: RecordingStore, api: any MemoDiscardTransport) async throws {
+        var local = try store.recordings(ownerID: ownerID, server: server).first { $0.id == id }
+        if var item = local {
+            guard item.phase != .recording else { throw APIError(status: 409, message: "Finish recording before discarding.") }
+            item.phase = .discarding; try store.save(item); local = item
+        }
+        try await api.discard(id: id)
+        do {
+            _ = try await api.memo(id: id)
+            // Processing won the atomic server race. Retain local audio but stop
+            // the upload queue from trying to recreate or discard this identity.
+            if var item = local { item.phase = .synced; try store.save(item) }
+            throw APIError(status: 409, message: "This thought is already processing or ready and was not discarded. Refresh its details.")
+        } catch let error as APIError where error.status == 404 { }
+        if let local { try store.remove(local) }
     }
 }

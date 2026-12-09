@@ -1,8 +1,10 @@
 import Foundation
+import AVFoundation
 import Observation
 import ThoughtjarCore
 
 @MainActor @Observable final class AppModel {
+    let playback = MemoPlayback()
     var account: Account?
     var memos: [Memo] = []
     var recordings: [LocalRecording] = []
@@ -84,11 +86,12 @@ import ThoughtjarCore
         } catch { message = error.localizedDescription }
     }
     func login(email: String, password: String) async {
-        guard let api, !busy else { return }
+        guard let api, !busy, !isSyncing else { return }
         busy = true; defer { busy = false }
         do {
             let session = try await api.login(email: email, password: password)
             try KeychainSession.save(session, server: server)
+            playback.stop(clearCache: true)
             api.token = session.token; account = session.user; message = nil
             reloadLocal()
             try await loadLibrary()
@@ -104,6 +107,7 @@ import ThoughtjarCore
         } catch { message = error.localizedDescription }
     }
     private func clearSession() throws {
+        playback.stop(clearCache: true)
         try KeychainSession.clear(server: server)
         #if DEBUG
         syncPaused = false; pauseNextSync = false; pauseNextUpload = false
@@ -117,7 +121,8 @@ import ThoughtjarCore
     }
     func startRecording() async {
         guard let account, let recorder, !busy else { return }
-        busy = true; defer { busy = false }
+        playback.stop(); playback.blocked = true
+        busy = true; defer { busy = false; playback.blocked = false }
         do { try await recorder.start(ownerID: account.id, server: server); message = nil }
         catch { message = error.localizedDescription }
     }
@@ -137,9 +142,46 @@ import ThoughtjarCore
         catch { refreshWarning = "Could not refresh your library: \(error.localizedDescription) Your saved recordings are still on this iPhone. Pull to refresh to try again." }
     }
     private func loadLibrary() async throws {
-        guard let api else { return }
-        let page = try await api.list(); memos = page.memos; hasMore = page.hasMore
+        guard let api, let owner = account?.id else { return }
+        let token = api.token
+        let page = try await api.list()
+        guard account?.id == owner, api.token == token else { return }
+        memos = page.memos; hasMore = page.hasMore
         refreshWarning = nil
+    }
+    var audioBlocked: Bool { busy || recorder?.isRecording == true || recorder?.isFinalizing == true }
+    func play(_ id: UUID) {
+        guard !audioBlocked, let account, let api else { return }
+        let local = recordings.first { $0.id == id && $0.phase != .recording && $0.phase != .discarding }
+        playback.toggle(id: id, local: local.flatMap { store?.audioURL($0.id) }, api: api, owner: account.id) { [weak self] error in
+            self?.handleAuthorization(error)
+        }
+    }
+    func handleAuthorization(_ error: Error) {
+        if let error = error as? APIError, error.status == 401 || error.status == 403 {
+            do { try clearSession(); message = "Please sign in again. Saved recordings remain on this iPhone." }
+            catch { message = error.localizedDescription }
+        }
+    }
+    func retry(_ id: UUID) async throws -> Memo {
+        guard !busy, !isSyncing, let api else { throw APIError(status: 409, message: "Wait for the current sync to finish.") }
+        busy = true; defer { busy = false; reloadLocal() }
+        if let item = recordings.first(where: { $0.id == id }), item.phase == .pending || item.phase == .uploaded {
+            try await syncer?.sync(item, ownerID: item.ownerID, server: server)
+            return try await api.memo(id: id)
+        }
+        return try await api.confirm(id: id)
+    }
+    private func finishDiscard(id: UUID) async throws {
+        guard let api, let account, let store else { return }
+        try await RecordingDiscard.run(id: id, ownerID: account.id, server: server, store: store, api: api)
+        memos.removeAll { UUID(uuidString: $0.id) == id }
+    }
+    func discard(_ id: UUID) async throws {
+        guard !busy, !isSyncing, !audioBlocked else { throw APIError(status: 409, message: "Finish recording or syncing before discarding.") }
+        busy = true; defer { busy = false; reloadLocal() }
+        playback.stop(clearCache: true)
+        try await finishDiscard(id: id)
     }
     func sync() async {
         #if DEBUG
@@ -149,7 +191,7 @@ import ThoughtjarCore
         if isSyncing { syncRequested = true; return }
         guard !busy, let account, let syncer else { return }
         reloadLocal()
-        guard recordings.contains(where: { $0.phase == .pending || $0.phase == .uploaded }) else { return }
+        guard recordings.contains(where: { $0.phase == .pending || $0.phase == .uploaded || $0.phase == .discarding }) else { return }
         isSyncing = true
         defer { isSyncing = false; syncingRecordingID = nil; reloadLocal() }
         message = nil
@@ -157,10 +199,12 @@ import ThoughtjarCore
             repeat {
                 syncRequested = false
                 reloadLocal()
-                let pending = recordings.filter { $0.phase == .pending || $0.phase == .uploaded }
+                let pending = recordings.filter { $0.phase == .pending || $0.phase == .uploaded || $0.phase == .discarding }
                 for item in pending {
+                    guard self.account?.id == account.id else { return }
                     syncingRecordingID = item.id
-                    try await syncer.sync(item, ownerID: account.id, server: server)
+                    if item.phase == .discarding { try await finishDiscard(id: item.id) }
+                    else { try await syncer.sync(item, ownerID: account.id, server: server) }
                     reloadLocal()
                 }
                 syncingRecordingID = nil
@@ -170,7 +214,118 @@ import ThoughtjarCore
             #if DEBUG
             if error is DebugSyncPause { return }
             #endif
+            handleAuthorization(error)
             message = "Your recordings remain on this device. \(error.localizedDescription)"
+        }
+    }
+}
+
+/// One player for the entire app. Its one-item memory cache never persists audio
+/// to disk, and is keyed by server/account/memo plus the current session token.
+@MainActor @Observable final class MemoPlayback: NSObject, AVAudioPlayerDelegate {
+    private(set) var memoID: UUID?
+    private(set) var loading = false
+    private(set) var playing = false
+    private(set) var elapsed = 0.0
+    private(set) var duration = 0.0
+    private(set) var error: String?
+    var blocked = false
+    private var player: AVAudioPlayer?
+    private var generation = UUID()
+    private var cacheKey: String?
+    private var cached: Data?
+    private var task: Task<Void, Never>?
+    private var timer: Timer?
+    private var observers: [NSObjectProtocol] = []
+    override init() {
+        super.init()
+        for name in [AVAudioSession.interruptionNotification, AVAudioSession.routeChangeNotification, AVAudioSession.mediaServicesWereResetNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                let interrupted = (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
+                let unplugged = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+                if interrupted || unplugged || notification.name == AVAudioSession.mediaServicesWereResetNotification {
+                    Task { @MainActor in self?.stop() }
+                }
+            })
+        }
+    }
+    func pause() {
+        player?.pause(); playing = false; timer?.invalidate(); timer = nil
+        if player != nil { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    }
+    func stop(clearCache: Bool = false) {
+        generation = UUID(); task?.cancel(); task = nil; loading = false
+        pause(); player = nil; memoID = nil; elapsed = 0; duration = 0; error = nil
+        if clearCache { cacheKey = nil; cached = nil }
+    }
+    func seek(_ seconds: Double) {
+        guard let player else { return }
+        player.currentTime = min(max(0, seconds), duration); elapsed = player.currentTime
+    }
+    func toggle(id: UUID, local: URL?, api: APIClient, owner: String, onFailure: @escaping (Error) -> Void) {
+        guard !blocked else { return }
+        if memoID == id, let player {
+            if playing { pause() } else { start(player) }
+            return
+        }
+        stop(); memoID = id; loading = true
+        let request = generation
+        let key = "\(api.baseURL.absoluteString)|\(owner)|\(id)|\(api.token ?? "")"
+        task = Task {
+            do {
+                let audio: AVAudioPlayer
+                if let local, FileManager.default.fileExists(atPath: local.path) {
+                    audio = try AVAudioPlayer(contentsOf: local)
+                } else {
+                    let data: Data
+                    if cacheKey == key, let cached { data = cached }
+                    else { data = try await api.audio(id: id) }
+                    guard generation == request, !blocked, !Task.isCancelled else { return }
+                    audio = try AVAudioPlayer(data: data)
+                    cacheKey = key; cached = data
+                }
+                guard generation == request, !blocked, !Task.isCancelled else { return }
+                guard audio.prepareToPlay() else {
+                    throw APIError(status: 0, message: "This audio format could not be played on this iPhone. Older WebM/Ogg recordings may need conversion; open Thoughtjar in a compatible browser to listen. Your original is preserved.")
+                }
+                player = audio; audio.delegate = self; duration = audio.duration; loading = false
+                start(audio)
+            } catch {
+                guard generation == request, !Task.isCancelled else { return }
+                loading = false; cached = nil; cacheKey = nil
+                self.error = (error is APIError || error is URLError) ? error.localizedDescription : "This audio format could not be played on this iPhone. Older WebM/Ogg recordings may need conversion; open Thoughtjar in a compatible browser to listen. Your original is preserved."
+                onFailure(error)
+            }
+        }
+    }
+    private func start(_ audio: AVAudioPlayer) {
+        guard !blocked else { return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .spokenAudio)
+            try session.setActive(true)
+            if audio.currentTime >= audio.duration { audio.currentTime = 0 }
+            guard audio.play() else { throw APIError(status: 0, message: "Audio could not start. Try again.") }
+            playing = true; error = nil
+            timer?.invalidate()
+            timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.elapsed = self?.player?.currentTime ?? 0 }
+            }
+        } catch { self.error = error.localizedDescription; pause() }
+    }
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let identity = ObjectIdentifier(player)
+        Task { @MainActor [weak self] in
+            guard let self, let active = self.player, ObjectIdentifier(active) == identity else { return }
+            self.pause(); self.elapsed = self.duration
+        }
+    }
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        let identity = ObjectIdentifier(player)
+        Task { @MainActor [weak self] in
+            guard let self, let active = self.player, ObjectIdentifier(active) == identity else { return }
+            self.pause(); self.player = nil; self.cached = nil; self.cacheKey = nil
+            self.error = "Audio decoding failed. Try loading it again."
         }
     }
 }

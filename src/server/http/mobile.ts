@@ -96,11 +96,13 @@ export async function serveMobile(request: Request) {
         ),
       );
     }
-    const memo = /^\/memos\/([^/]+)(\/confirm|\/audio)?$/.exec(path);
+    const memo = /^\/memos\/([^/]+)(\/confirm|\/audio|\/discard)?$/.exec(path);
     if (memo) {
       const id = z.string().uuid().parse(memo[1]);
       if (!memo[2] && request.method === "GET")
         return json(await caller.memos.byId({ id }));
+      if (memo[2] === "/discard" && request.method === "POST")
+        return json(await caller.memos.discardUpload({ id }));
       if (memo[2] === "/confirm" && request.method === "POST")
         return json(await caller.memos.confirmUpload({ memoId: id }));
       if (memo[2] === "/audio" && request.method === "GET") {

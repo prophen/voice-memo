@@ -33,7 +33,7 @@ Validation on December 9, 2026: signed Debug device build and unsigned Release b
 
 The user approved the initial native visual design on December 9, 2026. A top-left **Appearance** menu now offers **System**, **Light**, and **Dark**, including on sign-in. The device-local preference persists across launches and applies to the navigation hierarchy and presented sheets; System remains the default. This change passed signed Debug and unsigned Release builds and was installed and launched on the iPhone 12 Pro Max. Manual switching/persistence review remains pending. Recording and sync code were not changed.
 
-See [FEATURE-PARITY-PLAN.md](FEATURE-PARITY-PLAN.md) for the source-audited feature inventory, phased implementation order, backend dependencies, and acceptance criteria. Typed Ask Pip is prioritized immediately after memo/playback foundations, followed by spoken answers, morning rewind, and live conversation. The roadmap is planning only; these features are not yet implemented.
+See [FEATURE-PARITY-PLAN.md](FEATURE-PARITY-PLAN.md) for the source-audited feature inventory, phased implementation order, backend dependencies, and acceptance criteria. Typed Ask Pip is prioritized immediately after memo/playback foundations, followed by spoken answers, morning rewind, and live conversation. The later Pip phases remain planned; issue #13 implementation and its outstanding release gates are documented below.
 
 ## Implemented slice
 
@@ -114,7 +114,7 @@ Automated coverage also verifies that an upload network error leaves the local f
 ## Next milestones
 
 1. Complete the remaining device acceptance checks above, especially interrupted upload retry and session/account changes. Production deployment, basic end-to-end use, short and extended lock-screen recording, offline recovery with automatic sync, phone-call interruption handling, and headset disconnection handling are verified; simulator compilation and signed device build/install/launch also pass.
-2. Pagination/search, audio playback, local-copy cleanup, automatic retry scheduling, library caching, and native account lifecycle screens.
+2. Pagination/search, general local-copy cleanup, automatic retry scheduling, library caching, and native account lifecycle screens. Memo playback is implemented locally with the codec/device gates below.
 3. Review and refine the native jar/firefly design on device; add Pip's native voice experience in a later phase.
 4. WidgetKit target with explicit privacy decisions and deep links/App Intents.
 5. watchOS recorder with its own local queue and deliberate WatchConnectivity or direct-server synchronization. No Watch or widget targets are included yet; sharing the core package does not itself implement them.
@@ -131,7 +131,40 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
 - `POST /uploads`: `{ memoId, contentType, size, durationMs }` → presigned PUT URL.
 - `POST /memos/:id/confirm`: process/reconcile the uploaded memo.
 - `GET /memos/:id/audio`: authenticated audio with byte-range support.
+- `POST /memos/:id/discard`: discard an unfinished upload (implemented locally for #13; requires backend release).
 
 All server credentials stay on the backend. The mobile adapter reuses tRPC procedures internally; Swift clients consume ordinary JSON rather than the tRPC wire protocol. Both Next.js and the production edge worker route to this handler.
 
 References: [AVAudioRecorder](https://developer.apple.com/documentation/avfaudio/avaudiorecorder), [microphone permission](https://developer.apple.com/documentation/avfaudio/avaudioapplication/requestrecordpermission(completionhandler:)), [background recording](https://developer.apple.com/documentation/AVFAudio/AVAudioSession/Category-swift.struct/record), [Keychain accessibility](https://developer.apple.com/documentation/security/ksecattraccessibleafterfirstunlockthisdeviceonly).
+
+## Issue #13 — Memo foundation (December 9, 2026)
+
+Implemented locally: optional tags, mood, energy, pull quote, audio content type, saved-action metadata and share state; quote matching tolerates whitespace differences and scrolls to/highlights the actual passage while retaining selectable transcript text. Older payloads without the new fields still decode. Detail screens expose processing/error/uploading states, refresh every four seconds while unfinished and foregrounded, and stop polling on navigation, background or authorization loss. Retry reuses the memo UUID and existing confirmation/reconciliation semantics.
+
+One app-wide `AVAudioPlayer` coordinator provides local and authenticated remote play/pause, seek, elapsed/duration and retry. Starting capture cancels pending playback and stops the player before microphone permission/session changes. Playback controls remain disabled through recording/finalization. Backgrounding, interruptions and output disconnection stop playback; playback never resumes automatically. Account clearing stops playback and cancels pending downloads; generation checks reject late responses. Library responses also check account/session identity before being applied.
+
+Transport decision: download at most 15 MB through an ephemeral cookie-free session with the bearer header; refuse redirects, oversized declared lengths and oversized streamed bodies. No bearer appears in a URL. Keep only one remote audio item in memory, keyed by server, account, memo and session; clear it on sign-out/sign-in/discard. There is no persistent downloaded-audio cache, no CDN credential forwarding and no unsupported AVPlayer HTTP-header trick. First playback waits for download completion. Durable original local recordings retain their existing account/server ownership and retention behavior.
+
+Discard uses **POST `/api/mobile/v1/memos/:id/discard`**, reusing the owner-scoped server cancellation marker and atomic unfinished-only deletion. The native app serializes discard against sync, persists a `discarding` intent before networking, and excludes that state (including stale queue snapshots) from upload/confirmation. Failed discards retain local audio and resume via foreground/manual sync after relaunch. Local removal happens only after successful remote discard and a confirming 404. If processing won the server race, the app reports that the memo remains and retains local audio outside the upload queue. This is not general ready-memo deletion.
+
+**Deployment requirement:** the new discard adapter exists only in this source revision until a separately authorized backend release. Production deployment 227 does not expose it. Against that deployment, discard fails safely with local intent/audio retained; use it live only after the adapter release. Playback, metadata and confirmation use existing production endpoints. No push, deployment, device installation or physical acceptance is claimed for this implementation.
+
+### Codec outcome and remaining compatibility work
+
+A host AVFoundation probe used the bundled `public/thoughtjar/sample-memo.m4a` and two-second Opus WebM/Ogg derivatives generated locally with ffmpeg. AAC prepared successfully (42.921 seconds) and sought to one second. WebM initialization failed with OSStatus 1954115647. Ogg reported a two-second duration but `prepareToPlay()` returned false. The app checks preparation as well as initialization/play/decode errors and gives recovery guidance; originals are retained. This is macOS evidence, **not** verified iPhone codec support or a test of the user's existing WebM/Ogg library. Real iPhone WebM/Ogg acceptance remains open.
+
+For complete old-web-recording parity, add a private server-produced AAC/M4A derivative for WebM/Ogg, retaining the original. Cache derivatives by owner/memo/source revision, serve them through bearer ownership checks, bound conversion resources and delete them with their source. The current edge runtime has no transcoder; this needs a separately designed conversion service/job and backend release. Until then, use a compatible browser for recordings that the native decoder rejects. This limitation must not be marked as full format compatibility.
+
+### Validation and focused device checklist
+
+Automated: nine Swift checks pass (the original six including the Debug pause check, plus metadata/quote, durable discard/race and private audio/auth/size checks). Discard coverage includes network failure, reopening storage, stale queued input, repeated discard, and processing winning deletion. Audio transport checks verify bearer-header delivery without query credentials/cookies, missing/expired authentication response handling and the 15 MB declared-size bound. Backend lint/typecheck and all 115 unit tests pass. Signed Debug and unsigned Release builds pass with the existing signing team and Expansion storage. Debug hooks remain excluded from Release. Packaged edge integration exercises the native adapter with synthetic providers; no production data is touched.
+
+Focused physical checks still pending for this change:
+
+- Local offline and remote-only AAC play/pause, scrub near both ends, end/replay, corrupt/empty audio, download failure/retry; real existing WebM/Ogg outcomes.
+- Start recording during playback/download; ensure playback stops and recording still saves correctly. Disconnect output headphones and interrupt playback with a call; ensure no automatic resume.
+- Sign out/switch accounts or revoke the session while remote audio loads; verify no old playback or metadata appears in the next account.
+- Long transcript quote navigation, absent/nullable metadata, larger text, VoiceOver and both appearances.
+- After backend release: uploading/error/processing transitions, retry after a lost response, discard with network loss/relaunch, and processing-versus-discard race with no resurrection after sync.
+
+Previously confirmed capture/sync checks were not repeated. Appearance switching/persistence review and physical network loss **during** upload remain pending; the existing post-upload/pre-confirmation check does not cover transfer interruption.

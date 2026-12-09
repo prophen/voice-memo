@@ -1,13 +1,19 @@
 import Foundation
 import ThoughtjarCore
 
-@MainActor private final class Transport: MemoTransport {
+@MainActor private final class Transport: MemoTransport, MemoDiscardTransport {
     var remote: Memo?
     var uploaded = 0
     var confirmations = 0
     var loseConfirmation = false
     var interruptUpload = false
     var uploadIDs: [UUID] = []
+    var failDiscard = false
+    var retainRemoteOnDiscard = false
+    func discard(id: UUID) async throws {
+        if failDiscard { throw URLError(.networkConnectionLost) }
+        if !retainRemoteOnDiscard { remote = nil }
+    }
     func memo(id: UUID) async throws -> Memo {
         guard let remote else { throw APIError(status: 404, message: "Missing") }; return remote
     }
@@ -124,6 +130,77 @@ import ThoughtjarCore
     try check(try reopened.recordings(ownerID: item.ownerID, server: item.server).first?.phase == .synced)
 }
 #endif
+func memoMetadataAndQuotes() throws {
+    let decoder = JSONDecoder()
+    let old = try decoder.decode(Memo.self, from: Data(#"{"id":"old","createdAt":"2026-12-09","status":"ready","durationMs":1000,"canRetry":false}"#.utf8))
+    try check(old.tags == nil && old.actions == nil && old.quoteRange == nil)
+    let full = try decoder.decode(Memo.self, from: Data(#"{"id":"full","createdAt":"2026-12-09","status":"error","durationMs":1000,"canRetry":true,"tags":["idea"],"mood":"hopeful","energy":"high","audioContentType":"audio/webm","shareToken":null,"actions":[{"id":"draft","kind":"todo","content":"Try it","created_at":"today"}],"pullQuote":"A good thought.","transcript":"Before. A  good\nthought. After."}"#.utf8))
+    let range = try require(full.quoteRange)
+    try check(String(full.transcript![range]) == "A  good\nthought.")
+    try check(full.actions?.first?.kind == "todo" && full.mood == "hopeful" && !full.canDiscard)
+    let absent = try decoder.decode(Memo.self, from: Data(#"{"id":"missing","createdAt":"today","status":"uploading","durationMs":0,"canRetry":true,"tags":null,"pullQuote":"Not in text","transcript":"Different words"}"#.utf8))
+    try check(absent.quoteRange == nil && absent.isUnfinished)
+}
+@MainActor func discardSurvivesFailureAndCannotResurrect() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try RecordingStore(root: root)
+    var item = LocalRecording(ownerID: "alice", server: "https://example.com")
+    item.phase = .pending; item.durationMs = 1000
+    try store.save(item); try Data("audio".utf8).write(to: store.audioURL(item.id))
+    let api = Transport(); api.failDiscard = true
+    do {
+        try await RecordingDiscard.run(id: item.id, ownerID: item.ownerID, server: item.server, store: store, api: api)
+        throw CheckFailure("Expected discard failure")
+    } catch is URLError { }
+    let reopened = try RecordingStore(root: root)
+    let marked = try require(reopened.recordings(ownerID: item.ownerID, server: item.server).first)
+    try check(marked.phase == .discarding)
+    try await RecordingSync(store: reopened, api: api).sync(marked, ownerID: item.ownerID, server: item.server)
+    try await RecordingSync(store: reopened, api: api).sync(item, ownerID: item.ownerID, server: item.server)
+    try check(api.uploaded == 0 && api.confirmations == 0)
+    api.failDiscard = false
+    try await RecordingDiscard.run(id: item.id, ownerID: item.ownerID, server: item.server, store: reopened, api: api)
+    try check(try reopened.recordings(ownerID: item.ownerID, server: item.server).isEmpty)
+    try check(!FileManager.default.fileExists(atPath: reopened.audioURL(item.id).path))
+    // Repeated discard after a lost response stays idempotent.
+    try await RecordingDiscard.run(id: item.id, ownerID: item.ownerID, server: item.server, store: reopened, api: api)
+    try store.save(item); try Data("audio".utf8).write(to: store.audioURL(item.id))
+    api.remote = try await api.confirm(id: item.id); api.retainRemoteOnDiscard = true
+    do {
+        try await RecordingDiscard.run(id: item.id, ownerID: item.ownerID, server: item.server, store: store, api: api)
+        throw CheckFailure("Expected processing race")
+    } catch let error as APIError { try check(error.status == 409) }
+    try check(FileManager.default.fileExists(atPath: store.audioURL(item.id).path))
+    try check(try store.recordings(ownerID: item.ownerID, server: item.server).first?.phase == .synced)
+}
+
+private final class AudioProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let authorized = request.value(forHTTPHeaderField: "Authorization") == "Bearer test-token"
+        let clean = request.url?.query == nil && request.value(forHTTPHeaderField: "Cookie") == nil
+        let oversized = request.url!.path.contains("00000000-0000-0000-0000-000000000001")
+        let response = HTTPURLResponse(url: request.url!, statusCode: authorized && clean ? 200 : 401, httpVersion: nil,
+            headerFields: ["Content-Length": oversized ? "15728641" : "5"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("audio".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() { }
+}
+@MainActor func privateAudioContract() async throws {
+    let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AudioProtocol.self]
+    let api = try APIClient(baseURL: URL(string: "https://example.com")!, token: "test-token", session: URLSession(configuration: config))
+    let data = try await api.audio(id: UUID())
+    try check(data == Data("audio".utf8))
+    do { _ = try await api.audio(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!); throw CheckFailure("Expected size limit") }
+    catch let error as APIError { try check(error.status == 413) }
+    api.token = nil
+    do { _ = try await api.audio(id: UUID()); throw CheckFailure("Expected expired auth") }
+    catch let error as APIError { try check(error.status == 401) }
+}
 struct CheckFailure: Error { let message: String; init(_ message: String) { self.message = message } }
 func check(_ value: @autoclosure () throws -> Bool) throws {
     guard try value() else { throw CheckFailure("Assertion failed") }
@@ -133,6 +210,10 @@ func require<T>(_ value: T?) throws -> T {
 }
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        try memoMetadataAndQuotes()
+        try await discardSurvivesFailureAndCannotResurrect()
+        try await privateAudioContract()
+        print("Passed metadata/quote, durable discard/race, and private audio/auth/size checks.")
         try durableAccountIsolation()
         try await lostConfirmationDoesNotDuplicateUpload()
         try await cannotUploadToDifferentAccount()

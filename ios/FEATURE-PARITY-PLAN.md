@@ -14,7 +14,7 @@ The first four deliverables are tracked in GitHub. Start with #13; the remaining
 
 | Order | Issue | Dependencies |
 | --- | --- | --- |
-| 1 | [#13 — Memo details and native audio playback](https://github.com/prophen/voice-memo/issues/13) | Ready to start |
+| 1 | [#13 — Memo details and native audio playback](https://github.com/prophen/voice-memo/issues/13) | Implemented locally; see README for codec/device/deployment gates |
 | 2 | [#14 — Typed Ask Pip with citations and follow-ups](https://github.com/prophen/voice-memo/issues/14) | #13 for complete source navigation; typed API work can proceed independently of playback codec work |
 | 3 | [#15 — Pip voices, spoken answers and morning rewind](https://github.com/prophen/voice-memo/issues/15) | #13, #14 |
 | 4 | [#16 — Live Talk to Pip](https://github.com/prophen/voice-memo/issues/16) | #13, #14, #15; begin with a native transport spike |
@@ -30,9 +30,9 @@ Each issue includes scope, source references, acceptance criteria and validation
 | Recording preview, discard, original download; import audio | Local audio export only; stop automatically saves/syncs | Phase 6: preview/playback, explicit discard, Files import; retain immediate durable save |
 | Current/weekly jars, fireflies per memo, unfinished markers, audio-reactive jar | Decorative native jar only | Phase 6: real timeline, stable firefly positions, week selection, real input-level feedback |
 | Library search, full pagination, daily groups, weekly filters | Latest 50 memos only | Phase 6, using server search/range filters and timeline |
-| Title, summary, full transcript, date/duration | Implemented | Phase 1 adds tags, mood, energy, pull quote and quote-to-transcript navigation |
-| Original audio playback and seek | Export only | Phase 1: local and authenticated remote playback, elapsed/duration, scrub, retry |
-| Processing updates, retry, discard unfinished memo | Manual detail refresh; local sync retry | Phase 1: visible processing states, foreground polling, retry/discard actions |
+| Title, summary, full transcript, date/duration | Implemented; #13 adds tags, mood, energy and quote navigation locally | Focused device review pending |
+| Original audio playback and seek | #13 local/authenticated playback, seek and retry implemented locally | Device verification and old WebM/Ogg derivative support pending |
+| Processing updates, retry, discard unfinished memo | #13 states, foreground polling, retry and durable discard implemented locally | Discard adapter requires backend release; device verification pending |
 | Ask Pip typed questions, follow-ups, cited sources, new conversation | Missing | Phase 2 |
 | Listen to Pip answers, Marin/Cedar choice and previews | Missing | Phase 3 |
 | Morning rewind with citations and spoken recap | Missing | Phase 3 |
@@ -48,6 +48,8 @@ Each issue includes scope, source references, acceptance criteria and validation
 | Public share page, marketing site, browser installation and WebMCP integration | Website capabilities | Keep web destinations working; provide native onboarding/share entry points. Browser WebMCP has no direct SwiftUI equivalent; any App Intents integration is a separate follow-up, not an invented parity requirement |
 
 ## Phase 1 — Complete the memo foundation
+
+Issue #13 implementation is now in the local source: metadata/quote navigation, shared bounded authenticated playback, foreground status/retry, and durable discard reconciliation. See `README.md` → “Issue #13 — Memo foundation” for actual validation. The discard adapter still requires backend deployment, physical playback/accessibility checks remain pending, and WebM/Ogg need a playable derivative before claiming full format parity. The bullets below retain the acceptance scope.
 
 - Expand Swift DTOs for tags, mood/energy, pull quote, audio content type, draft metadata and share state, with compatibility for absent/nullable fields.
 - Add a shared audio coordinator for local recordings and authenticated remote audio. Use supported authentication without tokens in URLs; decide between bounded private downloads and a supported streaming transport after a small playback spike. Keep caches scoped to account/server and clear active playback on sign-out.

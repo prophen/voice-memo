@@ -6,7 +6,11 @@ import Foundation
     func upload(file: URL, to: URL) async throws
     func confirm(id: UUID) async throws -> Memo
 }
-@MainActor public final class APIClient: MemoTransport {
+@MainActor public protocol MemoDiscardTransport {
+    func memo(id: UUID) async throws -> Memo
+    func discard(id: UUID) async throws
+}
+@MainActor public final class APIClient: MemoTransport, MemoDiscardTransport {
     public let baseURL: URL
     public var token: String?
     #if DEBUG
@@ -91,6 +95,28 @@ import Foundation
         let (data, response) = try await session.upload(for: request, fromFile: file)
         try Self.validate(data, response)
     }
+    public func discard(id: UUID) async throws {
+        struct OK: Decodable { let ok: Bool }
+        let _: OK = try await call("memos/\(id.uuidString.lowercased())/discard", method: "POST")
+    }
+    /// Bounded, cookie-free download. Redirects are refused so credentials never
+    /// travel to a storage/CDN URL. The caller owns the private session cache.
+    public func audio(id: UUID) async throws -> Data {
+        var request = URLRequest(url: baseURL.appending(path: "api/mobile/v1/memos/\(id.uuidString.lowercased())/audio"))
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let (bytes, response) = try await session.bytes(for: request, delegate: NoAudioRedirect())
+        try Self.validate(Data(), response)
+        let limit = 15 * 1024 * 1024
+        guard response.expectedContentLength <= limit else { throw APIError(status: 413, message: "Audio exceeds the 15 MB playback limit.") }
+        var data = Data()
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            guard data.count < limit else { throw APIError(status: 413, message: "Audio exceeds the 15 MB playback limit.") }
+            data.append(byte)
+        }
+        guard !data.isEmpty else { throw APIError(status: 0, message: "This audio file is empty.") }
+        return data
+    }
     public func confirm(id: UUID) async throws -> Memo {
         try await call("memos/\(id.uuidString.lowercased())/confirm", method: "POST")
     }
@@ -118,3 +144,10 @@ private final class DebugUploadPauseDelegate: NSObject, URLSessionTaskDelegate, 
     }
 }
 #endif
+
+private final class NoAudioRedirect: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}

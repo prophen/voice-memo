@@ -169,7 +169,19 @@ try {
   const nativeDetail = await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders });
   assert.equal((await nativeDetail.json()).transcript, transcript);
   assert.equal((await dispatch(`/api/mobile/v1/memos/${nativeID}/audio`, { headers: { ...mobileHeaders, range: 'bytes=2-5' } })).status, 206);
+  // Discard is retry-safe, owner scoped, and cannot resurrect a cancelled UUID.
+  const discardedID = crypto.randomUUID();
+  const discardedInput = { memoId: discardedID, contentType: 'audio/mp4', size: 8, durationMs: 1000 };
+  assert.equal((await dispatch('/api/mobile/v1/uploads', { method: 'POST', headers: mobileHeaders, body: JSON.stringify(discardedInput) })).status, 200);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal((await dispatch(`/api/mobile/v1/memos/${discardedID}/discard`, { method: 'POST', headers: mobileHeaders })).status, 200);
+  }
+  assert.equal((await dispatch(`/api/mobile/v1/memos/${discardedID}`, { headers: mobileHeaders })).status, 404);
+  assert.equal((await dispatch('/api/mobile/v1/uploads', { method: 'POST', headers: mobileHeaders, body: JSON.stringify(discardedInput) })).status, 404);
+  // The shared atomic predicate protects a memo that already finished processing.
+  assert.equal((await dispatch(`/api/mobile/v1/memos/${nativeID}/discard`, { method: 'POST', headers: mobileHeaders })).status, 200);
+  assert.equal((await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/logout', { method: 'POST', headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 401);
-  console.log('Packaged workerd integration passed: mobile login/upload/transcript/audio/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
+  console.log('Packaged workerd integration passed: mobile login/upload/transcript/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
 } finally { await mf.dispose(); db.close(); }
