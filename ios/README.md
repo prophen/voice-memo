@@ -61,7 +61,7 @@ Production deployment 227 passed a fresh `npm run edge:prepare` (lint, typecheck
 
 User-confirmed on the iPhone 12 Pro Max after deployment:
 
-- The 15-minute limit test stopped recording automatically, saved, and synced successfully (December 9, 2026). Full-length audio playback and whether the phone remained locked during this test were not separately confirmed.
+- The 15-minute limit test stopped recording automatically, saved, and synced successfully (December 9, 2026). The user also exported the recording and confirmed playback near its beginning and end. Continuous playback of the entire file and whether the phone remained locked during this test were not separately confirmed.
 
 - A recording paused after upload survived signing out everywhere and signing back into the same account, then synced into exactly one memo with a transcript (December 9, 2026).
 - Local recording timestamps displayed successfully after update `5d008dd`.
@@ -77,7 +77,6 @@ User-confirmed on the iPhone 12 Pro Max after deployment:
 
 Remaining device acceptance before the first TestFlight build:
 
-- Play/export a sample and verify the audio.
 - Lock the phone for several minutes while recording; unlock, stop, and verify the full duration.
 - Interrupt the audio transfer itself and retry; check that one memo is created. Recovery between upload and confirmation has passed.
 - Sign out, sign into another account, and verify no local audio is exposed or uploaded to that account.
