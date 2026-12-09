@@ -32,10 +32,17 @@ struct ContentView: View {
                         Text("Record now. Your audio stays on this device until you can sync.").foregroundStyle(.secondary)
                         if let recorder = model.recorder, recorder.isRecording {
                             if let started = recorder.startedAt { Text(started, style: .timer).monospacedDigit().font(.largeTitle) }
+                            Label("Microphone: \(recorder.activeMicrophone ?? "Checking input…")", systemImage: "mic.fill")
+                                .font(.subheadline)
+                                .accessibilityLabel("Microphone: \(recorder.activeMicrophone ?? "Checking input")")
                             Button("Stop and save", systemImage: "stop.circle.fill", role: .destructive) { recorder.stop() }
                         } else {
                             Button(model.recorder?.isFinalizing == true ? "Saving…" : "Record a thought", systemImage: "mic.circle.fill") { Task { await model.startRecording() } }
                                 .disabled(model.busy || model.recorder?.isFinalizing == true)
+                        }
+                        if model.recorder?.isRecording != true {
+                            Text("Connect your headset before recording. The active microphone appears when recording starts.")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                         Text("Up to 15 minutes per recording").font(.caption).foregroundStyle(.secondary)
                     }

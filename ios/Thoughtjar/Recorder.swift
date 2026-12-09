@@ -6,6 +6,7 @@ import ThoughtjarCore
     private(set) var isRecording = false
     private(set) var isFinalizing = false
     private(set) var startedAt: Date?
+    private(set) var activeMicrophone: String?
     var onSaved: (() -> Void)?
     var onError: ((String) -> Void)?
     private var audio: AVAudioRecorder?
@@ -20,8 +21,10 @@ import ThoughtjarCore
                 let interruption = (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
                 let unplugged = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
                 let reset = notification.name == AVAudioSession.mediaServicesWereResetNotification
-                if interruption || unplugged || reset {
-                    Task { @MainActor [weak self] in self?.stop() }
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if interruption || unplugged || reset { self.stop() }
+                    self.updateActiveMicrophone()
                 }
             })
         }
@@ -32,7 +35,7 @@ import ThoughtjarCore
             throw APIError(status: 0, message: "Allow microphone access in Settings to record a thought.")
         }
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
         try session.setActive(true)
         do {
             let item = LocalRecording(ownerID: ownerID, server: server)
@@ -47,10 +50,19 @@ import ThoughtjarCore
             recorder.delegate = self
             guard recorder.record(forDuration: 900) else { throw APIError(status: 0, message: "The microphone could not start recording.") }
             current = item; audio = recorder; isRecording = true; startedAt = Date()
+            updateActiveMicrophone()
         } catch {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
             throw error
         }
+    }
+    private func updateActiveMicrophone() {
+        guard isRecording else { activeMicrophone = nil; return }
+        // Report the actual input route, never an output device or a preferred input.
+        let inputs = AVAudioSession.sharedInstance().currentRoute.inputs
+        activeMicrophone = inputs.isEmpty ? nil : inputs.map { input in
+            input.portType == .builtInMic ? "iPhone Microphone" : input.portName
+        }.joined(separator: ", ")
     }
     func stop() {
         guard isRecording else { return }
@@ -60,6 +72,7 @@ import ThoughtjarCore
     private func finish() {
         guard let item = current, !isFinalizing else { return }
         isRecording = false; isFinalizing = true; current = nil; startedAt = nil
+        activeMicrophone = nil
         audio = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         Task {

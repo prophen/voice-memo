@@ -25,6 +25,7 @@ This configuration is specific to Thoughtjar and does not change other projects 
 
 - SwiftUI sign-in, recording, latest 50 memos, summary and transcript screens.
 - Keychain session storage, token revocation on sign-out everywhere, and no browser cookie dependency.
+- Bluetooth hands-free microphone input is enabled. While recording, the screen shows the actual active input name from the audio session and updates when the route changes. Connect a headset before starting; the label confirms whether iOS selected it or the iPhone microphone. The update passed a signed device build and was installed and launched on the iPhone 12 Pro Max. Headset routing and disconnection still require physical-device verification.
 - Mono AAC/M4A recording, up to 15 minutes, with the audio background mode and microphone usage description.
 - Stop/save on audio interruptions, an input device disconnect, and media-service resets. Recording does not resume without a user action.
 - Persistent audio plus atomic JSON metadata. Recording ownership is written before capture. On reopening, interrupted recordings are inspected for playable audio; invalid files are retained.
