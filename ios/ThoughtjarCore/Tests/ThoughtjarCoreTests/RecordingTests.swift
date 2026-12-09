@@ -6,13 +6,19 @@ import ThoughtjarCore
     var uploaded = 0
     var confirmations = 0
     var loseConfirmation = false
+    var interruptUpload = false
+    var uploadIDs: [UUID] = []
     func memo(id: UUID) async throws -> Memo {
         guard let remote else { throw APIError(status: 404, message: "Missing") }; return remote
     }
     func presign(_ recording: LocalRecording, size: Int) async throws -> Upload {
-        try JSONDecoder().decode(Upload.self, from: Data("{\"memoId\":\"\(recording.id.uuidString)\",\"url\":\"https://storage.example/upload\"}".utf8))
+        uploadIDs.append(recording.id)
+        return try JSONDecoder().decode(Upload.self, from: Data("{\"memoId\":\"\(recording.id.uuidString)\",\"url\":\"https://storage.example/upload\"}".utf8))
     }
-    func upload(file: URL, to: URL) async throws { uploaded += 1 }
+    func upload(file: URL, to: URL) async throws {
+        uploaded += 1
+        if interruptUpload { throw URLError(.networkConnectionLost) }
+    }
     func confirm(id: UUID) async throws -> Memo {
         confirmations += 1
         let memo = try JSONDecoder().decode(Memo.self, from: Data("{\"id\":\"\(id.uuidString)\",\"createdAt\":\"2026-12-08\",\"status\":\"ready\",\"title\":\"Test\",\"transcript\":\"Hello\",\"durationMs\":1000,\"canRetry\":false}".utf8))
@@ -49,6 +55,30 @@ import ThoughtjarCore
     try check(api.uploaded == 1)
     try check(try store.recordings(ownerID: "alice", server: recording.server).first?.phase == .synced)
     try check(FileManager.default.fileExists(atPath: store.audioURL(recording.id).path))
+}
+@MainActor func interruptedUploadRetainsAudioAndRetriesSameMemo() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try RecordingStore(root: root)
+    var item = LocalRecording(ownerID: "alice", server: "https://example.com")
+    item.phase = .pending; item.durationMs = 1000
+    try store.save(item)
+    let audio = Data("retained audio".utf8)
+    try audio.write(to: store.audioURL(item.id))
+    let api = Transport(); api.interruptUpload = true
+    do {
+        try await RecordingSync(store: store, api: api).sync(item, ownerID: item.ownerID, server: item.server)
+        throw CheckFailure("Expected interrupted upload")
+    } catch is URLError { }
+    let reopened = try RecordingStore(root: root)
+    let saved = try require(reopened.recordings(ownerID: item.ownerID, server: item.server).first)
+    try check(saved.phase == .pending && api.confirmations == 0)
+    try check(try Data(contentsOf: reopened.audioURL(item.id)) == audio)
+    api.interruptUpload = false
+    try await RecordingSync(store: reopened, api: api).sync(saved, ownerID: item.ownerID, server: item.server)
+    try check(api.uploadIDs == [item.id, item.id])
+    try check(api.uploaded == 2 && api.confirmations == 1)
+    try check(try reopened.recordings(ownerID: item.ownerID, server: item.server).first?.phase == .synced)
 }
 @MainActor func cannotUploadToDifferentAccount() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -107,10 +137,11 @@ func require<T>(_ value: T?) throws -> T {
         try await lostConfirmationDoesNotDuplicateUpload()
         try await cannotUploadToDifferentAccount()
         try rejectsInsecureServer()
+        try await interruptedUploadRetainsAudioAndRetriesSameMemo()
         #if DEBUG
         try await pauseBeforeConfirmationPreservesRetry()
         print("Passed debug pause/retry check.")
         #endif
-        print("Passed 4 Swift core checks: durable storage, account isolation, lost-response recovery, HTTPS configuration.")
+        print("Passed 5 Swift core checks: durable storage, account isolation, lost-response recovery, HTTPS configuration, interrupted-upload recovery.")
     }
 }

@@ -13,6 +13,21 @@ import ThoughtjarCore
     private(set) var syncingRecordingID: UUID?
     private var syncRequested = false
     #if DEBUG
+    var pauseNextUpload = false {
+        didSet { api?.pauseNextUpload = pauseNextUpload }
+    }
+    private(set) var uploadPauseProgress: String?
+    private var pausedUploadTask: URLSessionTask?
+    func resumeUpload() {
+        let task = pausedUploadTask
+        pausedUploadTask = nil; uploadPauseProgress = nil
+        task?.resume()
+    }
+    func cancelPausedUpload() {
+        let task = pausedUploadTask
+        pausedUploadTask = nil; uploadPauseProgress = nil
+        task?.cancel()
+    }
     var pauseNextSync = false
     private(set) var syncPaused = false
     func resumeSync() async {
@@ -39,6 +54,15 @@ import ThoughtjarCore
             api = nil; store = nil; recorder = nil; message = error.localizedDescription
         }
         #if DEBUG
+        api?.uploadPauseChanged = { [weak self] task, sent, total in
+            guard let self else { task?.cancel(); return }
+            self.pauseNextUpload = false
+            self.pausedUploadTask = task
+            self.uploadPauseProgress = task == nil ? nil : "Paused during upload: \(sent) of \(total) bytes sent."
+        }
+        api?.uploadPauseMissed = { [weak self] in
+            self?.message = "The upload finished too quickly to pause partway through. This attempt did not test an interrupted transfer. Try a longer recording."
+        }
         syncer?.beforeConfirmation = { [weak self] in
             guard let self, self.pauseNextSync else { return }
             self.pauseNextSync = false
@@ -82,7 +106,7 @@ import ThoughtjarCore
     private func clearSession() throws {
         try KeychainSession.clear(server: server)
         #if DEBUG
-        syncPaused = false; pauseNextSync = false
+        syncPaused = false; pauseNextSync = false; pauseNextUpload = false
         #endif
         api?.token = nil; account = nil; memos = []; recordings = []; message = nil; refreshWarning = nil
     }

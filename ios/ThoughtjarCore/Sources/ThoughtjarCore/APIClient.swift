@@ -9,6 +9,12 @@ import Foundation
 @MainActor public final class APIClient: MemoTransport {
     public let baseURL: URL
     public var token: String?
+    #if DEBUG
+    public var pauseNextUpload = false
+    public var uploadPauseChanged: ((URLSessionTask?, Int64, Int64) -> Void)?
+    public var uploadPauseMissed: (() -> Void)?
+    private var debugUploadID: UUID?
+    #endif
     private let session: URLSession
     public init(baseURL: URL, token: String? = nil, session: URLSession? = nil) throws {
         guard baseURL.scheme == "https", baseURL.host != nil,
@@ -61,6 +67,27 @@ import Foundation
         request.httpMethod = "PUT"
         request.setValue("audio/mp4", forHTTPHeaderField: "Content-Type")
         // Signed storage requests never carry the account bearer token.
+        #if DEBUG
+        if pauseNextUpload {
+            pauseNextUpload = false
+            let id = UUID()
+            debugUploadID = id
+            let gate = DebugUploadPauseDelegate { [weak self] task, sent, total in
+                Task { @MainActor [weak self] in
+                    guard let self, self.debugUploadID == id, task.state == .suspended else { return }
+                    self.uploadPauseChanged?(task, sent, total)
+                }
+            }
+            defer {
+                debugUploadID = nil
+                uploadPauseChanged?(nil, 0, 0)
+            }
+            let (data, response) = try await session.upload(for: request, fromFile: file, delegate: gate)
+            if !gate.didPause { uploadPauseMissed?() }
+            try Self.validate(data, response)
+            return
+        }
+        #endif
         let (data, response) = try await session.upload(for: request, fromFile: file)
         try Self.validate(data, response)
     }
@@ -68,3 +95,26 @@ import Foundation
         try await call("memos/\(id.uuidString.lowercased())/confirm", method: "POST")
     }
 }
+
+#if DEBUG
+/// Suspend on the delegate queue before dispatching UI work. A completed transfer
+/// is never reported as a successful mid-upload pause.
+private final class DebugUploadPauseDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var paused = false
+    private let onPause: @Sendable (URLSessionTask, Int64, Int64) -> Void
+    init(onPause: @escaping @Sendable (URLSessionTask, Int64, Int64) -> Void) { self.onPause = onPause }
+    var didPause: Bool { lock.withLock { paused } }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        let shouldPause = lock.withLock {
+            guard !paused, totalBytesSent > 0, totalBytesSent < totalBytesExpectedToSend else { return false }
+            paused = true
+            return true
+        }
+        guard shouldPause else { return }
+        task.suspend()
+        onPause(task, totalBytesSent, totalBytesExpectedToSend)
+    }
+}
+#endif

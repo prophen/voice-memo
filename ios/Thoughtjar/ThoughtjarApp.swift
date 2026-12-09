@@ -72,15 +72,23 @@ struct ContentView: View {
                     }
                     #if DEBUG
                     Section("Sync testing · Debug build") {
-                        if model.syncPaused {
+                        if let progress = model.uploadPauseProgress {
+                            Text(progress)
+                            Text("Turn on Airplane Mode with Wi-Fi off, then resume. Wait for a network error before reconnecting.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button("Resume upload") { model.resumeUpload() }
+                            Button("Cancel test upload", role: .destructive) { model.cancelPausedUpload() }
+                        } else if model.syncPaused {
                             Text("Paused after upload. Audio is saved; transcript processing has not started.")
                             Text("Turn on Airplane Mode and turn Wi-Fi off, then resume to test recovery.")
                                 .font(.caption).foregroundStyle(.secondary)
                             Button("Resume sync") { Task { await model.resumeSync() } }
                                 .disabled(model.busy || model.isSyncing)
                         } else {
+                            Toggle("Pause next upload partway through", isOn: $model.pauseNextUpload)
+                                .disabled(model.isSyncing || model.pauseNextSync)
                             Toggle("Pause next sync after upload", isOn: $model.pauseNextSync)
-                                .disabled(model.isSyncing)
+                                .disabled(model.isSyncing || model.pauseNextUpload)
                             Text("Pauses once before transcript processing. Normal sync resumes after the test.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
