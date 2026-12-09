@@ -61,6 +61,8 @@ Production deployment 227 passed a fresh `npm run edge:prepare` (lint, typecheck
 
 User-confirmed on the iPhone 12 Pro Max after deployment:
 
+- Two-account switching passed: signing into a second verified account showed none of the original account’s recordings in **On this iPhone** or **Your library**; signing back into the original account restored its recordings (December 9, 2026).
+
 - External session revocation passed: the website’s **Sign out** action revoked the iPhone session; refreshing required sign-in again, and the recording paused after upload survived reauthentication and synced into exactly one memo with a transcript (December 9, 2026).
 
 - The 15-minute limit test stopped recording automatically, saved, and synced successfully (December 9, 2026). The user also exported the recording and confirmed playback near its beginning and end. Continuous playback of the entire file and whether the phone remained locked during this test were not separately confirmed.
@@ -80,7 +82,6 @@ User-confirmed on the iPhone 12 Pro Max after deployment:
 Remaining device acceptance before the first TestFlight build:
 
 - Interrupt the audio transfer itself and retry; check that one memo is created. Recovery between upload and confirmation has passed.
-- Sign out, sign into another account, and verify no local audio is exposed or uploaded to that account.
 
 ### Repeatable interrupted-confirmation check (Debug only)
 
