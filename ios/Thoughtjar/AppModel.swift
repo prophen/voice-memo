@@ -7,6 +7,7 @@ import ThoughtjarCore
     var memos: [Memo] = []
     var recordings: [LocalRecording] = []
     var message: String?
+    private(set) var refreshWarning: String?
     var busy = false
     private(set) var isSyncing = false
     private(set) var syncingRecordingID: UUID?
@@ -83,7 +84,7 @@ import ThoughtjarCore
         #if DEBUG
         syncPaused = false; pauseNextSync = false
         #endif
-        api?.token = nil; account = nil; memos = []; recordings = []; message = nil
+        api?.token = nil; account = nil; memos = []; recordings = []; message = nil; refreshWarning = nil
     }
     func reloadLocal() {
         guard let account, let store else { return }
@@ -109,11 +110,12 @@ import ThoughtjarCore
         catch let error as APIError where error.status == 401 || error.status == 403 {
             do { try clearSession(); message = error.message } catch { message = error.localizedDescription }
         }
-        catch { message = "You can record offline. Sync is unavailable: \(error.localizedDescription)" }
+        catch { refreshWarning = "Could not refresh your library: \(error.localizedDescription) Your saved recordings are still on this iPhone. Pull to refresh to try again." }
     }
     private func loadLibrary() async throws {
         guard let api else { return }
         let page = try await api.list(); memos = page.memos; hasMore = page.hasMore
+        refreshWarning = nil
     }
     func sync() async {
         #if DEBUG

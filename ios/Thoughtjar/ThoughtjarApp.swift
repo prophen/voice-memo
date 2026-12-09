@@ -18,6 +18,9 @@ struct ContentView: View {
                 if let message = model.message {
                     Section { Text(message).foregroundStyle(.secondary).accessibilityLabel("Status: \(message)") }
                 }
+                if let warning = model.refreshWarning {
+                    Section { Text(warning).foregroundStyle(.secondary).accessibilityLabel("Library status: \(warning)") }
+                }
                 if model.account == nil {
                     Section("Your thoughts, all together") {
                         TextField("Email", text: $email).textContentType(.username).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()

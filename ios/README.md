@@ -31,6 +31,7 @@ This configuration is specific to Thoughtjar and does not change other projects 
 - Local recording rows show the recording date and time, including seconds, using the device’s locale and time zone to distinguish recordings made close together.
 - Persistent audio plus atomic JSON metadata. Recording ownership is written before capture. On reopening, interrupted recordings are inspected for playable audio; invalid files are retained.
 - Local records are scoped to both account ID and backend origin. A different account cannot sync them.
+- Library refresh failures have a separate warning that clears after a successful library fetch, including the fetch at the end of sync. A timeout does not claim the device is offline or that sync is unavailable; recording/recovery errors remain separate.
 - Sync has its own inline “Saved on iPhone · Syncing…” status and does not block starting another recording. A recording saved during sync requests another queue pass; refresh and sign-out wait until sync finishes to keep the active account stable.
 - Sync after saving, on returning to the foreground, and via the Sync button. Failed uploads retain audio. A stable memo UUID and remote-state reconciliation prevent duplicate uploads after a lost confirmation response.
 - Local audio export through the system share sheet. Synced audio copies are retained deliberately in this first version.
