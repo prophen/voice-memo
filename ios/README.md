@@ -168,3 +168,9 @@ Focused physical checks still pending for this change:
 - After backend release: uploading/error/processing transitions, retry after a lost response, discard with network loss/relaunch, and processing-versus-discard race with no resurrection after sync.
 
 Previously confirmed capture/sync checks were not repeated. Appearance switching/persistence review and physical network loss **during** upload remain pending; the existing post-upload/pre-confirmation check does not cover transfer interruption.
+
+### Issue #13 deployment and installation update
+
+On December 9, 2026, backend deployment **228** shipped source `566b3debaa9f938d2e8a80721ed9f38699ab2d0a` to `https://thoughtjar.app`, including the discard adapter. GitHub `main` matched that source at release; fresh `edge:prepare` and live health/assets/mobile authorization checks passed. This supersedes the earlier deployment-pending note above.
+
+A fresh signed Debug build of the same source passed, installed successfully on the connected iPhone 12 Pro Max, and launched successfully through `devicectl`. This supersedes the installation-pending note above. Installation and launch are verified; the focused physical playback, quote navigation, discard, accessibility and codec checklist remains pending user testing.
