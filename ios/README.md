@@ -1,6 +1,6 @@
 # Thoughtjar for iPhone
 
-An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a shared Swift package suitable for a later Watch client. This is a development foundation, not an App Store release. The iPhone target passed an unsigned iOS Simulator build and a signed physical-device build with Xcode 27.2 on December 8, 2026. The signed app was installed and launched successfully on an iPhone 12 Pro Max using devicectl. After the mobile API deployment, the user confirmed sign-in, recording, sync, and transcript viewing on that iPhone, followed by a successful short lock-screen recording check. These are user-reported physical-device results; no simulator runtime was installed at build verification time.
+An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a shared Swift package suitable for a later Watch client. This is a development foundation, not an App Store release. The iPhone target passed an unsigned iOS Simulator build and a signed physical-device build with Xcode 27.2 on December 8, 2026. The signed app was installed and launched successfully on an iPhone 12 Pro Max using devicectl. After the mobile API deployment, the user confirmed sign-in, recording, sync, and transcript viewing on that iPhone, followed by successful short and extended lock-screen recording checks. These are user-reported physical-device results; no simulator runtime was installed at build verification time.
 
 ## Open and run
 
@@ -36,7 +36,7 @@ This configuration is specific to Thoughtjar and does not change other projects 
 - Sync after saving, on returning to the foreground, and via the Sync button. Failed uploads retain audio. A stable memo UUID and remote-state reconciliation prevent duplicate uploads after a lost confirmation response.
 - Local audio export through the system share sheet. Synced audio copies are retained deliberately in this first version.
 
-Recording is designed to continue while the screen is locked, using AVAudioSession and background audio. The user confirmed a short physical-device check: record while locked, unlock, stop, and check that the saved audio includes the locked portion. Longer recordings and interruptions still need acceptance testing. Files use protection that permits access after the first unlock. Do not promise recovery of an unfinalized AAC file after force quit, power loss, or process termination: recovery is best effort, and the source is preserved.
+Recording is designed to continue while the screen is locked, using AVAudioSession and background audio. The user confirmed a short physical-device check: record while locked, unlock, stop, and check that the saved audio includes the locked portion. The extended lock-screen check also passed: audio near the beginning and end was present and the duration matched the recording interval. Phone-call and headset-disconnection checks passed separately. Files use protection that permits access after the first unlock. Do not promise recovery of an unfinalized AAC file after force quit, power loss, or process termination: recovery is best effort, and the source is preserved.
 
 Sync uses foreground URLSession requests, not an OS-managed background transfer queue. If iOS suspends a transfer, retry when the app opens. Cached sign-in permits offline capture; expired sessions require sign-in again before upload. Local files remain associated with their original owner after logout.
 
@@ -71,13 +71,12 @@ User-confirmed on the iPhone 12 Pro Max after deployment:
 - Headset microphone selection and its displayed name; after fix `f453cee`, disconnecting the headset saved and stopped the recording without automatically restarting.
 - Sign-in with the existing account.
 - Record, stop/save, sync, and view the transcript in the library.
-- Short lock-screen recording, with the locked portion present in saved audio.
+- Short and extended lock-screen recording passed. For the extended check, the user confirmed the save/sync flow, both spoken portions in exported audio, and the expected duration (December 9, 2026).
 - Offline recording survived closing and reopening the app while offline, then synced automatically after reconnecting. Exactly one memo appeared in the library with its transcript; no manual Sync tap was needed.
 - An incoming phone call saved the audio up to the interruption. Recording stayed stopped after the call and required a manual start for a new recording.
 
 Remaining device acceptance before the first TestFlight build:
 
-- Lock the phone for several minutes while recording; unlock, stop, and verify the full duration.
 - Interrupt the audio transfer itself and retry; check that one memo is created. Recovery between upload and confirmation has passed.
 - Sign out, sign into another account, and verify no local audio is exposed or uploaded to that account.
 - Expire or revoke the session externally while the app retains its cached login; verify local recordings survive reauthentication. Explicit sign-out and same-account sign-in have passed.
@@ -90,7 +89,7 @@ Turn on Airplane Mode with Wi-Fi off, then tap **Resume sync**. Expect a network
 
 ## Next milestones
 
-1. Complete the remaining device acceptance checks above, especially interrupted upload retry and session/account changes. Production deployment, basic end-to-end use, short lock-screen recording, offline recovery with automatic sync, phone-call interruption handling, and headset disconnection handling are verified; simulator compilation and signed device build/install/launch also pass.
+1. Complete the remaining device acceptance checks above, especially interrupted upload retry and session/account changes. Production deployment, basic end-to-end use, short and extended lock-screen recording, offline recovery with automatic sync, phone-call interruption handling, and headset disconnection handling are verified; simulator compilation and signed device build/install/launch also pass.
 2. Pagination/search, audio playback, local-copy cleanup, automatic retry scheduling, library caching, and native account lifecycle screens.
 3. Thoughtjar jar/firefly design and Pip's native voice experience.
 4. WidgetKit target with explicit privacy decisions and deep links/App Intents.
