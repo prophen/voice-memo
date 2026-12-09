@@ -21,6 +21,14 @@ The command-line examples below explicitly use the same external Derived Data lo
 
 This configuration is specific to Thoughtjar and does not change other projects or Xcode's global preferences. It does not relocate simulator runtimes, installed SDKs, archives, global compiler/package caches, or existing local build output. Those can still consume internal storage. An unsigned iOS Simulator build has been verified using this external Derived Data location.
 
+## Native visual design
+
+The recorder, library, memo detail, sign-in, and account sheet now share the web app’s cream/amber palette and violet dark appearance. The jar is drawn in SwiftUI using the proportions and resting waveform from `src/components/mascot.tsx`; the firefly images and licensed Nunito ExtraBold font are bundled from the web assets. Body text uses the native system font. Headings scale with Dynamic Type, content scrolls at larger sizes, and the decorative artwork is hidden from VoiceOver. The jar waveform is decorative, not an audio-level meter.
+
+**Record** focuses on capture, the elapsed timer, active microphone, and stop/save. **Library** holds memo cards and a collapsible **On this iPhone** section with the original local timestamps, statuses, audio export, and sync action. Account controls are in the top-right account button. Debug sync controls are collapsed below the screen content and remain compiled out of Release. No recorder, storage, authentication, or sync implementation was changed for this design pass.
+
+Validation on December 9, 2026: signed Debug device build and unsigned Release build passed; all six Swift core checks passed; Release binary inspection confirmed debug controls/hooks are excluded and the font/artwork are bundled. Nunito’s PostScript name was verified. The signed Debug app was installed on the iPhone 12 Pro Max; automatic launch was blocked because the phone was locked. Open Thoughtjar after unlocking to review it. Physical-device visual review (light/dark appearance, larger text, and screen transitions) remains pending; no simulator runtime is installed. The existing interrupted-audio-transfer acceptance check is still pending and was not repeated for this visual change.
+
 ## Implemented slice
 
 - SwiftUI sign-in, recording, latest 50 memos, summary and transcript screens.
@@ -101,7 +109,7 @@ Automated coverage also verifies that an upload network error leaves the local f
 
 1. Complete the remaining device acceptance checks above, especially interrupted upload retry and session/account changes. Production deployment, basic end-to-end use, short and extended lock-screen recording, offline recovery with automatic sync, phone-call interruption handling, and headset disconnection handling are verified; simulator compilation and signed device build/install/launch also pass.
 2. Pagination/search, audio playback, local-copy cleanup, automatic retry scheduling, library caching, and native account lifecycle screens.
-3. Thoughtjar jar/firefly design and Pip's native voice experience.
+3. Review and refine the native jar/firefly design on device; add Pip's native voice experience in a later phase.
 4. WidgetKit target with explicit privacy decisions and deep links/App Intents.
 5. watchOS recorder with its own local queue and deliberate WatchConnectivity or direct-server synchronization. No Watch or widget targets are included yet; sharing the core package does not itself implement them.
 

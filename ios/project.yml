@@ -23,8 +23,11 @@ targets:
       - package: ThoughtjarCore
     settings:
       base:
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.ios
         GENERATE_INFOPLIST_FILE: NO
+        # Brand artwork is bundled now; distribution app icons remain a release task.
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
     info:
       path: Thoughtjar/Info.plist
       properties:
