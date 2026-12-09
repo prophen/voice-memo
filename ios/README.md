@@ -25,7 +25,7 @@ This configuration is specific to Thoughtjar and does not change other projects 
 
 - SwiftUI sign-in, recording, latest 50 memos, summary and transcript screens.
 - Keychain session storage, token revocation on sign-out everywhere, and no browser cookie dependency.
-- Bluetooth hands-free microphone input is enabled. While recording, the screen shows the actual active input name from the audio session and updates when the route changes. Connect a headset before starting; the label confirms whether iOS selected it or the iPhone microphone. The update passed a signed device build and was installed and launched on the iPhone 12 Pro Max. The user confirmed headset input and the microphone label. The first disconnect test exposed continued recording after fallback to the iPhone microphone. The recorder now compares active input identifiers with the recording’s original input and stops/saves on a change, regardless of the route-change reason. This fix still requires a physical-device disconnect retest.
+- Bluetooth hands-free microphone input is enabled. While recording, the screen shows the actual active input name from the audio session and updates when the route changes. Connect a headset before starting; the label confirms whether iOS selected it or the iPhone microphone. The update passed a signed device build and was installed and launched on the iPhone 12 Pro Max. The user confirmed headset input and the microphone label. The first disconnect test exposed continued recording after fallback to the iPhone microphone. The recorder now compares active input identifiers with the recording’s original input and stops/saves on a change, regardless of the route-change reason. The user confirmed the physical-device retest passed: disconnecting the headset saved and stopped the recording, with no automatic restart.
 - Mono AAC/M4A recording, up to 15 minutes, with the audio background mode and microphone usage description.
 - Stop/save on audio interruptions, an input device disconnect, and media-service resets. Recording does not resume without a user action.
 - Persistent audio plus atomic JSON metadata. Recording ownership is written before capture. On reopening, interrupted recordings are inspected for playable audio; invalid files are retained.
@@ -58,6 +58,8 @@ Production deployment 227 passed a fresh `npm run edge:prepare` (lint, typecheck
 
 User-confirmed on the iPhone 12 Pro Max after deployment:
 
+- Headset microphone selection and its displayed name; after fix `f453cee`, disconnecting the headset saved and stopped the recording without automatically restarting.
+
 - Sign-in with the existing account.
 - Record, stop/save, sync, and view the transcript in the library.
 - Short lock-screen recording, with the locked portion present in saved audio.
@@ -68,7 +70,6 @@ Remaining device acceptance before the first TestFlight build:
 
 - Deny then grant microphone permission; record and play/export a sample.
 - Lock the phone for several minutes while recording; unlock, stop, and verify the full duration.
-- Disconnect headphones during recording; verify saved audio and no unexpected automatic restart.
 - Interrupt upload/confirmation and retry; check that one memo is created.
 - Sign out, sign into another account, and verify no local audio is exposed or uploaded to that account.
 - Expire/revoke the session; verify local recordings survive reauthentication.
@@ -76,7 +77,7 @@ Remaining device acceptance before the first TestFlight build:
 
 ## Next milestones
 
-1. Complete the remaining device acceptance checks above, especially headphone disconnection and upload retry. Production deployment, basic end-to-end use, short lock-screen recording, offline recovery with automatic sync, and phone-call interruption handling are verified; simulator compilation and signed device build/install/launch also pass.
+1. Complete the remaining device acceptance checks above, especially interrupted upload retry and session/account changes. Production deployment, basic end-to-end use, short lock-screen recording, offline recovery with automatic sync, phone-call interruption handling, and headset disconnection handling are verified; simulator compilation and signed device build/install/launch also pass.
 2. Pagination/search, audio playback, local-copy cleanup, automatic retry scheduling, library caching, and native account lifecycle screens.
 3. Thoughtjar jar/firefly design and Pip's native voice experience.
 4. WidgetKit target with explicit privacy decisions and deep links/App Intents.
