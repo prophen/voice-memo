@@ -13,6 +13,14 @@ An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a sh
 
 Generated Xcode project and Info.plist files are ignored. `project.yml` is the source of truth. Signing team settings are local. App icons and distribution configuration remain release work.
 
+## Build storage on Expansion
+
+Project generation configures this project's Xcode workspace to use `/Volumes/Expansion/Developer/Thoughtjar/DerivedData` for build products, intermediates, indexes, and logs. The post-generation script reapplies the setting whenever XcodeGen regenerates the project, preserving other workspace settings. It requires Expansion to be mounted before creating directories. Keep the drive connected while generating or building the project.
+
+The command-line examples below explicitly use the same external Derived Data location. Standalone Swift core checks use `/Volumes/Expansion/Developer/Thoughtjar/SwiftPM` for their build directory. Use that `--scratch-path` option when running Swift package commands; plain `swift run` still defaults to a local `.build` directory.
+
+This configuration is specific to Thoughtjar and does not change other projects or Xcode's global preferences. It does not relocate simulator runtimes, installed SDKs, archives, global compiler/package caches, or existing local build output. Those can still consume internal storage. The full Xcode/iOS build remains to be verified once Xcode is installed.
+
 ## Implemented slice
 
 - SwiftUI sign-in, recording, latest 50 memos, summary and transcript screens.
@@ -32,10 +40,12 @@ Sync uses foreground URLSession requests, not an OS-managed background transfer 
 
 ```sh
 npm run edge:prepare
-swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks
+swift run --package-path ios/ThoughtjarCore \
+  --scratch-path /Volumes/Expansion/Developer/Thoughtjar/SwiftPM ThoughtjarCoreChecks
 xcodegen generate --spec ios/project.yml
 # Once full Xcode and iOS simulator support are installed:
 xcodebuild -project ios/Thoughtjar.xcodeproj -scheme Thoughtjar \
+  -derivedDataPath /Volumes/Expansion/Developer/Thoughtjar/DerivedData \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 

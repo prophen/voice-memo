@@ -1,5 +1,6 @@
 name: Thoughtjar
 options:
+  postGenCommand: python3 scripts/configure-build-storage.py
   bundleIdPrefix: app.thoughtjar
   deploymentTarget:
     iOS: '17.0'
