@@ -174,3 +174,9 @@ Previously confirmed capture/sync checks were not repeated. Appearance switching
 On December 9, 2026, backend deployment **228** shipped source `566b3debaa9f938d2e8a80721ed9f38699ab2d0a` to `https://thoughtjar.app`, including the discard adapter. GitHub `main` matched that source at release; fresh `edge:prepare` and live health/assets/mobile authorization checks passed. This supersedes the earlier deployment-pending note above.
 
 A fresh signed Debug build of the same source passed, installed successfully on the connected iPhone 12 Pro Max, and launched successfully through `devicectl`. This supersedes the installation-pending note above. Installation and launch are verified; the focused physical playback, quote navigation, discard, accessibility and codec checklist remains pending user testing.
+
+### Transcript spacing fix
+
+The quote-navigation implementation split the transcript into three SwiftUI text blocks, producing tighter spacing and forced wrapping at quote boundaries. The transcript now uses one selectable, non-scrolling native text layout with a uniform paragraph style and Dynamic Type sizing. Quote highlighting uses an attributed range; navigation uses the actual first quoted glyph's position in the enclosing scroll view, without splitting the text.
+
+Validation: signed Debug and unsigned Release builds passed, and the updated Debug app installed on the iPhone 12 Pro Max. Automatic launch was blocked because the device was locked. Open Thoughtjar after unlocking to review the original memo, quote navigation, selection/copy and larger text. Physical visual verification remains pending. No backend change or deployment is needed.

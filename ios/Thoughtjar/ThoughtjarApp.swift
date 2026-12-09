@@ -429,10 +429,10 @@ struct MemoView: View {
     @State private var error: String?
     @State private var working = false
     @State private var confirmingDiscard = false
-    @State private var highlight = false
+    @State private var quoteRequest = 0
     @State private var refreshID = UUID()
     var body: some View {
-        ScrollViewReader { proxy in
+        Group {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     MemoMetadata(memo: memo)
@@ -463,7 +463,7 @@ struct MemoView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("“\(quote)”").font(.title3).textSelection(.enabled)
                             if memo.quoteRange != nil {
-                                Button("Find in transcript") { highlight = true; withAnimation { proxy.scrollTo("quote", anchor: .center) } }
+                                Button("Find in transcript") { quoteRequest += 1 }
                             }
                         }.jarCard()
                     }
@@ -476,16 +476,12 @@ struct MemoView: View {
                     }
                     VStack(alignment: .leading, spacing: 14) {
                         Label("In your words", systemImage: "text.alignleft").font(JarStyle.heading(22, relativeTo: .title2))
-                        if let transcript = memo.transcript, let range = memo.quoteRange {
-                            // Separate text blocks give scrolling a real passage anchor,
-                            // including quotes far below the start of a long transcript.
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(String(transcript[..<range.lowerBound]))
-                                Text(String(transcript[range])).background(highlight ? Color.yellow.opacity(0.3) : Color.clear).id("quote")
-                                Text(String(transcript[range.upperBound...]))
-                            }.lineSpacing(6).textSelection(.enabled)
+                        if let transcript = memo.transcript {
+                            TranscriptText(text: transcript,
+                                           quoteRange: memo.quoteRange.map { NSRange($0, in: transcript) },
+                                           quoteRequest: quoteRequest)
                         } else {
-                            Text(memo.transcript ?? "Your thought is still taking shape. Pull to refresh for its transcript.").lineSpacing(6).textSelection(.enabled)
+                            Text("Your thought is still taking shape. Pull to refresh for its transcript.").lineSpacing(6)
                         }
                     }.jarCard()
                 }.padding(20).frame(maxWidth: 680).frame(maxWidth: .infinity)
@@ -537,5 +533,65 @@ struct MemoView: View {
         working = true; defer { working = false }
         do { try await model.discard(id); dismiss() }
         catch { model.handleAuthorization(error); self.error = error.localizedDescription }
+    }
+}
+
+
+/// A single selectable text layout preserves line spacing and wrapping across
+/// quote boundaries. TextKit supplies the actual glyph location for navigation.
+private struct TranscriptText: UIViewRepresentable {
+    let text: String
+    let quoteRange: NSRange?
+    let quoteRequest: Int
+    @ScaledMetric(relativeTo: .body) private var fontSize = 17.0
+
+    final class Coordinator {
+        var lastQuoteRequest = 0
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView(usingTextLayoutManager: false)
+        view.isEditable = false
+        view.isSelectable = true
+        view.isScrollEnabled = false
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+    func updateUIView(_ view: UITextView, context: Context) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 6
+        let content = NSMutableAttributedString(string: text, attributes: [
+            .font: UIFont.systemFont(ofSize: fontSize),
+            .foregroundColor: UIColor(JarStyle.ink),
+            .paragraphStyle: paragraph,
+        ])
+        if quoteRequest > 0, let quoteRange {
+            content.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.3), range: quoteRange)
+        }
+        if !view.attributedText.isEqual(to: content) { view.attributedText = content }
+        guard quoteRequest != context.coordinator.lastQuoteRequest else { return }
+        context.coordinator.lastQuoteRequest = quoteRequest
+        guard let quoteRange, quoteRange.length > 0 else { return }
+        // Wait for SwiftUI to apply the measured height before moving its scroll
+        // view. Scroll to the first quoted line even for multi-screen passages.
+        DispatchQueue.main.async { [weak view] in
+            guard let view, view.window != nil else { return }
+            var ancestor = view.superview
+            while let candidate = ancestor, !(candidate is UIScrollView) { ancestor = candidate.superview }
+            guard let scroll = ancestor as? UIScrollView else { return }
+            scroll.layoutIfNeeded()
+            view.layoutManager.ensureLayout(for: view.textContainer)
+            let glyphs = view.layoutManager.glyphRange(forCharacterRange: NSRange(location: quoteRange.location, length: 1), actualCharacterRange: nil)
+            let line = view.layoutManager.boundingRect(forGlyphRange: glyphs, in: view.textContainer)
+            let target = view.convert(line, to: scroll).insetBy(dx: 0, dy: -24)
+            scroll.scrollRectToVisible(target, animated: true)
+        }
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width > 0 else { return nil }
+        return uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
     }
 }
