@@ -58,6 +58,7 @@ Production deployment 227 passed a fresh `npm run edge:prepare` (lint, typecheck
 
 User-confirmed on the iPhone 12 Pro Max after deployment:
 
+- Microphone permission denial displayed guidance; after permission was restored, recording, saving, and sync worked. The user reported slow apparent saving; local finalization versus upload/processing latency has not yet been isolated.
 - Headset microphone selection and its displayed name; after fix `f453cee`, disconnecting the headset saved and stopped the recording without automatically restarting.
 
 - Sign-in with the existing account.
@@ -68,7 +69,7 @@ User-confirmed on the iPhone 12 Pro Max after deployment:
 
 Remaining device acceptance before the first TestFlight build:
 
-- Deny then grant microphone permission; record and play/export a sample.
+- Play/export a sample and verify the audio.
 - Lock the phone for several minutes while recording; unlock, stop, and verify the full duration.
 - Interrupt upload/confirmation and retry; check that one memo is created.
 - Sign out, sign into another account, and verify no local audio is exposed or uploaded to that account.
