@@ -11,6 +11,7 @@ import ThoughtjarCore
     var onError: ((String) -> Void)?
     private var audio: AVAudioRecorder?
     private var current: LocalRecording?
+    private var recordingInputIDs: Set<String> = []
     private let store: RecordingStore
     private var observers: [NSObjectProtocol] = []
     init(store: RecordingStore) {
@@ -49,6 +50,7 @@ import ThoughtjarCore
             ])
             recorder.delegate = self
             guard recorder.record(forDuration: 900) else { throw APIError(status: 0, message: "The microphone could not start recording.") }
+            recordingInputIDs = Set(session.currentRoute.inputs.map(\.uid))
             current = item; audio = recorder; isRecording = true; startedAt = Date()
             updateActiveMicrophone()
         } catch {
@@ -60,6 +62,12 @@ import ThoughtjarCore
         guard isRecording else { activeMicrophone = nil; return }
         // Report the actual input route, never an output device or a preferred input.
         let inputs = AVAudioSession.sharedInstance().currentRoute.inputs
+        // Bluetooth disconnects may arrive with a reason other than oldDeviceUnavailable.
+        // Bind each recording to its original input so a fallback cannot silently continue.
+        guard Set(inputs.map(\.uid)) == recordingInputIDs else {
+            stop()
+            return
+        }
         activeMicrophone = inputs.isEmpty ? nil : inputs.map { input in
             input.portType == .builtInMic ? "iPhone Microphone" : input.portName
         }.joined(separator: ", ")
@@ -73,6 +81,7 @@ import ThoughtjarCore
         guard let item = current, !isFinalizing else { return }
         isRecording = false; isFinalizing = true; current = nil; startedAt = nil
         activeMicrophone = nil
+        recordingInputIDs = []
         audio = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         Task {
