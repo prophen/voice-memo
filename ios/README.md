@@ -59,8 +59,8 @@ Production deployment 227 passed a fresh `npm run edge:prepare` (lint, typecheck
 
 User-confirmed on the iPhone 12 Pro Max after deployment:
 
+- Debug pause after upload: with Airplane Mode enabled and Wi-Fi off, offline resume retained the recording; after reconnecting, sync recovered automatically without a manual Sync tap. The user confirmed the one-memo/transcript check passed (December 9, 2026). This covers the gap before confirmation, not loss of connectivity during audio transfer.
 - After update `3bc1454`, a second recording could be made and saved while the first synced. Both appeared exactly once in the library with transcripts (confirmed December 9, 2026).
-
 - Microphone permission denial displayed guidance; after permission was restored, recording, saving, and sync worked. The user reported an approximately ten-second spinner after saving. Sync previously held the global busy state through upload and processing; it now uses an inline status and allows another recording. Actual stage timings have not been measured.
 - Headset microphone selection and its displayed name; after fix `f453cee`, disconnecting the headset saved and stopped the recording without automatically restarting.
 - Sign-in with the existing account.
@@ -73,7 +73,7 @@ Remaining device acceptance before the first TestFlight build:
 
 - Play/export a sample and verify the audio.
 - Lock the phone for several minutes while recording; unlock, stop, and verify the full duration.
-- Interrupt upload/confirmation and retry; check that one memo is created.
+- Interrupt the audio transfer itself and retry; check that one memo is created. Recovery between upload and confirmation has passed.
 - Sign out, sign into another account, and verify no local audio is exposed or uploaded to that account.
 - Expire/revoke the session; verify local recordings survive reauthentication.
 - Reach the 15-minute limit; verify finalization and understandable status.
@@ -82,7 +82,7 @@ Remaining device acceptance before the first TestFlight build:
 
 Enable **Pause next sync after upload** in **Sync testing · Debug build**, then record and save a short sample. Wait for **Paused after upload**. The audio and uploaded metadata are durable at this point, and the confirmation request that starts transcript processing has not been sent. Foreground auto-sync stays paused too.
 
-Turn on Airplane Mode with Wi-Fi off, then tap **Resume sync**. Expect a network error with the recording retained. Reconnect and tap **Sync saved recordings**; verify exactly one memo and transcript. The toggle is one-shot and off by default; restarting the app clears the pause. These controls and the pause hook are compiled out of Release builds. This tests interruption between upload and confirmation, not a connection drop partway through uploading bytes.
+Turn on Airplane Mode with Wi-Fi off, then tap **Resume sync**. Expect a network error with the recording retained. Reconnect and return to the app; foreground sync may retry automatically. If needed, tap **Sync saved recordings**. Verify exactly one memo and transcript. The toggle is one-shot and off by default; restarting the app clears the pause. These controls and the pause hook are compiled out of Release builds. This tests interruption between upload and confirmation, not a connection drop partway through uploading bytes.
 
 ## Next milestones
 
