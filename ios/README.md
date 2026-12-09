@@ -59,9 +59,10 @@ Production deployment 227 passed a fresh `npm run edge:prepare` (lint, typecheck
 
 User-confirmed on the iPhone 12 Pro Max after deployment:
 
+- After update `3bc1454`, a second recording could be made and saved while the first synced. Both appeared exactly once in the library with transcripts (confirmed December 9, 2026).
+
 - Microphone permission denial displayed guidance; after permission was restored, recording, saving, and sync worked. The user reported an approximately ten-second spinner after saving. Sync previously held the global busy state through upload and processing; it now uses an inline status and allows another recording. Actual stage timings have not been measured.
 - Headset microphone selection and its displayed name; after fix `f453cee`, disconnecting the headset saved and stopped the recording without automatically restarting.
-
 - Sign-in with the existing account.
 - Record, stop/save, sync, and view the transcript in the library.
 - Short lock-screen recording, with the locked portion present in saved audio.
