@@ -56,7 +56,7 @@ struct ContentView: View {
                         Section("On this iPhone") {
                             ForEach(model.recordings) { item in
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text(item.createdAt, style: .date)
+                                    Text(item.createdAt, format: .dateTime.year().month(.abbreviated).day().hour().minute().second())
                                     Text(item.id == model.syncingRecordingID ? "Saved on iPhone · Syncing…" : localStatus(item.phase)).font(.caption).foregroundStyle(.secondary)
                                     if item.phase != .recording, let file = model.store?.audioURL(item.id) {
                                         ShareLink("Export audio", item: file)
