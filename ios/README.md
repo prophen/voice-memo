@@ -61,12 +61,13 @@ User-confirmed on the iPhone 12 Pro Max after deployment:
 - Record, stop/save, sync, and view the transcript in the library.
 - Short lock-screen recording, with the locked portion present in saved audio.
 - Offline recording survived closing and reopening the app while offline, then synced automatically after reconnecting. Exactly one memo appeared in the library with its transcript; no manual Sync tap was needed.
+- An incoming phone call saved the audio up to the interruption. Recording stayed stopped after the call and required a manual start for a new recording.
 
 Remaining device acceptance before the first TestFlight build:
 
 - Deny then grant microphone permission; record and play/export a sample.
 - Lock the phone for several minutes while recording; unlock, stop, and verify the full duration.
-- Interrupt with a phone call and disconnect headphones; verify saved audio and no unexpected automatic restart.
+- Disconnect headphones during recording; verify saved audio and no unexpected automatic restart.
 - Interrupt upload/confirmation and retry; check that one memo is created.
 - Sign out, sign into another account, and verify no local audio is exposed or uploaded to that account.
 - Expire/revoke the session; verify local recordings survive reauthentication.
@@ -74,7 +75,7 @@ Remaining device acceptance before the first TestFlight build:
 
 ## Next milestones
 
-1. Complete the remaining device acceptance checks above, especially interruptions and upload retry. Production deployment, basic end-to-end use, short lock-screen recording, and offline recovery with automatic sync are verified; simulator compilation and signed device build/install/launch also pass.
+1. Complete the remaining device acceptance checks above, especially headphone disconnection and upload retry. Production deployment, basic end-to-end use, short lock-screen recording, offline recovery with automatic sync, and phone-call interruption handling are verified; simulator compilation and signed device build/install/launch also pass.
 2. Pagination/search, audio playback, local-copy cleanup, automatic retry scheduling, library caching, and native account lifecycle screens.
 3. Thoughtjar jar/firefly design and Pip's native voice experience.
 4. WidgetKit target with explicit privacy decisions and deep links/App Intents.
