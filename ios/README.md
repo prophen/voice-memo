@@ -1,6 +1,6 @@
 # Thoughtjar for iPhone
 
-An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a shared Swift package suitable for a later Watch client. This is a development foundation, not an App Store release. The iPhone target passed an unsigned iOS Simulator build and a signed physical-device build with Xcode 27.2 on December 8, 2026. The signed app was installed and launched successfully on an iPhone 12 Pro Max using devicectl. Recording, lock-screen behavior, and end-to-end sync remain unverified; no simulator runtime was installed at verification time.
+An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a shared Swift package suitable for a later Watch client. This is a development foundation, not an App Store release. The iPhone target passed an unsigned iOS Simulator build and a signed physical-device build with Xcode 27.2 on December 8, 2026. The signed app was installed and launched successfully on an iPhone 12 Pro Max using devicectl. After the mobile API deployment, the user confirmed sign-in, recording, sync, and transcript viewing on that iPhone, followed by a successful short lock-screen recording check. These are user-reported physical-device results; no simulator runtime was installed at build verification time.
 
 ## Open and run
 
@@ -8,7 +8,7 @@ An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a sh
 2. Install XcodeGen (`brew install xcodegen`) if unavailable.
 3. From the repository root, run `xcodegen generate --spec ios/project.yml`. Open `ios/Thoughtjar.xcodeproj`.
 4. Select your signing team and, if necessary, a unique bundle identifier. Choose a physical iPhone and run the Thoughtjar scheme. A simulator can exercise screens but cannot prove lock-screen audio or interruption behavior.
-5. The configured server is `https://thoughtjar.app`. **The new `/api/mobile/v1` endpoints must be deployed before sign-in works.** This task does not deploy. To use a separate deployed development backend, change `ThoughtjarServerURL` in `project.yml` and regenerate. Only HTTPS origins are accepted; do not put service keys in the app.
+5. The configured server is `https://thoughtjar.app`. The `/api/mobile/v1` endpoints are live in production deployment 227 (source commit `678e10e5f7cad696cab1abaa2d08fb7af653846a`). To use a separate deployed development backend, change `ThoughtjarServerURL` in `project.yml` and regenerate. Only HTTPS origins are accepted; do not put service keys in the app.
 6. Sign in using an existing verified account. Signup, email verification, and password reset currently use the web application.
 
 Generated Xcode project and Info.plist files are ignored. `project.yml` is the source of truth. Signing team settings are local. App icons and distribution configuration remain release work.
@@ -32,7 +32,7 @@ This configuration is specific to Thoughtjar and does not change other projects 
 - Sync after saving, on returning to the foreground, and via the Sync button. Failed uploads retain audio. A stable memo UUID and remote-state reconciliation prevent duplicate uploads after a lost confirmation response.
 - Local audio export through the system share sheet. Synced audio copies are retained deliberately in this first version.
 
-Recording is designed to continue while the screen is locked, using AVAudioSession and background audio. This remains a **physical-device acceptance requirement**, not a verified claim. Files use protection that permits access after the first unlock. Do not promise recovery of an unfinalized AAC file after force quit, power loss, or process termination: recovery is best effort, and the source is preserved.
+Recording is designed to continue while the screen is locked, using AVAudioSession and background audio. The user confirmed a short physical-device check: record while locked, unlock, stop, and check that the saved audio includes the locked portion. Longer recordings and interruptions still need acceptance testing. Files use protection that permits access after the first unlock. Do not promise recovery of an unfinalized AAC file after force quit, power loss, or process termination: recovery is best effort, and the source is preserved.
 
 Sync uses foreground URLSession requests, not an OS-managed background transfer queue. If iOS suspends a transfer, retry when the app opens. Cached sign-in permits offline capture; expired sessions require sign-in again before upload. Local files remain associated with their original owner after logout.
 
@@ -53,7 +53,15 @@ xcodebuild -project ios/Thoughtjar.xcodeproj -scheme Thoughtjar \
 
 The standalone Swift check executable needs no XCTest/Swift Testing runtime (which is absent from this Mac’s Command Line Tools installation). Its checks cover durable metadata, account/server isolation, insecure-server rejection, and retry after a lost confirmation. Backend unit tests cover mobile authentication, browser rejection, account scoping, input validation, and revocation. The packaged workerd suite exercises native login → presign → upload → process → transcript → ranged audio → logout using synthetic providers.
 
-Device acceptance before the first TestFlight build:
+Production deployment 227 passed a fresh `npm run edge:prepare` (lint, typecheck, 113 unit tests, and packaged workerd integration). At deployment, GitHub `main` matched source commit `678e10e5f7cad696cab1abaa2d08fb7af653846a`. Live checks passed for edge health, matching static assets, private API access rejection, mobile input validation, browser-header rejection, and cookie-only authentication rejection.
+
+User-confirmed on the iPhone 12 Pro Max after deployment:
+
+- Sign-in with the existing account.
+- Record, stop/save, sync, and view the transcript in the library.
+- Short lock-screen recording, with the locked portion present in saved audio.
+
+Remaining device acceptance before the first TestFlight build:
 
 - Deny then grant microphone permission; record and play/export a sample.
 - Lock the phone for several minutes while recording; unlock, stop, and verify the full duration.
@@ -66,7 +74,7 @@ Device acceptance before the first TestFlight build:
 
 ## Next milestones
 
-1. Deploy the mobile API, then validate sign-in, lock-screen recording, interruptions, and sync on the connected iPhone. Simulator compilation and signed device build/install/launch already pass.
+1. Complete the remaining device acceptance checks above, especially interruptions, offline recovery, and upload retry. Production deployment, basic end-to-end use, and short lock-screen recording are verified; simulator compilation and signed device build/install/launch also pass.
 2. Pagination/search, audio playback, local-copy cleanup, automatic retry scheduling, library caching, and native account lifecycle screens.
 3. Thoughtjar jar/firefly design and Pip's native voice experience.
 4. WidgetKit target with explicit privacy decisions and deep links/App Intents.
