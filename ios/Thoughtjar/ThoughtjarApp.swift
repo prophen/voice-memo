@@ -44,6 +44,12 @@ struct ContentView: View {
                             Text("Connect your headset before recording. The active microphone appears when recording starts.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
+                        if model.isSyncing {
+                            Label("Saved on iPhone · Syncing…", systemImage: "arrow.triangle.2.circlepath")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            Text("You can record another thought while syncing finishes.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         Text("Up to 15 minutes per recording").font(.caption).foregroundStyle(.secondary)
                     }
                     if !model.recordings.isEmpty {
@@ -51,14 +57,14 @@ struct ContentView: View {
                             ForEach(model.recordings) { item in
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text(item.createdAt, style: .date)
-                                    Text(localStatus(item.phase)).font(.caption).foregroundStyle(.secondary)
+                                    Text(item.id == model.syncingRecordingID ? "Saved on iPhone · Syncing…" : localStatus(item.phase)).font(.caption).foregroundStyle(.secondary)
                                     if item.phase != .recording, let file = model.store?.audioURL(item.id) {
                                         ShareLink("Export audio", item: file)
                                     }
                                 }
                             }
                             Button("Sync saved recordings", systemImage: "arrow.triangle.2.circlepath") { Task { await model.sync() } }
-                                .disabled(model.busy || model.recorder?.isRecording == true || model.recorder?.isFinalizing == true)
+                                .disabled(model.busy || model.isSyncing || model.recorder?.isRecording == true || model.recorder?.isFinalizing == true)
                         }
                     }
                     Section("Your library") {
@@ -76,7 +82,7 @@ struct ContentView: View {
                     Section {
                         Text(model.account?.email ?? "").foregroundStyle(.secondary)
                         Button("Sign out everywhere", role: .destructive) { Task { await model.logout() } }
-                            .disabled(model.busy || model.recorder?.isRecording == true || model.recorder?.isFinalizing == true)
+                            .disabled(model.busy || model.isSyncing || model.recorder?.isRecording == true || model.recorder?.isFinalizing == true)
                     }
                 }
             }

@@ -8,6 +8,9 @@ import ThoughtjarCore
     var recordings: [LocalRecording] = []
     var message: String?
     var busy = false
+    private(set) var isSyncing = false
+    private(set) var syncingRecordingID: UUID?
+    private var syncRequested = false
     var hasMore = false
     let api: APIClient?
     let store: RecordingStore?
@@ -50,7 +53,7 @@ import ThoughtjarCore
         } catch { message = error.localizedDescription }
     }
     func logout() async {
-        guard let api, !busy, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
+        guard let api, !busy, !isSyncing, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
         busy = true; defer { busy = false }
         do {
             // Revocation failure leaves the session intact so it can be retried.
@@ -74,7 +77,7 @@ import ThoughtjarCore
         catch { message = error.localizedDescription }
     }
     func refresh() async {
-        guard !busy, account != nil, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
+        guard !busy, !isSyncing, account != nil, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
         busy = true; defer { busy = false }
         reloadLocal()
         for item in recordings where item.phase == .recording {
@@ -93,14 +96,27 @@ import ThoughtjarCore
         let page = try await api.list(); memos = page.memos; hasMore = page.hasMore
     }
     func sync() async {
-        guard !busy, let account, let syncer, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
-        busy = true; defer { busy = false; reloadLocal() }
-        message = nil; reloadLocal()
+        // A save during an in-flight upload schedules another pass through the queue.
+        if isSyncing { syncRequested = true; return }
+        guard !busy, let account, let syncer else { return }
+        reloadLocal()
+        guard recordings.contains(where: { $0.phase == .pending || $0.phase == .uploaded }) else { return }
+        isSyncing = true
+        defer { isSyncing = false; syncingRecordingID = nil; reloadLocal() }
+        message = nil
         do {
-            for item in recordings where item.phase == .pending || item.phase == .uploaded {
-                try await syncer.sync(item, ownerID: account.id, server: server)
-            }
-            try await loadLibrary()
+            repeat {
+                syncRequested = false
+                reloadLocal()
+                let pending = recordings.filter { $0.phase == .pending || $0.phase == .uploaded }
+                for item in pending {
+                    syncingRecordingID = item.id
+                    try await syncer.sync(item, ownerID: account.id, server: server)
+                    reloadLocal()
+                }
+                syncingRecordingID = nil
+                try await loadLibrary()
+            } while syncRequested
         } catch { message = "Your recordings remain on this device. \(error.localizedDescription)" }
     }
 }
