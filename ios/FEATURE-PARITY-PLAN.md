@@ -31,7 +31,7 @@ Each issue includes scope, source references, acceptance criteria and validation
 | Current/weekly jars, fireflies per memo, unfinished markers, audio-reactive jar | Decorative native jar only | Phase 6: real timeline, stable firefly positions, week selection, real input-level feedback |
 | Library search, full pagination, daily groups, weekly filters | Latest 50 memos only | Phase 6, using server search/range filters and timeline |
 | Title, summary, full transcript, date/duration | Implemented; #13 adds tags, mood, energy and quote navigation locally | Focused device review pending |
-| Original audio playback and seek | #13 local/authenticated playback, seek and retry implemented locally | Device verification and old WebM/Ogg derivative support pending |
+| Original audio playback and seek | #13 local/authenticated playback, seek and retry implemented locally | Local WebM/Opus wrapping implemented; physical retest and remaining unsupported formats pending |
 | Processing updates, retry, discard unfinished memo | #13 states, foreground polling, retry and durable discard implemented locally | Discard adapter requires backend release; device verification pending |
 | Ask Pip typed questions, follow-ups, cited sources, new conversation | Missing | Phase 2 |
 | Listen to Pip answers, Marin/Cedar choice and previews | Missing | Phase 3 |

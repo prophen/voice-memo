@@ -279,7 +279,13 @@ import ThoughtjarCore
                 } else {
                     let data: Data
                     if cacheKey == key, let cached { data = cached }
-                    else { data = try await api.audio(id: id) }
+                    else {
+                        let original = try await api.audio(id: id)
+                        let conversion = Task.detached(priority: .userInitiated) { try WebMPlayback.prepare(original) }
+                        data = try await withTaskCancellationHandler {
+                            try await conversion.value
+                        } onCancel: { conversion.cancel() }
+                    }
                     guard generation == request, !blocked, !Task.isCancelled else { return }
                     audio = try AVAudioPlayer(data: data)
                     cacheKey = key; cached = data
@@ -293,7 +299,7 @@ import ThoughtjarCore
             } catch {
                 guard generation == request, !Task.isCancelled else { return }
                 loading = false; cached = nil; cacheKey = nil
-                self.error = (error is APIError || error is URLError) ? error.localizedDescription : "This audio format could not be played on this iPhone. Older WebM/Ogg recordings may need conversion; open Thoughtjar in a compatible browser to listen. Your original is preserved."
+                self.error = (error is APIError || error is URLError || error is WebMPlayback.Failure) ? error.localizedDescription : "This audio format could not be played on this iPhone. Older WebM/Ogg recordings may need conversion; open Thoughtjar in a compatible browser to listen. Your original is preserved."
                 onFailure(error)
             }
         }
