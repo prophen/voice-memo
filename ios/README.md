@@ -236,3 +236,5 @@ The physical lock/unlock retest is pending: play into the middle of a memo, lock
 The position-preservation fix passed signed Debug and unsigned Release builds and installed successfully on the iPhone 12 Pro Max. Device acceptance remains pending as described above.
 
 User-confirmed device acceptance after `42ae122`: locking and unlocking preserves the paused playback position, and pressing Play continues from that position. This supersedes the pending lock/unlock retest above. Other interruption routes and the remaining #13 account-isolation and processing/retry/discard checks are not inferred from this confirmation.
+
+User-confirmed playback/account-switch acceptance: while playing a local recording from **On this iPhone**, signing out stopped the old account's audio; after signing into the other account, the previous account's recordings were not listed. This confirms the tested local-playback/account-switch path. It does not establish cancellation during an in-flight authenticated download or remote cache isolation under session revocation; processing/retry/discard checks also remain separate.
