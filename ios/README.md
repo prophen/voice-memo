@@ -220,3 +220,5 @@ Validation: the Swift checks cover packet preservation, unknown-size consecutive
 Physical acceptance still requires replaying **Building My First App with Harakumo — November 30** on the updated iPhone app, checking audible playback and a seek near the end. Host decoding and builds do not establish this device result or close the other #13 acceptance checks.
 
 Build/install verification for the repair: signed Debug and unsigned Release builds passed, and the Debug app installed successfully on the iPhone 12 Pro Max. The physical playback/seek retest above remains pending.
+
+User-confirmed device acceptance after `dd2c3a3`: on retesting **Building My First App with Harakumo — November 30**, the user confirmed “yes it works now.” This supersedes the pending retest above and resolves the reported WebM/Opus playback failure on the iPhone. It does not establish support for the excluded formats or close the remaining recording/playback arbitration, playback account-isolation, and processing/discard acceptance checks for #13.
