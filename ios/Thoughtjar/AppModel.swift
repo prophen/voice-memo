@@ -243,15 +243,25 @@ import ThoughtjarCore
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
                 let interrupted = (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
                 let unplugged = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
-                if interrupted || unplugged || notification.name == AVAudioSession.mediaServicesWereResetNotification {
+                if notification.name == AVAudioSession.mediaServicesWereResetNotification {
                     Task { @MainActor in self?.stop() }
+                } else if interrupted || unplugged {
+                    Task { @MainActor in self?.suspend() }
                 }
             })
         }
     }
     func pause() {
-        player?.pause(); playing = false; timer?.invalidate(); timer = nil
+        player?.pause()
+        if let player { elapsed = player.currentTime }
+        playing = false; timer?.invalidate(); timer = nil
         if player != nil { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    }
+    /// Backgrounding cancels pending work but keeps a loaded player's position.
+    /// Resumption always requires an explicit press of Play.
+    func suspend() {
+        generation = UUID(); task?.cancel(); task = nil; loading = false
+        pause()
     }
     func stop(clearCache: Bool = false) {
         generation = UUID(); task?.cancel(); task = nil; loading = false

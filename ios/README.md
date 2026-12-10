@@ -226,3 +226,11 @@ User-confirmed device acceptance after `dd2c3a3`: on retesting **Building My Fir
 User-confirmed navigation acceptance: playing a memo and returning home stops playback. This verifies the detail screen's stop-on-exit behavior, not the start-recording arbitration itself. The latter is reachable using the inline player under **On this iPhone** on the home screen, where the Record button remains available; the earlier suggestion to start recording from memo detail was not applicable to that screen.
 
 User-confirmed recording/playback arbitration: using the inline player under **On this iPhone**, the user confirmed that starting a new recording stops playback and that the new recording can be stopped and saved. This closes the active-playback-to-recording device check. Cancellation during an in-flight download, playback-specific account isolation, and processing/retry/discard checks remain separate; they are not inferred from this result.
+
+### Preserve playback position across locking
+
+Device testing found that locking/unlocking reset the memo to the beginning. Both scene-phase handlers had called `stop()`, which discarded the player and elapsed time. They now call `suspend()`: cancel pending download/conversion work, invalidate its generation, pause the loaded player, and retain its position. Pause also snapshots the player's current time immediately. Unlocking never starts playback; an explicit Play resumes the retained player. Audio interruptions and headphone disconnection use the same pause behavior. Navigation away, recording start, account clearing and media-services reset retain their existing full-stop behavior.
+
+The physical lock/unlock retest is pending: play into the middle of a memo, lock, unlock, verify it remains paused at the same position, then press Play and verify it continues there. Swift core regression checks passed; they do not substitute for this iOS lifecycle check.
+
+The position-preservation fix passed signed Debug and unsigned Release builds and installed successfully on the iPhone 12 Pro Max. Device acceptance remains pending as described above.

@@ -149,7 +149,7 @@ struct ContentView: View {
             .task { await model.refresh(); await model.sync() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await model.refresh(); await model.sync() } }
-                else { model.playback.stop() }
+                else { model.playback.suspend() }
             }
         }
         .preferredColorScheme(appearance.colorScheme)
@@ -504,7 +504,7 @@ struct MemoView: View {
         .refreshable { await refresh() }
         .onDisappear { refreshID = UUID(); model.playback.stop() }
         .onChange(of: model.account?.id) { _, _ in dismiss() }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { model.playback.stop() } }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { model.playback.suspend() } }
         .confirmationDialog("Discard this unfinished thought and its local audio?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
             Button("Discard thought", role: .destructive) { Task { await discard() } }
             Button("Cancel", role: .cancel) { }
