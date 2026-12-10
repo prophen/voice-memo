@@ -190,3 +190,9 @@ This pass replaces the separate Record/Library switch with a recorder above **Yo
 `Fonts/inter-regular.ttf` is the weight-400 TrueType instance of the web's existing `src/app/fonts/inter-latin.woff2`, converted with fontTools; its original SIL license is bundled as `Fonts/OFL-Inter.txt`. No font is downloaded at runtime. The generated Xcode project retains signing team `NFQXSAK9D4`.
 
 Validation: all nine Swift core checks, signed Debug and unsigned Release builds passed. The Release bundle contains Inter; debug pause hooks remain excluded. The updated Debug app installed and launched successfully on the iPhone 12 Pro Max. On-device visual review in light/dark, larger text, tag wrapping, expanded transcript selection and quote navigation remains pending. Recording, storage, sync and backend implementations are unchanged. Native feature gaps such as Pip, tools and weekly jars remain tracked separately; this design pass does not add placeholder controls for them. No backend deployment is required.
+
+### Full-quote navigation acceptance correction
+
+User testing confirmed that **Show in transcript** highlighted and scrolled, but left the end of the quote below the viewport. Navigation previously targeted only the first glyph. It now measures the entire quoted range, centers passages that fit within the scroll view's adjusted visible area, and clamps the offset to the content bounds. Passages taller than the viewport start at the first line with reading margin.
+
+Signed Debug and unsigned Release builds passed. The fix installed successfully on the iPhone 12 Pro Max; automatic launch was blocked by the locked device. Retesting the same quote after unlocking remains pending. This confirms the earlier partial highlight/scroll behavior, not a completed quote-navigation acceptance check.

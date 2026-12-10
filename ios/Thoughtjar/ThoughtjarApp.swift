@@ -642,9 +642,20 @@ private final class TranscriptNativeView: UITextView {
             self.pendingQuoteRange = nil
             scroll.layoutIfNeeded()
             self.layoutManager.ensureLayout(for: self.textContainer)
-            let glyphs = self.layoutManager.glyphRange(forCharacterRange: NSRange(location: range.location, length: 1), actualCharacterRange: nil)
-            let line = self.layoutManager.boundingRect(forGlyphRange: glyphs, in: self.textContainer)
-            scroll.scrollRectToVisible(self.convert(line, to: scroll).insetBy(dx: 0, dy: -24), animated: true)
+            let glyphs = self.layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let passage = self.layoutManager.boundingRect(forGlyphRange: glyphs, in: self.textContainer)
+            let target = self.convert(passage, to: scroll)
+            let insets = scroll.adjustedContentInset
+            let visibleHeight = max(1, scroll.bounds.height - insets.top - insets.bottom)
+            // Center the complete passage inside the unobscured viewport. A
+            // quote taller than the screen starts at its first line instead.
+            let desiredY = target.height + 48 <= visibleHeight
+                ? target.midY - visibleHeight / 2 - insets.top
+                : target.minY - 24 - insets.top
+            let minimumY = -insets.top
+            let maximumY = max(minimumY, scroll.contentSize.height - scroll.bounds.height + insets.bottom)
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x,
+                                            y: min(maximumY, max(minimumY, desiredY))), animated: true)
         }
     }
 }
