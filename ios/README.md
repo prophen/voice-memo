@@ -222,3 +222,5 @@ Physical acceptance still requires replaying **Building My First App with Haraku
 Build/install verification for the repair: signed Debug and unsigned Release builds passed, and the Debug app installed successfully on the iPhone 12 Pro Max. The physical playback/seek retest above remains pending.
 
 User-confirmed device acceptance after `dd2c3a3`: on retesting **Building My First App with Harakumo — November 30**, the user confirmed “yes it works now.” This supersedes the pending retest above and resolves the reported WebM/Opus playback failure on the iPhone. It does not establish support for the excluded formats or close the remaining recording/playback arbitration, playback account-isolation, and processing/discard acceptance checks for #13.
+
+User-confirmed navigation acceptance: playing a memo and returning home stops playback. This verifies the detail screen's stop-on-exit behavior, not the start-recording arbitration itself. The latter is reachable using the inline player under **On this iPhone** on the home screen, where the Record button remains available; the earlier suggestion to start recording from memo detail was not applicable to that screen.
