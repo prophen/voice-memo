@@ -234,3 +234,5 @@ Device testing found that locking/unlocking reset the memo to the beginning. Bot
 The physical lock/unlock retest is pending: play into the middle of a memo, lock, unlock, verify it remains paused at the same position, then press Play and verify it continues there. Swift core regression checks passed; they do not substitute for this iOS lifecycle check.
 
 The position-preservation fix passed signed Debug and unsigned Release builds and installed successfully on the iPhone 12 Pro Max. Device acceptance remains pending as described above.
+
+User-confirmed device acceptance after `42ae122`: locking and unlocking preserves the paused playback position, and pressing Play continues from that position. This supersedes the pending lock/unlock retest above. Other interruption routes and the remaining #13 account-isolation and processing/retry/discard checks are not inferred from this confirmation.
