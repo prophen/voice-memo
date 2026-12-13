@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { versions } from "~/server/story-skills/bundles";
 import {
   assembleStoryboard,
+  InvalidPlan,
   storySettings,
   planStory,
 } from "~/server/services/story-agent";
@@ -72,9 +73,23 @@ it("rejects invented details, arbitrary identities, skipped captions and extra t
 it("keeps injection text in user data, has no tools, and handles refusals", async () => {
   const settings = storySettings("caption-story", "portrait");
   parse
-    .mockResolvedValueOnce({ status: "completed", output_parsed: plan })
+    .mockResolvedValueOnce({
+      status: "completed",
+      output_parsed: {
+        scenes: plan.scenes.map(({ firstCaption, shot, direction }) => ({
+          firstCaption,
+          focusCaption: firstCaption,
+          shot,
+          direction,
+        })),
+      },
+    })
     .mockResolvedValueOnce({ status: "completed", output_parsed: null });
-  await planStory("owner", settings, source, "untrusted");
+  const result = await planStory("owner", settings, source, "untrusted");
+  expect(result.board.scenes[0]?.description).toBe(
+    "Close detail — A loaf of bread.",
+  );
+  expect(result.board.scenes[1]?.endMs).toBe(8000);
   expect(parse).toHaveBeenCalledWith(
     expect.objectContaining({
       tools: [],
@@ -118,4 +133,23 @@ it("keeps legacy plans readable without inferring new movement", () => {
     "direction",
   );
   expect(storySettings("scrapbook", "landscape").templateVersion).toBe("2");
+});
+
+it("rejects model-selected focus outside the source scene", async () => {
+  parse.mockResolvedValueOnce({
+    status: "completed",
+    output_parsed: {
+      scenes: [
+        {
+          firstCaption: 0,
+          focusCaption: 2,
+          shot: shot.shot,
+          direction: shot.direction,
+        },
+      ],
+    },
+  });
+  await expect(
+    planStory("owner", storySettings("caption-story", "portrait"), source, ""),
+  ).rejects.toBeInstanceOf(InvalidPlan);
 });

@@ -14,6 +14,10 @@ import {
   wake,
   stopRender,
 } from "~/server/services/story-dispatch";
+import {
+  recoverableTiming,
+  saveCaptionDraft,
+} from "~/server/services/story-draft";
 import { storySettings } from "~/server/services/story-agent";
 import { projectTimeline } from "../../../../renderer/template.mjs";
 
@@ -78,6 +82,13 @@ export const storiesRouter = createTRPCRouter({
       const jobs = video ? await store.jobs(video.id) : [];
       return {
         enabled: storiesEnabled(ctx.user.id),
+        canDraft: !!(
+          video &&
+          video.revision === 0 &&
+          jobs[0]?.state === "failed" &&
+          storiesEnabled(ctx.user.id) &&
+          (await recoverableTiming(ctx.user.id, video.id))
+        ),
         ids,
         video,
         jobs,
@@ -86,6 +97,11 @@ export const storiesRouter = createTRPCRouter({
           ? await store.load(video.id, video.revision)
           : null,
       };
+    }),
+  draft: enabled
+    .input(z.object({ projectId: z.uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      if (!(await saveCaptionDraft(ctx.user.id, input.projectId))) conflict();
     }),
   create: enabled
     .input(

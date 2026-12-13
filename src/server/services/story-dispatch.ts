@@ -8,7 +8,7 @@ import { mediaRequest } from "./story-media";
 import { storyVideos } from "./story-videos";
 import { getMemo } from "./memos";
 import { alignStory } from "./story-alignment";
-import { planStory } from "./story-agent";
+import { InvalidPlan, planStory } from "./story-agent";
 import { generateScene } from "./story-images";
 import { readAudio } from "./storage";
 
@@ -211,17 +211,22 @@ export async function advanceStory() {
     await perform(row.owner_id, task);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    const code = /allowance|limit reached/.test(message)
-      ? "budget_exceeded"
-      : /refus|moderation/.test(message)
-        ? "refused"
-        : message.startsWith("The transcript differs")
-          ? "caption_mismatch"
-          : /^(Invalid caption timing|Uncertain speech timing)/.test(message)
-            ? "uncertain_timing"
-            : /timing|transcript|recording/i.test(message)
-              ? "invalid_source"
-              : "unavailable";
+    const code =
+      error instanceof InvalidPlan
+        ? "invalid_output"
+        : /allowance|limit reached/.test(message)
+          ? "budget_exceeded"
+          : /refus|moderation/.test(message)
+            ? "refused"
+            : message.startsWith("The transcript differs")
+              ? "caption_mismatch"
+              : /^(Invalid caption timing|Uncertain speech timing)/.test(
+                    message,
+                  )
+                ? "uncertain_timing"
+                : /timing|transcript|recording/i.test(message)
+                  ? "invalid_source"
+                  : "unavailable";
     if (task.phase === "render" && task.attempt < 3 && code === "unavailable")
       await store.defer(task, 5000 * task.attempt);
     else

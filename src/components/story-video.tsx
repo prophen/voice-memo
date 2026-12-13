@@ -132,6 +132,7 @@ export function StoryVideo({
     },
   );
   const create = api.stories.create.useMutation(),
+    draft = api.stories.draft.useMutation(),
     start = api.stories.start.useMutation(),
     edit = api.stories.edit.useMutation(),
     cancel = api.stories.cancel.useMutation(),
@@ -367,9 +368,30 @@ export function StoryVideo({
                               ? "stopped because the speech timestamps were unreliable. Your recording is unchanged."
                               : last.error === "invalid_source"
                                 ? "failed because captions could not be matched to this recording."
-                                : "failed. Check the scene or try again."}
+                                : last.phase === "plan"
+                                  ? last.error === "invalid_output"
+                                    ? "returned an unusable scene plan."
+                                    : "could not finish. Your recording is unchanged."
+                                  : "failed. Check the scene or try again."}
                   </p>
                 )}
+              {enabled && !board && state.data.canDraft && (
+                <>
+                  <p>
+                    Your timed captions are saved. Build an editable draft from
+                    them without another AI request, or retry AI planning.
+                  </p>
+                  <button
+                    className="btn primary"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(() => draft.mutateAsync({ projectId: video.id }))
+                    }
+                  >
+                    Use saved captions
+                  </button>
+                </>
+              )}
               {enabled && !board && (
                 <button
                   className="btn"

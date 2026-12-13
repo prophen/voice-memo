@@ -209,7 +209,8 @@ export function storyVideos(ownerId: string) {
       // The INSERT and revision-advance trigger are a single compare-and-set.
       const [row] = await query<{ revision: number }>(
         `INSERT INTO story_revisions(project_id,revision,storyboard_json)
- SELECT id,revision+1,? FROM story_projects WHERE owner_id=? AND id=? AND revision=? AND duration_ms=? AND stale=0 RETURNING revision`,
+ SELECT id,revision+1,? FROM story_projects WHERE owner_id=? AND id=? AND revision=? AND duration_ms=? AND stale=0
+ AND (revision>0 OR NOT EXISTS (SELECT 1 FROM story_jobs WHERE project_id=story_projects.id AND state IN ('queued','running'))) RETURNING revision`,
         [JSON.stringify(board), ownerId, projectId, expected, board.durationMs],
       );
       return row?.revision ?? null;

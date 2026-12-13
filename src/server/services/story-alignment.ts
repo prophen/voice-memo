@@ -8,7 +8,7 @@ import { reserveModelOperation } from "./model-usage";
 import { readAudio } from "./storage";
 import { transcribeTiming } from "../openai";
 
-const alignment = z
+export const alignment = z
   .strictObject({
     version: z.literal(1),
     model: z.literal("whisper-1"),

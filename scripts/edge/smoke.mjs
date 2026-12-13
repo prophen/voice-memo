@@ -23,6 +23,7 @@ const transcript = 'Prepare the Harakumo demo next Tuesday morning.';
 const token = 'existing.account.token';
 let revoked = false;
 let completions = 0;
+let badPlan = false;
 const json = (body, status = 200) => Response.json(body, { status });
 const outbound = async (request) => {
   const url = new URL(request.url);
@@ -101,7 +102,7 @@ const outbound = async (request) => {
       const body=await request.json();
       assert.equal(body.store,false);
       assert.deepEqual(body.tools,[]);
-      const text=JSON.stringify({scenes:[{firstCaption:0,lastCaption:0,focus:'Prepare',shot:'Wide view',direction:{motion:'pull-back',transition:'cut'},personIds:[]}]});
+      const text=JSON.stringify({scenes:[{firstCaption:0,focusCaption:badPlan?99:0,shot:'Wide view',direction:{motion:'pull-back',transition:'cut'}}]});
       return json({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text,annotations:[]}]}],usage:{input_tokens:120,output_tokens:30}});
     }
     if (url.pathname === '/v1/live/sessions') {
@@ -248,6 +249,22 @@ try {
   assert.equal((await rpc('stories.remove',requestId,true)).status,200);
   assert.equal((await storyState()).video,null);
   assert.equal((await dispatch(deleted)).status,404);
+  const recovery=randomUUID();
+  badPlan=true;
+  assert.equal((await rpc('stories.create',{...creation,requestId:recovery},true)).status,200);
+  assert.equal((await rpc('stories.draft',{projectId:recovery},true)).status,409);
+  await advance();
+  badPlan=false;
+  assert.equal((await storyState()).jobs[0].error,'invalid_output');
+  assert.equal((await storyState()).canDraft,true);
+  const ops=db.prepare("SELECT operations FROM model_usage WHERE owner_id='alice'").get().operations;
+  assert.equal((await rpc('stories.draft',{projectId:recovery},true,false)).status,401);
+  assert.equal((await rpc('stories.draft',{projectId:recovery},true)).status,200);
+  assert.equal((await rpc('stories.draft',{projectId:recovery},true)).status,409);
+  assert.equal((await storyState()).board.reviewCaptions,true);
+  assert.equal((await storyState()).board.scenes[0].description,transcript);
+  assert.equal(db.prepare("SELECT operations FROM model_usage WHERE owner_id='alice'").get().operations,ops);
+  assert.equal((await rpc('stories.remove',recovery,true)).status,200);
   const illustrated=randomUUID();
   const person=randomUUID();
   assert.equal((await rpc('stories.create',{...creation,requestId:illustrated,style:'illustrated-memories'},true)).status,200);

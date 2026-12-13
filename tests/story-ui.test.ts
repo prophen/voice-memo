@@ -13,6 +13,7 @@ vi.mock("~/trpc/react", () => {
         share: mutation,
         revoke: mutation,
         create: mutation,
+        draft: mutation,
         start: mutation,
         edit: mutation,
         remove: mutation,
