@@ -48,6 +48,6 @@
   ],
   "exclude": [
     "node_modules",
-    "generated", "edge-dist", ".edge-ui"
+    "renderer", "generated", "edge-dist", ".edge-ui"
   ]
 }
