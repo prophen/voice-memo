@@ -421,3 +421,41 @@ test("short recorder tails get only silence, with no time shift or stretching", 
     unlinkSync(dir + "/decoded.wav");
   }
 });
+
+test("large exports fit the upload limit without re-encoding audio", async (t) => {
+  const { fitExport } = await import("./size.mjs");
+  const { mkdtempSync, rmSync, statSync, readFileSync } =
+    await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { execFileSync } = await import("node:child_process");
+  const dir = mkdtempSync(tmpdir() + "/story-size-");
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const file = dir + "/test.mp4";
+  const ff = (args) => execFileSync("ffmpeg", ["-v", "error", ...args]);
+  ff([
+    "-f",
+    "lavfi",
+    "-i",
+    "testsrc2=size=640x360:rate=30:duration=2",
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=duration=2",
+    "-c:v",
+    "libx264",
+    "-crf",
+    "8",
+    "-c:a",
+    "aac",
+    file,
+  ]);
+  const audio = () => ff(["-i", file, "-c:a", "copy", "-f", "adts", "pipe:1"]);
+  const track = audio();
+  const original = readFileSync(file);
+  fitExport(file, 2000);
+  assert.deepEqual(readFileSync(file), original);
+  assert.ok(original.length > 250000);
+  fitExport(file, 2000, 250000);
+  assert.ok(statSync(file).size <= 250000);
+  assert.deepEqual(audio(), track);
+});

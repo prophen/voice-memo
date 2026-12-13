@@ -1,3 +1,4 @@
+import { fitExport, maxBytes } from "./size.mjs";
 import { prepareAudio } from "./audio.mjs";
 import { timeline, template } from "./template.mjs";
 import { z } from "zod";
@@ -86,6 +87,7 @@ async function render(job, media) {
       workers: 2,
     });
     await executeRenderJob(task, dir, file);
+    fitExport(file, job.durationMs);
     const { streams, format } = JSON.parse(
       execFileSync("ffprobe", [
         "-v",
@@ -108,7 +110,7 @@ async function render(job, media) {
       video.r_frame_rate !== "30/1" ||
       audio?.codec_name !== "aac" ||
       Math.abs(Number(format.duration) - job.durationMs / 1000) > 0.05 ||
-      bytes > 64 * 1024 * 1024
+      bytes > maxBytes
     )
       throw Error("Unexpected output");
     try {
