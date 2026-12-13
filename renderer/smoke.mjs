@@ -92,6 +92,32 @@ for (const [style, aspect, seconds] of cases) {
     const v = streams.find((s) => s.codec_name === "h264");
     assert.deepEqual([v.width, v.height], dimensions(aspect));
     assert.equal(Number(v.nb_frames), seconds * 30);
+    if (style === "illustrated-memories") {
+      // Our solid green fixture should darken even at the bottom left,
+      // beyond the caption text box, in both aspect ratios.
+      const pixels = execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-ss",
+        "0.5",
+        "-i",
+        output,
+        "-frames:v",
+        "1",
+        "-vf",
+        "scale=64:64",
+        "-pix_fmt",
+        "rgb24",
+        "-f",
+        "rawvideo",
+        "pipe:1",
+      ]);
+      const green = (y) => pixels[3 * (y * 64 + 2) + 1];
+      assert.ok(
+        green(4) > 85 && green(61) < 65,
+        "Full-frame caption gradient missing",
+      );
+    }
     assert.ok(streams.some((s) => s.codec_name === "aac"));
     const audio = streams.find((s) => s.codec_name === "aac");
     assert.ok(Math.abs(Number(audio.duration) - Number(v.duration)) < 1 / 30);

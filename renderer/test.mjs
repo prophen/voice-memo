@@ -300,6 +300,7 @@ test("version 2 illustrated moves fill landscape frames and fades never change t
   for (const html of [template(track), template(track, images)]) {
     assert.ok(html.includes(JSON.stringify(moves)));
     assert.match(html, /object-fit:cover/);
+    assert.doesNotMatch(html, /inset:74% 10% 8%/);
     assert.match(html, /illustrated-memories figure\{inset:0\}/);
   }
   assert.equal(template(track), template(JSON.parse(JSON.stringify(track))));

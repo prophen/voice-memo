@@ -210,7 +210,7 @@ export function template(raw, preview) {
  .illustrated-memories .caption span{background:none;padding:0}
  .scrapbook figure{inset:5% 6% 29%;display:grid;grid-template:100% / 100%;place-items:center;overflow:visible;transform:rotate(var(--tilt))}
  .scrapbook img{width:auto;height:auto;max-width:100%;max-height:100%;border:20px solid white;border-bottom-width:48px;box-shadow:0 14px 55px #39241338}
- main:not(.caption-story) .caption{inset:74% 10% 8%;align-items:center}
+ ${fullFrame ? "" : "main:not(.caption-story) .caption{inset:74% 10% 8%;align-items:center}"}
  `
  }
  ${
