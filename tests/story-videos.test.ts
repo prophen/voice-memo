@@ -506,3 +506,18 @@ it("binds a link to one completed job and retries failed deletion without restor
   expect(db.prepare("SELECT * FROM story_cleanup").all()).toHaveLength(0);
   expect(fetcher).toHaveBeenCalledTimes(4);
 });
+
+it("keeps older exports available to revoke after newer attempts fill the activity list", async () => {
+  const { id, projectId } = await renderJob();
+  await alice.claim(id);
+  await alice.finish(id, 1, { state: "succeeded", output: { ...output, id } });
+  const insert = db.prepare(
+    "INSERT INTO story_jobs(id,owner_id,project_id,revision,phase,idempotency_key,state) VALUES(?,'alice',?,1,'generate',?,'cancelled')",
+  );
+  for (let i = 0; i < 51; i++)
+    insert.run(crypto.randomUUID(), projectId, "test" + i);
+  const recent = await alice.jobs(projectId);
+  expect(recent).toHaveLength(51);
+  expect(recent.at(-1)?.output?.id).toBe(id);
+  expect(await bob.jobs(projectId)).toEqual([]);
+});

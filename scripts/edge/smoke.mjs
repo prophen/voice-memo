@@ -16,6 +16,7 @@ db.exec(await readFile('migrations/008_story_limits.sql', 'utf8'));
 db.exec(await readFile('migrations/009_story_dispatch.sql', 'utf8'));
 db.exec(await readFile("migrations/010_story_shares.sql", "utf8"));
 const objects = new Map();
+const storyObjects=new Map();
 const emails = [];
 const authCalls = [];
 const transcript = 'Prepare the Harakumo demo next Tuesday morning.';
@@ -25,6 +26,19 @@ let completions = 0;
 const json = (body, status = 200) => Response.json(body, { status });
 const outbound = async (request) => {
   const url = new URL(request.url);
+  if(url.hostname==='renderer.invalid' && request.method==='DELETE'){
+    for(const key of storyObjects.keys())if(key.startsWith(url.pathname))storyObjects.delete(key);
+    return new Response(null,{status:204});
+  }
+  if(url.hostname==='renderer.invalid' && /\/(reference|visual)\//.test(url.pathname)){
+    assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
+    if(request.method==='PUT'){
+      const bytes=await request.arrayBuffer();
+      storyObjects.set(url.pathname,bytes);
+      return json({width:640,height:480,bytes:bytes.byteLength,mime:'image/jpeg'});
+    }
+    return new Response(storyObjects.get(url.pathname),{headers:{'content-type':'image/jpeg'}});
+  }
   if(url.hostname==='renderer.invalid' && url.pathname==='/private/scan')return json({keys:[],cursor:''});
   if(url.hostname==='renderer.invalid' && url.pathname.includes('/render/')){
     assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
@@ -76,6 +90,13 @@ const outbound = async (request) => {
   }
   if (url.hostname === 'api.openai.com') {
     assert.equal(request.headers.get('authorization'), 'Bearer synthetic-openai-key');
+    if(url.pathname==='/v1/images/edits'){
+      const form=await request.formData();
+      const inputs=[...form.values()].filter(item=>typeof item!=='string');
+      assert.equal(inputs.length,1);
+      assert.equal(await inputs[0].text(),'synthetic-image');
+      return json({data:[{b64_json:'AQID'}],usage:{input_tokens:1,output_tokens:1}});
+    }
     if(url.pathname==='/v1/responses'){
       const body=await request.json();
       assert.equal(body.store,false);
@@ -215,6 +236,33 @@ try {
   assert.equal((await rpc('stories.remove',requestId,true)).status,200);
   assert.equal((await storyState()).video,null);
   assert.equal((await dispatch(deleted)).status,404);
+  const illustrated=randomUUID();
+  const person=randomUUID();
+  assert.equal((await rpc('stories.create',{...creation,requestId:illustrated,style:'illustrated-memories'},true)).status,200);
+  await advance();
+  const firstScene=(await storyState()).board.scenes[0];
+  const referencePath='/api/story/'+illustrated+'/reference/';
+  const photoUpload=(revision,extra={})=>dispatch(referencePath+person,{method:'POST',headers:{cookie,origin:base,'x-voice-memo':'1','x-revision':String(revision),'x-label':'Alex','content-type':'image/jpeg',...extra},body:'synthetic-image'});
+  assert.equal((await photoUpload(1)).status,404);
+  assert.equal((await photoUpload(1,{'x-permission':'yes',origin:'https://other.invalid'})).status,404);
+  assert.equal((await photoUpload(1,{'x-permission':'yes'})).status,204);
+  const reference=(await storyState()).board.people[0].referenceIds[0];
+  assert.equal((await dispatch(referencePath+reference)).status,404);
+  assert.equal((await dispatch(referencePath.replace('/reference/','/visual/')+reference,{headers:{cookie}})).status,404);
+  assert.equal((await rpc('stories.edit',{projectId:illustrated,revision:2,change:{type:'scene',id:firstScene.id,description:'At the market',personIds:[person]}},true)).status,200);
+  assert.equal((await rpc('stories.start',{projectId:illustrated,revision:3,phase:'generate',sceneId:firstScene.id,requestId:randomUUID()},true)).status,200);
+  await advance();
+  const generated=await storyState();
+  assert.equal(generated.jobs[0].state,'succeeded',JSON.stringify(generated.jobs[0]));
+  assert.equal(generated.board.scenes[0].assetIds.length,1);
+  assert.equal((await photoUpload(4,{'x-permission':'yes','x-replace':reference})).status,204);
+  assert.equal((await dispatch(referencePath+reference,{headers:{cookie}})).status,404);
+  assert.deepEqual((await storyState()).board.scenes[0].assetIds,[]);
+  await advance();
+  assert.equal(storyObjects.has(referencePath.replace('/api/story/','/private/')+reference),false);
+  assert.equal((await rpc('stories.remove',illustrated,true)).status,200);
+  await advance();
+  assert.equal(storyObjects.size,0);
   assert.equal((await rpc('memos.list', { search: 'Harakumo' })).data.memos.length, 1);
   const old = randomUUID();
   db.prepare('INSERT INTO memos (id,owner_id,created_at,updated_at,status,audio_key,audio_bytes,audio_content_type,duration_ms,transcript,title) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(old,'alice','2026-11-29T10:00:00.000Z','2026-11-29T10:00:00.000Z','ready','old/audio.webm',10,'audio/webm',47000,transcript,'Old memo'); objects.set('old/audio.webm', new TextEncoder().encode('abcdefghij'));
@@ -277,5 +325,5 @@ try {
   assert.equal((await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/logout', { method: 'POST', headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 401);
-  console.log('Packaged workerd integration passed: story planning, cancellation, export, byte ranges, expiry, revocation and cleanup, mobile login/upload/transcript/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
+  console.log('Packaged workerd integration passed: story planning, reference permissions, generation, replacement, cancellation, export, byte ranges, expiry, revocation, rollback and cleanup, mobile login/upload/transcript/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
 } finally { await mf.dispose(); db.close(); }

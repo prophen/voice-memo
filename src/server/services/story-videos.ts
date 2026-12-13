@@ -83,8 +83,10 @@ export function storyVideos(ownerId: string) {
     },
     async jobs(projectId: string) {
       const rows = await query<JobRow>(
-        `SELECT ${jobFields} FROM story_jobs WHERE owner_id=? AND project_id=? AND EXISTS(SELECT 1 FROM story_projects p WHERE p.owner_id=? AND p.id=story_jobs.project_id AND p.stale=0) ORDER BY rowid DESC LIMIT 50`,
-        [ownerId, projectId, ownerId],
+        `SELECT ${jobFields} FROM story_jobs WHERE owner_id=? AND project_id=? AND EXISTS(SELECT 1 FROM story_projects p WHERE p.owner_id=? AND p.id=story_jobs.project_id AND p.stale=0)
+ AND (render_json IS NOT NULL OR rowid IN (SELECT rowid FROM story_jobs WHERE project_id=? AND owner_id=? ORDER BY rowid DESC LIMIT 50))
+ ORDER BY rowid DESC`,
+        [ownerId, projectId, ownerId, projectId, ownerId],
       );
       return rows.map((r) => readJob(r)!);
     },

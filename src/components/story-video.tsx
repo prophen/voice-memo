@@ -265,9 +265,11 @@ export function StoryVideo({
                       ? "was cancelled."
                       : last.error === "budget_exceeded"
                         ? "reached the generation limit."
-                        : last.error === "invalid_source"
-                          ? "failed because captions could not be matched to this recording."
-                          : "failed. Check the scene or try again."}
+                        : last.error === "refused"
+                          ? "could not be completed. Review the scene description and reference photos before retrying."
+                          : last.error === "invalid_source"
+                            ? "failed because captions could not be matched to this recording."
+                            : "failed. Check the scene or try again."}
                   </p>
                 )}
               {enabled && !board && (
@@ -293,8 +295,9 @@ export function StoryVideo({
                     Private references guide the illustration only in scenes you
                     select. They stay out of the video. Use JPEG, PNG or WebP up
                     to 8 MB. Choose up to five photos per scene. Changing
-                    references clears affected illustrations. Review each
-                    likeness before export.
+                    references clears affected illustrations. Older exports
+                    still contain their original artwork. Review each likeness
+                    before export.
                   </p>
                   <fieldset disabled={!!dirty}>
                     {board.people.map((p) => (

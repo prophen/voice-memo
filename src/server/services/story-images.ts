@@ -1,4 +1,5 @@
 import "server-only";
+import { Buffer } from "node:buffer";
 import { toFile } from "openai";
 import { z } from "zod";
 import type { job } from "~/lib/story-video";
@@ -70,7 +71,7 @@ export async function paintScene(
     throw Error("No usable illustration was returned.");
   return {
     model,
-    bytes: Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)),
+    bytes: new Uint8Array(Buffer.from(encoded, "base64")),
     inputTokens: result.usage?.input_tokens ?? 0,
     outputTokens: result.usage?.output_tokens ?? 0,
   };
