@@ -213,3 +213,39 @@ it("requires review for small differences, with the timing pass's own words and 
     ),
   ).toThrow(/differs/);
 });
+
+it("groups a zero-length onset forward without covering a pause or moving speech", () => {
+  const timing = {
+    duration: 12.5,
+    segments: [
+      { ...segment, start: 5.72, end: 7.5, text: "We waited." },
+      { ...segment, start: 9.1, end: 12.42, text: "Then we left." },
+    ],
+    words: [
+      { word: "We", start: 5.72, end: 6.4 },
+      { word: "waited", start: 6.4, end: 7.5 },
+      { word: "Then", start: 9.1, end: 9.1 },
+      { word: "we", start: 9.1, end: 9.38 },
+      { word: "left", start: 9.38, end: 12.42 },
+    ],
+  };
+  const runCheck = (words: typeof timing.words) =>
+    checkedAlignment({ ...timing, words }, "We waited. Then we left.", 12500);
+  const expected = [
+    { startMs: 5720, endMs: 7500, text: "We waited." },
+    { startMs: 9100, endMs: 12420, text: "Then we left." },
+  ];
+  expect(runCheck(timing.words).captions).toEqual(expected);
+  const chain = timing.words.map((w, i) =>
+    i === 3 ? { ...w, end: 9.1 } : i === 4 ? { ...w, start: 9.1 } : w,
+  );
+  expect(runCheck(chain).captions).toEqual(expected);
+  for (const start of [9.099, 9.101]) {
+    expect(() =>
+      runCheck(timing.words.map((w, i) => (i === 3 ? { ...w, start } : w))),
+    ).toThrow(/timing/);
+  }
+  expect(() =>
+    runCheck(chain.map((w, i) => (i === 4 ? { ...w, end: 9.1 } : w))),
+  ).toThrow(/timing/);
+});

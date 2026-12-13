@@ -123,7 +123,8 @@ export function checkedAlignment(
   const original = reviewCaptions ? timed : saved;
   const captions: z.infer<typeof caption>[] = [];
   let cursor = 0;
-  for (const word of words) {
+  let pending = "";
+  for (const [index, word] of words.entries()) {
     const startMs = Math.round(word.start * 1000),
       endMs = Math.round(word.end * 1000);
     const begin = cursor;
@@ -138,7 +139,8 @@ export function checkedAlignment(
     if (matched !== token) throw mismatch();
     while (cursor < original.length && /\p{P}/u.test(original[cursor]!))
       cursor++;
-    const text = original.slice(begin, cursor);
+    const text = pending + original.slice(begin, cursor);
+    pending = "";
     const last = captions.at(-1);
     // Whisper sometimes places a whole word at the preceding word's end.
     // Keep that text in the same cue without inventing any extra duration.
@@ -149,6 +151,17 @@ export function checkedAlignment(
       last.text.length + text.length <= 64
     ) {
       last.text += text;
+      continue;
+    }
+    // At a speech onset Whisper can instead pin the first word to the
+    // following word's start. Carry its text forward only on an exact
+    // boundary. A chain must terminate in a measured, positive interval.
+    if (
+      word.start === word.end &&
+      words[index + 1]?.start === word.end &&
+      text.trim().length <= 64
+    ) {
+      pending = text;
       continue;
     }
     if (startMs >= endMs || startMs < (last?.endMs ?? 0))
