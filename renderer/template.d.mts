@@ -12,6 +12,7 @@ export type Timeline = {
     id: string;
     startMs: number;
     endMs: number;
+    direction?: Board["scenes"][number]["direction"];
     image: string | null;
     x: number;
     y: number;

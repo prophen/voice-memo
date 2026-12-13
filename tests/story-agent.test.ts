@@ -1,6 +1,7 @@
+import { storyboard } from "~/lib/story-video";
 import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
-import { skills } from "~/server/story-skills/bundles";
+import { versions } from "~/server/story-skills/bundles";
 import {
   assembleStoryboard,
   storySettings,
@@ -30,19 +31,21 @@ const shot = {
   lastCaption: 0,
   focus: "bread",
   shot: "Close detail",
+  direction: { motion: "push-in", transition: "cut" },
   personIds: [],
 };
 const plan = {
   scenes: [shot, { ...shot, firstCaption: 1, lastCaption: 1, focus: "code" }],
 };
 it("uses pinned skill text and measured boundaries, including leading and trailing silence", () => {
-  for (const [name, contents] of Object.entries(skills))
-    expect(
-      readFileSync(
-        "src/server/story-skills/" + name + "/v1/SKILL.md",
-        "utf8",
-      ).trim(),
-    ).toBe(contents);
+  for (const [version, skills] of Object.entries(versions))
+    for (const [name, contents] of Object.entries(skills))
+      expect(
+        readFileSync(
+          "src/server/story-skills/" + name + "/v" + version + "/SKILL.md",
+          "utf8",
+        ).trim(),
+      ).toBe(contents);
   const board = assembleStoryboard(source, plan);
   expect(board.scenes.map((s) => [s.startMs, s.endMs])).toEqual([
     [0, 5500],
@@ -83,4 +86,36 @@ it("keeps injection text in user data, has no tools, and handles refusals", asyn
   await expect(planStory("owner", settings, source, "")).rejects.toThrow(
     /refused/,
   );
+});
+it("retains the chosen direction across serialization and rejects unsupported instructions", () => {
+  const board = assembleStoryboard(source, plan);
+  expect(
+    storyboard.parse(JSON.parse(JSON.stringify(board))).scenes[0]!.direction,
+  ).toEqual(shot.direction);
+  for (const direction of [
+    undefined,
+    { motion: "run-script", transition: "cut" },
+    { motion: "hold", transition: "spin" },
+  ]) {
+    expect(() =>
+      assembleStoryboard(source, {
+        scenes: [{ ...shot, direction }, plan.scenes[1]],
+      }),
+    ).toThrow();
+  }
+});
+it("keeps legacy plans readable without inferring new movement", () => {
+  const legacy = {
+    scenes: plan.scenes.map((s) => ({
+      firstCaption: s.firstCaption,
+      lastCaption: s.lastCaption,
+      shot: s.shot,
+      focus: s.focus,
+      personIds: s.personIds,
+    })),
+  };
+  expect(assembleStoryboard(source, legacy, "1").scenes[0]).not.toHaveProperty(
+    "direction",
+  );
+  expect(storySettings("scrapbook", "landscape").templateVersion).toBe("2");
 });

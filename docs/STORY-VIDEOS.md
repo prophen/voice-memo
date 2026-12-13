@@ -109,3 +109,11 @@ Deletion cancels jobs and removes access and manifests synchronously. A schedule
 ### Synthetic image validation (#22, #28)
 
 Two low-quality calls to the pinned image model returned 1024×1536 JPEGs. A fictional ceramicist generated in 11.8s became the only input reference for an outdoor market scene generated in 13.5s. The second scene preserved the curls, glasses, scarf and apron, with a new background and pose. Usage was 193 input / 158 output tokens and 1,735 input / 158 output tokens respectively. No personal photo was involved. One synthetic example does not establish likeness quality for real people.
+
+### Content-aware direction
+
+New projects pin creative skill and template version 2. The planner receives measured caption boundaries, the duration and a starting scene count of roughly one visual per five seconds, bounded by the available captions and 12 scenes. It can group or separate ideas according to the wording, pauses and emotional tone. It infers tone from text and timing only. Image creation still requires an explicit action per illustrated scene.
+
+Each immutable storyboard revision stores the shot description, asset IDs, exact timings and a validated direction for every scene. Available moves are hold, push-in, pull-back and left or right pan. A cut changes visuals at the source boundary. A fade goes through the background for up to 250 ms on each side without changing narration or caption time. Landscape movement stays within the frame. Caption Story applies the movement to its background only.
+
+The preview and renderer derive the same motion endpoints from that saved revision. Re-exporting a revision does not call the planner or regenerate art. Planning again can produce a different interpretation. Existing version 1 projects retain their original skill text and motion defaults. Deploy the compatible renderer first, then the app. The two versions share the existing storyboard JSON storage, so no database migration is needed.

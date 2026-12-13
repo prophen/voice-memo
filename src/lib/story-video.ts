@@ -37,7 +37,12 @@ export const caption = z.strictObject({
   ...interval,
   text: z.string().trim().min(1).max(500),
 });
+export const direction = z.strictObject({
+  motion: z.enum(["hold", "push-in", "pull-back", "pan-left", "pan-right"]),
+  transition: z.enum(["cut", "fade"]),
+});
 const scene = z.strictObject({
+  direction: direction.optional(),
   crop: z
     .strictObject({ x: z.int().min(0).max(100), y: z.int().min(0).max(100) })
     .optional(),

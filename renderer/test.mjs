@@ -171,7 +171,7 @@ test("all six layouts share pinned timing and omit reference originals, labels a
         if (aspect === "landscape" && style !== "caption-story") {
           assert.match(output, /object-fit:contain/);
           assert.doesNotMatch(output, /object-fit:cover/);
-          assert.match(output, /scale:0\.96|0\.96\+\(1-0\.96\)/);
+          assert.match(output, /"scale":0\.96/);
         }
         assert.ok(output.includes('data-start="0.02" data-duration="0.97"'));
       }
@@ -259,4 +259,52 @@ test("upload distinguishes container unavailability from invalid photos without 
     assert.equal(reply.status, status === 400 ? 400 : 503);
     assert.doesNotMatch(await reply.text(), /sensitive/);
   }
+});
+test("version 2 moves stay within landscape bounds and fades never change the audio clock", async () => {
+  const { camera, projectTimeline, template } = await import("./template.mjs");
+  const settings = {
+    templateVersion: "2",
+    skillVersion: "2",
+    aspect: "landscape",
+    style: "illustrated-memories",
+  };
+  const scenes = ["push-in", "pull-back", "pan-left", "pan-right", "hold"].map(
+    (motion, i) => ({
+      id: crypto.randomUUID(),
+      assetIds: [crypto.randomUUID()],
+      startMs: i * 2000,
+      endMs: (i + 1) * 2000,
+      direction: { motion, transition: i ? "fade" : "cut" },
+    }),
+  );
+  const board = {
+    scenes,
+    durationMs: 10000,
+    captions: [{ startMs: 20, endMs: 900, text: "First" }],
+  };
+  const track = projectTimeline(settings, board);
+  const moves = track.scenes.map((s, i) =>
+    camera(s, track.scenes[i + 1], false),
+  );
+  for (const move of moves)
+    for (const edge of [move.from, move.to])
+      assert.ok(edge.scale + Math.abs(edge.xPercent) / 50 <= 1);
+  assert.equal(moves[0].fadeOut, moves[1].fadeIn);
+  assert.equal(moves[0].fadeIn, 0);
+  assert.equal(moves[4].fadeOut, 0);
+  assert.equal(moves[2].from.xPercent, -moves[3].from.xPercent);
+  assert.deepEqual(moves[4].from, moves[4].to);
+  const images = Object.fromEntries(
+    track.scenes.map((s) => [s.image, "data:image/jpeg;base64,AQID"]),
+  );
+  for (const html of [template(track), template(track, images)])
+    assert.ok(html.includes(JSON.stringify(moves)));
+  assert.equal(template(track), template(JSON.parse(JSON.stringify(track))));
+  assert.throws(() => template({ ...track, version: "1" }));
+  assert.throws(() =>
+    projectTimeline(settings, {
+      ...board,
+      scenes: scenes.map((s) => ({ ...s, direction: undefined })),
+    }),
+  );
 });

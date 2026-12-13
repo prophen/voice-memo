@@ -3,8 +3,8 @@ import { dimensions } from "./fixture.mjs";
 const times = { startMs: z.int().nonnegative(), endMs: z.int().positive() };
 export const timeline = z
   .strictObject({
-    version: z.literal("1"),
-    skillVersion: z.literal("1"),
+    version: z.enum(["1", "2"]),
+    skillVersion: z.enum(["1", "2"]),
     style: z.enum(["illustrated-memories", "caption-story", "scrapbook"]),
     aspect: z.enum(["portrait", "landscape"]),
     durationMs: z.int().positive().max(180000),
@@ -12,6 +12,18 @@ export const timeline = z
       .array(
         z.strictObject({
           ...times,
+          direction: z
+            .strictObject({
+              motion: z.enum([
+                "hold",
+                "push-in",
+                "pull-back",
+                "pan-left",
+                "pan-right",
+              ]),
+              transition: z.enum(["cut", "fade"]),
+            })
+            .optional(),
           id: z.uuid(),
           image: z.uuid().nullable(),
           x: z.int().min(0).max(100),
@@ -28,10 +40,12 @@ export const timeline = z
       .max(1500),
   })
   .refine((data) => {
+    if (data.version !== data.skillVersion) return false;
     let end = 0;
     const seen = new Set();
     for (const item of data.scenes) {
       if (
+        (data.version === "2") !== Boolean(item.direction) ||
         item.startMs !== end ||
         item.endMs <= end ||
         seen.has(item.id) ||
@@ -67,6 +81,7 @@ export function projectTimeline(settings, board) {
       startMs: s.startMs,
       endMs: s.endMs,
       id: s.id,
+      ...(s.direction ? { direction: s.direction } : {}),
       image: s.assetIds[0] ?? null,
       x: s.crop?.x ?? 50,
       y: s.crop?.y ?? 50,
@@ -78,13 +93,46 @@ const escape = (text) =>
 const timing = (item) =>
   `data-start="${item.startMs / 1000}" data-duration="${(item.endMs - item.startMs) / 1000}"`;
 
+// X is a percentage of the moving layer. Leave enough room for the full
+// landscape image at both endpoints. Portrait pans use overscan instead.
+export function camera(scene, next, portrait) {
+  const duration = (scene.endMs - scene.startMs) / 1000;
+  const fade = Math.min(0.25, duration / 4);
+  const motion = scene.direction?.motion;
+  const fill = portrait || !scene.image;
+  const near = fill ? 1.12 : 1,
+    far = fill ? 1 : 0.88;
+  const dx = motion === "pan-left" ? 5 : motion === "pan-right" ? -5 : 0;
+  let start = 1,
+    end = 1;
+  if (!motion && scene.image) {
+    start = portrait ? 1 : 0.96;
+    end = portrait ? 1.045 : 1;
+  }
+  if (motion === "push-in") {
+    start = far;
+    end = near;
+  }
+  if (motion === "pull-back") {
+    start = near;
+    end = far;
+  }
+  if (dx) start = end = fill ? 1.12 : 0.89;
+  return {
+    from: { scale: start, xPercent: dx },
+    to: { scale: end, xPercent: dx ? -dx : 0 },
+    fadeIn: scene.startMs && scene.direction?.transition === "fade" ? fade : 0,
+    fadeOut: next?.direction?.transition === "fade" ? fade : 0,
+  };
+}
+
 export function template(raw, preview) {
   const data = timeline.parse(raw);
   const [w, h] = dimensions(data.aspect);
   const portrait = w < h;
-  // Landscape has to accommodate portrait uploads too. Zoom up to the
-  // fitted size so the final frame still contains all four edges.
-  const [fromScale, toScale] = portrait ? [1, 1.045] : [0.96, 1];
+  const moves = data.scenes.map((scene, i) =>
+    camera(scene, data.scenes[i + 1], portrait),
+  );
   const duration = data.durationMs / 1000;
   const scenes = data.scenes
     .map((item, i) => {
@@ -99,7 +147,7 @@ export function template(raw, preview) {
         !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(url)
       )
         throw Error("Missing private visual");
-      return `<section id="s-${item.id}" class="clip" data-track-index="0" ${timing(item)}>
+      return `<section id="s-${item.id}" class="clip" data-move="${i}" data-track-index="0" ${timing(item)}>
  ${url ? `<figure style="--tilt:${i % 2 ? 2 : -2}deg"><img alt="" src="${url}" style="object-position:${portrait ? item.x : 50}% ${portrait ? item.y : 50}%"></figure>` : `<div class="glow" style="--hue:${175 + i * 9}"></div>`}</section>`;
     })
     .join("");
@@ -149,6 +197,7 @@ export function template(raw, preview) {
  ${scenes}${caps}<div id="line"></div>
  ${preview ? "" : `<audio id="original" class="clip" src="original.wav" data-track-index="2" data-start="0" data-duration="${duration}"></audio>`}
  </main><script>
+ const moves=${JSON.stringify(moves)};
  ${
    preview
      ? `const stage=document.querySelector("main");
@@ -160,8 +209,13 @@ export function template(raw, preview) {
  const start=Number(el.dataset.start),length=Number(el.dataset.duration);
  el.hidden=time<start||time>=start+length;
  el.style.visibility=el.hidden?"hidden":"visible";
- const img=el.querySelector("img");
- if(img&&!el.hidden)img.style.transform="scale("+(${fromScale}+(${toScale}-${fromScale})*(time-start)/length)+")";
+ const move=moves[el.dataset.move];
+ if(move&&!el.hidden){
+ const layer=el.querySelector("img,.glow"),t=(time-start)/length;
+ const mix=key=>move.from[key]+(move.to[key]-move.from[key])*t;
+ layer.style.transform="translateX("+mix("xPercent")+"%) scale("+mix("scale")+")";
+ el.firstElementChild.style.opacity=Math.min(1,move.fadeIn?(time-start)/move.fadeIn:1,move.fadeOut?(start+length-time)/move.fadeOut:1);
+ }
  }
  document.querySelector("#line").style.transform="scaleX("+time/${duration}+")";
  }
@@ -169,8 +223,11 @@ export function template(raw, preview) {
      : `const tl=gsap.timeline({paused:true});
  tl.fromTo("#line",{scaleX:0},{scaleX:1,duration:${duration},ease:"none"},0);
  for(const el of document.querySelectorAll("section")){
- const img=el.querySelector("img");
- if(img)tl.fromTo(img,{scale:${fromScale}},{scale:${toScale},duration:Number(el.dataset.duration),ease:"none"},Number(el.dataset.start));
+ const {from,to,fadeIn,fadeOut}=moves[el.dataset.move];
+ const start=Number(el.dataset.start),duration=Number(el.dataset.duration);
+ tl.fromTo(el.querySelector("img,.glow"),from,{...to,duration,ease:"none"},start);
+ if(fadeIn)tl.fromTo(el.firstElementChild,{opacity:0},{opacity:1,duration:fadeIn,ease:"none"},start);
+ if(fadeOut)tl.fromTo(el.firstElementChild,{opacity:1},{opacity:0,duration:fadeOut,ease:"none",immediateRender:false},start+duration-fadeOut);
  }
  window.__timelines={story:tl};`
  }

@@ -346,6 +346,12 @@ export function StoryVideo({
                     Scene {i + 1} · {(s.startMs / 1000).toFixed(1)}–
                     {(s.endMs / 1000).toFixed(1)} s
                   </legend>
+                  {s.direction && (
+                    <p className="note">
+                      {s.direction.motion.replace("-", " ")} ·{" "}
+                      {s.direction.transition === "fade" ? "Fade in" : "Cut"}
+                    </p>
+                  )}
                   <p className="note">
                     {board.captions
                       .filter(

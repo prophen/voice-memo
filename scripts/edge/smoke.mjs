@@ -101,7 +101,7 @@ const outbound = async (request) => {
       const body=await request.json();
       assert.equal(body.store,false);
       assert.deepEqual(body.tools,[]);
-      const text=JSON.stringify({scenes:[{firstCaption:0,lastCaption:0,focus:'Prepare',shot:'Wide view',personIds:[]}]});
+      const text=JSON.stringify({scenes:[{firstCaption:0,lastCaption:0,focus:'Prepare',shot:'Wide view',direction:{motion:'pull-back',transition:'cut'},personIds:[]}]});
       return json({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text,annotations:[]}]}],usage:{input_tokens:120,output_tokens:30}});
     }
     if (url.pathname === '/v1/live/sessions') {
@@ -196,10 +196,12 @@ try {
   assert.equal(planned.jobs[0].state,'succeeded',JSON.stringify(planned.jobs[0]));
   assert.equal(planned.board.captions[0].text,transcript);
   const sceneId=planned.board.scenes[0].id;
+  assert.deepEqual(planned.board.scenes[0].direction,{motion:"pull-back",transition:"cut"});
   const change = {projectId:requestId,revision:1,change:{type:'scene',id:sceneId,description:'Alpine garden',personIds:[]}};
   assert.equal((await rpc('stories.edit',change,true)).status,200);
   assert.equal((await rpc('stories.edit',change,true)).status,409);
   assert.equal((await storyState()).board.scenes[0].description,'Alpine garden');
+  assert.deepEqual((await storyState()).board.scenes[0].direction,planned.board.scenes[0].direction);
   assert.equal((await rpc('stories.start',{projectId:requestId,revision:2,phase:'render',requestId:randomUUID()},true)).status,200);
   assert.equal((await storyState()).jobs[0].phase,'render');
   const renderJob=(await storyState()).jobs[0].id;
