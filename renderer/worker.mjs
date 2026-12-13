@@ -10,7 +10,7 @@ async function advance(env) {
   if (origin.protocol !== "https:") throw Error("Invalid app origin");
   const result = await fetch(origin.origin + "/api/story/advance", {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     headers: { authorization: "Bearer " + env.APP_JOB_SECRET },
   });
   if (!result.ok) throw Error("Story dispatcher unavailable");

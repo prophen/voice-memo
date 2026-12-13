@@ -1,3 +1,4 @@
+import { cleanupStories } from "../services/story-cleanup";
 import { timingSafeEqual } from "node:crypto";
 import { runtimeEnv } from "../runtime";
 import { advanceStory } from "../services/story-dispatch";
@@ -13,6 +14,8 @@ export async function advance(request: Request) {
     !timingSafeEqual(actual, expected)
   )
     return new Response(null, { status: 404 });
-  await advanceStory();
+  const results = await Promise.allSettled([advanceStory(), cleanupStories()]);
+  if (results.some((r) => r.status === "rejected"))
+    return new Response(null, { status: 503 });
   return new Response(null, { status: 204 });
 }

@@ -14,6 +14,7 @@ db.exec(await readFile('migrations/006_story_alignment.sql', 'utf8'));
 db.exec(await readFile('migrations/007_story_media.sql', 'utf8'));
 db.exec(await readFile('migrations/008_story_limits.sql', 'utf8'));
 db.exec(await readFile('migrations/009_story_dispatch.sql', 'utf8'));
+db.exec(await readFile("migrations/010_story_shares.sql", "utf8"));
 const objects = new Map();
 const emails = [];
 const authCalls = [];
@@ -24,6 +25,11 @@ let completions = 0;
 const json = (body, status = 200) => Response.json(body, { status });
 const outbound = async (request) => {
   const url = new URL(request.url);
+  if(url.hostname==='renderer.invalid' && url.pathname.includes('/video/')){
+    assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
+    const partial=request.headers.get('range')==='bytes=2-5';
+    return new Response(partial?'2345':'0123456789',{status:partial?206:200,headers:{'content-type':'video/mp4','content-length':partial?'4':'10',...(partial?{'content-range':'bytes 2-5/10'}:{})}});
+  }
   if(url.hostname==='renderer.invalid' && url.pathname==='/private/wake') {
     assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
     return json({},202);
@@ -150,8 +156,32 @@ try {
   assert.equal((await storyState()).board.scenes[0].description,'Alpine garden');
   assert.equal((await rpc('stories.start',{projectId:requestId,revision:2,phase:'render',requestId:randomUUID()},true)).status,200);
   assert.equal((await storyState()).jobs[0].phase,'render');
+  const renderJob=(await storyState()).jobs[0].id;
+  const mp4={version:1,id:renderJob,mime:'video/mp4',bytes:10,durationMs:1000,width:1080,height:1920,fps:30};
+  db.prepare("UPDATE story_jobs SET state='succeeded',render_json=? WHERE id=?").run(JSON.stringify(mp4),renderJob);
+  const playback='/api/story/'+requestId+'/video/'+renderJob;
+  assert.equal((await dispatch(playback)).status,404);
+  assert.equal((await dispatch(playback+'?download',{headers:{cookie}})).status,200);
+  assert.equal((await storyState()).links.length,0);
+  const share=async()=>{
+    assert.equal((await rpc('stories.share',{job:renderJob,days:1,confirmed:true},true)).status,200);
+    return '/api/story/share/'+(await storyState()).links[0].token;
+  };
+  const link=await share();
+  const part=await dispatch(link,{headers:{range:'bytes=2-5'}});
+  assert.equal(part.status,206);
+  assert.equal(part.headers.get('content-range'),'bytes 2-5/10');
+  assert.equal(await part.text(),'2345');
+  assert.equal((await dispatch(link,{headers:{range:'bytes=12-16'}})).status,416);
+  assert.equal((await rpc('stories.revoke',renderJob,true)).status,200);
+  assert.equal((await dispatch(link)).status,404);
+  const expired=await share();
+  db.prepare('UPDATE story_shares SET expires_ms=1 WHERE job_id=?').run(renderJob);
+  assert.equal((await dispatch(expired)).status,404);
+  const deleted=await share();
   assert.equal((await rpc('stories.remove',requestId,true)).status,200);
   assert.equal((await storyState()).video,null);
+  assert.equal((await dispatch(deleted)).status,404);
   assert.equal((await rpc('memos.list', { search: 'Harakumo' })).data.memos.length, 1);
   const old = randomUUID();
   db.prepare('INSERT INTO memos (id,owner_id,created_at,updated_at,status,audio_key,audio_bytes,audio_content_type,duration_ms,transcript,title) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(old,'alice','2026-11-29T10:00:00.000Z','2026-11-29T10:00:00.000Z','ready','old/audio.webm',10,'audio/webm',47000,transcript,'Old memo'); objects.set('old/audio.webm', new TextEncoder().encode('abcdefghij'));

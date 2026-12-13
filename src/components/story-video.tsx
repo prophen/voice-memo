@@ -46,6 +46,8 @@ export function StoryVideo({
     edit = api.stories.edit.useMutation(),
     cancel = api.stories.cancel.useMutation(),
     remove = api.stories.remove.useMutation();
+  const share = api.stories.share.useMutation(),
+    revoke = api.stories.revoke.useMutation();
   const utils = api.useUtils();
   if (!state.data)
     return state.isError ? (
@@ -529,6 +531,82 @@ export function StoryVideo({
                 >
                   Download MP4
                 </a>
+                {state.data?.links.find((l) => l.job === j.id)
+                  ? state.data.links
+                      .filter((l) => l.job === j.id)
+                      .map((l) => (
+                        <div key={l.token}>
+                          <label>
+                            Anyone with this link can download this version
+                            {l.expires
+                              ? " until " + new Date(l.expires).toLocaleString()
+                              : " until you revoke it"}
+                            .
+                            <input
+                              readOnly
+                              onFocus={(e) => e.target.select()}
+                              value={
+                                new URL(
+                                  "/api/story/share/" + l.token,
+                                  window.location.origin,
+                                ).href
+                              }
+                            />
+                          </label>
+                          <p>
+                            Revoking stops new requests. Saved copies cannot be
+                            recalled.
+                          </p>
+                          <button
+                            className="btn"
+                            disabled={busy}
+                            onClick={() =>
+                              void run(() => revoke.mutateAsync(j.id))
+                            }
+                          >
+                            Revoke link
+                          </button>
+                        </div>
+                      ))
+                  : enabled && (
+                      <details>
+                        <summary>Share this export</summary>
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const days = Number(
+                              new FormData(e.currentTarget).get("days"),
+                            ) as 1 | 7 | 30 | 0;
+                            void run(() =>
+                              share.mutateAsync({
+                                job: j.id,
+                                days: days || null,
+                                confirmed: true,
+                              }),
+                            );
+                          }}
+                        >
+                          <label>
+                            Link expires{" "}
+                            <select name="days" defaultValue="7">
+                              <option value="1">After 1 day</option>
+                              <option value="7">After 7 days</option>
+                              <option value="30">After 30 days</option>
+                              <option value="0">When I revoke it</option>
+                            </select>
+                          </label>
+                          <label>
+                            <input required type="checkbox" /> Anyone with this
+                            link can hear the original voice and see the
+                            selected visuals. Downloaded copies cannot be
+                            revoked.
+                          </label>
+                          <button className="btn" disabled={busy}>
+                            Create video link
+                          </button>
+                        </form>
+                      </details>
+                    )}
               </details>
             ))}
           <button

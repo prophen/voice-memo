@@ -1,3 +1,8 @@
+import {
+  shareVideo,
+  revokeVideo,
+  videoLinks,
+} from "~/server/services/story-shares";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createTRPCRouter, protectedProcedure } from "../trpc";
@@ -42,6 +47,22 @@ const change = z.discriminatedUnion("type", [
   z.object({ type: z.literal("swap"), id: z.uuid(), other: z.uuid() }),
 ]);
 export const storiesRouter = createTRPCRouter({
+  share: enabled
+    .input(
+      z.object({
+        job: z.uuid(),
+        days: z.literal([1, 7, 30]).nullable(),
+        confirmed: z.literal(true),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (!(await shareVideo(ctx.user.id, input.job, input.days))) conflict();
+    }),
+  revoke: protectedProcedure
+    .input(z.uuid())
+    .mutation(async ({ ctx, input }) => {
+      if (!(await revokeVideo(ctx.user.id, input))) conflict();
+    }),
   state: protectedProcedure
     .input(z.object({ memoId: z.uuid(), projectId: z.uuid().optional() }))
     .query(async ({ ctx, input }) => {
@@ -59,6 +80,7 @@ export const storiesRouter = createTRPCRouter({
         ids,
         video,
         jobs,
+        links: video ? await videoLinks(ctx.user.id, video.id) : [],
         board: video?.revision
           ? await store.load(video.id, video.revision)
           : null,

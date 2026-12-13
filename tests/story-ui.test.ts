@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { StoryVideo } from "~/components/story-video";
-const state = vi.hoisted(() => ({ data: null as unknown }));
+const state = vi.hoisted((): { data: unknown } => ({ data: null }));
 vi.mock("~/trpc/react", () => {
   const mutation = { useMutation: () => ({}) };
   return {
@@ -10,6 +10,8 @@ vi.mock("~/trpc/react", () => {
       useUtils: () => ({}),
       stories: {
         state: { useQuery: () => state },
+        share: mutation,
+        revoke: mutation,
         create: mutation,
         start: mutation,
         edit: mutation,
@@ -41,6 +43,7 @@ it("shows private review, pending work and previous exports without offering an 
   const data = {
     video,
     ids: ["id"],
+    links: [],
     enabled: true,
     board: { people: [], scenes: [scene], captions: [] },
     jobs: [{ revision: 1, output: {}, state: "succeeded", id: "old" }],

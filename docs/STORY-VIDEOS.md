@@ -99,3 +99,13 @@ Migration 008 reserves at most one paid image call per job, four per scene, 24 p
 The database owns job state. A best-effort authenticated wake and a once-per-minute renderer cron call the app's internal advance endpoint. One claim per call, four-minute leases, revision guards and atomic publication protect against stale completions. A paid-step reservation deliberately fails closed after an ambiguous provider timeout. Users can explicitly retry. Render polls reuse the same job UUID and staged media. The container's Durable Object serializes renders, limits execution to ten minutes, and discards input on termination. The app allows two active jobs per account, one per project, five render starts and thirty starts per other phase per UTC day. These are provisional limits pending staging. Benchmark credentials cannot access private endpoints.
 
 Local disconnected container verification used the public 42.962s M4A and a synthetic caption. The resulting 1,289-frame H.264 stream was 42.967s and AAC was 42.986s (under one frame apart). Rendering took 80.973s locally. This is not a hosted cost measurement.
+
+### Sharing and cleanup (#26)
+
+An explicit confirmation creates an opaque link for one successful job, optionally expiring after 1, 7 or 30 days. Reissuing rotates the token. The app checks the link on every request including byte ranges and streams the private object with no-store. Revocation and deletion deny the next request. In-progress responses and saved copies cannot be recalled. Existing text links never join video data. Treat share URLs as secrets and redact request paths from logs.
+
+Deletion cancels jobs and removes access and manifests synchronously. A scheduled authenticated sweep retries project-prefix and retired reference deletion. Every pass also checks a page of private objects older than one hour, removing abandoned inputs, superseded visuals and outputs with no live job. The grace period protects uploads during registration. Unmodified exports survive ordinary scene edits. A changed source marks its projects stale and the next sweep retires them.
+
+### Synthetic image validation (#22, #28)
+
+Two low-quality calls to the pinned image model returned 1024×1536 JPEGs. A fictional ceramicist generated in 11.8s became the only input reference for an outdoor market scene generated in 13.5s. The second scene preserved the curls, glasses, scarf and apron, with a new background and pose. Usage was 193 input / 158 output tokens and 1,735 input / 158 output tokens respectively. No personal photo was involved. One synthetic example does not establish likeness quality for real people.

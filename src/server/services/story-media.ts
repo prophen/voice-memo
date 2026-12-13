@@ -13,7 +13,7 @@ export function mediaRequest(path: string, options: RequestInit = {}) {
   return fetch(origin.origin + path, {
     ...options,
     headers,
-    redirect: "error",
+    redirect: "manual",
     cache: "no-store",
     signal: options.signal ?? AbortSignal.timeout(90000),
   });

@@ -89,6 +89,7 @@ beforeEach(() => {
   db.exec(migration("007_story_media"));
   db.exec(migration("008_story_limits"));
   db.exec(migration("009_story_dispatch"));
+  db.exec(migration("010_story_shares"));
 });
 afterEach(() => {
   db.close();
@@ -461,4 +462,47 @@ it("publishes the revision and job atomically and refuses stale, duplicate or fo
   expect(await alice.list(memoId)).toEqual([projectId]);
   expect(await bob.list(memoId)).toEqual([]);
   expect(await bob.jobs(projectId)).toEqual([]);
+});
+
+it("binds a link to one completed job and retries failed deletion without restoring access", async () => {
+  const { shareVideo, sharedVideo, revokeVideo } =
+    await import("~/server/services/story-shares");
+  const { cleanupStories } = await import("~/server/services/story-cleanup");
+  const { withRuntimeEnv } = await import("~/server/runtime");
+  const { id, projectId } = await renderJob();
+  expect(await shareVideo("alice", id, 1)).toBeUndefined();
+  await alice.claim(id);
+  await alice.finish(id, 1, { state: "succeeded", output: { ...output, id } });
+  expect(await shareVideo("bob", id, 1)).toBeUndefined();
+  const token = await shareVideo("alice", id, null);
+  expect(await revokeVideo("bob", id)).toBe(false);
+  await alice.save(projectId, 1, board);
+  expect(await sharedVideo(token!)).toMatchObject({
+    job: id,
+    project: projectId,
+  });
+  await alice.remove(projectId);
+  expect(await sharedVideo(token!)).toBeUndefined();
+  let fail = true;
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (url) =>
+      (url instanceof Request ? url.url : url.toString()).includes("/scan?")
+        ? Response.json({ cursor: "", keys: [] })
+        : new Response(null, { status: fail ? 503 : 204 }),
+    );
+  const clean = () =>
+    withRuntimeEnv(
+      {
+        STORY_MEDIA_ORIGIN: "https://example.invalid",
+        STORY_MEDIA_SECRET: "dummy",
+      },
+      cleanupStories,
+    );
+  await expect(clean()).rejects.toThrow(/pending/);
+  expect(db.prepare("SELECT * FROM story_cleanup").all()).toHaveLength(1);
+  fail = false;
+  await clean();
+  expect(db.prepare("SELECT * FROM story_cleanup").all()).toHaveLength(0);
+  expect(fetcher).toHaveBeenCalledTimes(4);
 });

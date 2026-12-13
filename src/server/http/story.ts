@@ -1,3 +1,4 @@
+import { sharedVideo } from "../services/story-shares";
 import { z } from "zod";
 import { audioRange } from "~/lib/audio-range";
 import { routeUser, boundedBody } from "../route-auth";
@@ -61,6 +62,12 @@ export async function story(request: Request) {
     const url = new URL(request.url);
     const parts = url.pathname.split("/");
     const [, , , p, kind, asset] = parts;
+    if (request.method === "GET" && parts.length === 5 && p === "share") {
+      const link = await sharedVideo(z.uuid().parse(kind));
+      return link
+        ? await deliver(request, link.project, link.job, link.bytes)
+        : missing();
+    }
     const user = await routeUser(request);
     if (!user || parts.length !== 6) return missing();
     const projectId = z.uuid().parse(p),

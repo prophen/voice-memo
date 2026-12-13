@@ -2,6 +2,20 @@ import { dispatch } from "./dispatch.mjs";
 import { z } from "zod";
 
 export async function privateMedia(req, env, runner) {
+  const url = new URL(req.url);
+  if (url.pathname === "/private/scan" && req.method === "GET") {
+    const page = await env.OUTPUT.list({
+      prefix: "story-videos/",
+      limit: 20,
+      cursor: url.searchParams.get("cursor") || undefined,
+    });
+    return Response.json({
+      keys: page.objects
+        .filter((o) => o.uploaded.getTime() < Date.now() - 3600000)
+        .map((o) => o.key),
+      cursor: page.truncated ? page.cursor : "",
+    });
+  }
   const parts = new URL(req.url).pathname.split("/");
   const [, , project, kind, id] = parts;
   if (!z.uuid().safeParse(project).success)
