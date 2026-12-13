@@ -163,6 +163,7 @@ export const storiesRouter = createTRPCRouter({
       if (!task)
         conflict("Another job is active or your daily limit has been reached.");
       await wake();
+      return task.id;
     }),
   edit: enabled
     .input(target.extend({ change }))

@@ -32,9 +32,14 @@ it("removes deleted notes from every cached list even when refreshing fails", as
     { id: "deleted" },
     "query",
   );
+  const story = getQueryKey(
+    api.stories.state,
+    { memoId: "deleted", projectId: "project" },
+    "query",
+  );
   const digest = getQueryKey(api.memos.digest, undefined, "query");
   client.setQueryData(timeline, data.memos);
-  for (const key of [detail, otherDetail, playback, digest])
+  for (const key of [detail, otherDetail, playback, digest, story])
     client.setQueryData(key, { cached: true });
   const observer = new QueryObserver(client, {
     queryKey: keys[0]!,
@@ -52,7 +57,7 @@ it("removes deleted notes from every cached list even when refreshing fails", as
       hasMore: true,
     });
   expect(client.getQueryData(timeline)).toEqual([{ id: "kept" }]);
-  for (const key of [detail, playback, digest])
+  for (const key of [detail, playback, digest, story])
     expect(client.getQueryData(key)).toBeUndefined();
   expect(client.getQueryData(otherDetail)).toEqual({ cached: true });
   unsubscribe();

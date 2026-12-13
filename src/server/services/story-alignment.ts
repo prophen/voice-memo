@@ -161,6 +161,7 @@ export async function alignStory(
   ownerId: string,
   memoId: string,
   revision: string,
+  beforeTranscribe?: () => Promise<void>,
 ) {
   return once(JSON.stringify([ownerId, memoId, revision]), async () => {
     const [row] = await query<unknown>(
@@ -174,6 +175,7 @@ export async function alignStory(
     if (memo.alignment_json)
       return alignment.parse(JSON.parse(memo.alignment_json));
     const audio = await readAudio(memo.audio_key, memo.audio_bytes);
+    await beforeTranscribe?.();
     await reserveModelOperation(ownerId);
     const type = memo.audio_content_type;
     const raw = await transcribeTiming(

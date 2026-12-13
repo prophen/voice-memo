@@ -35,7 +35,7 @@ const outbound = async (request) => {
     const timeline=JSON.parse(form.get('timeline'));
     assert.equal(timeline.captions[0].text,transcript);
     assert.equal(timeline.style,'caption-story');
-    return json({id,projectId,revision:Number(form.get('revision')),aspect:'portrait',durationMs:1000,state:'succeeded',metrics:{bytes:10}});
+    return json({id,projectId,revision:Number(form.get('revision')),aspect:'portrait',durationMs:1000,state:'succeeded',metrics:{bytes:10,renderMs:123}});
   }
   if(url.hostname==='renderer.invalid' && url.pathname.includes('/video/')){
     assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
@@ -184,6 +184,8 @@ try {
   const renderJob=(await storyState()).jobs[0].id;
   await advance();
   assert.equal((await storyState()).jobs[0].state,'succeeded');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM story_paid_steps').get().n,2);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM story_usage').get().n,3);
   const playback='/api/story/'+requestId+'/video/'+renderJob;
   assert.equal((await dispatch(playback)).status,404);
   assert.equal((await dispatch(playback+'?download',{headers:{cookie}})).status,200);

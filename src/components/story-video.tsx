@@ -33,6 +33,7 @@ export function StoryVideo({
   const state = api.stories.state.useQuery(
     { memoId, projectId },
     {
+      gcTime: 0,
       refetchInterval: (q) =>
         q.state.data?.jobs.some(
           (j) => j.state === "queued" || j.state === "running",

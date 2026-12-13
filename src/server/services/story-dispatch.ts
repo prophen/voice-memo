@@ -33,7 +33,12 @@ const remote = z.object({
   aspect: z.enum(["portrait", "landscape"]),
   durationMs: z.int(),
   state: z.enum(["queued", "running", "failed", "cancelled", "succeeded"]),
-  metrics: z.object({ bytes: z.int().positive() }).optional(),
+  metrics: z
+    .object({
+      bytes: z.int().positive(),
+      renderMs: z.int().nonnegative().optional(),
+    })
+    .optional(),
 });
 async function exportVideo(ownerId: string, task: Job) {
   const store = storyVideos(ownerId);
@@ -82,6 +87,17 @@ async function exportVideo(ownerId: string, task: Job) {
     return store.defer(task, 15000);
   if (state.state !== "succeeded" || !state.metrics)
     throw Error("Render failed");
+  if (state.metrics.renderMs !== undefined)
+    await store.recordUsage(task.id, task.attempt, {
+      version: 1,
+      eventId: task.id,
+      model: null,
+      inputTokens: 0,
+      outputTokens: 0,
+      images: 0,
+      costMicros: null,
+      elapsedMs: state.metrics.renderMs,
+    });
   const portrait = state.aspect === "portrait";
   await store.finish(task.id, task.attempt, {
     state: "succeeded",
@@ -97,6 +113,19 @@ async function exportVideo(ownerId: string, task: Job) {
     },
   });
 }
+async function reserveStep(
+  ownerId: string,
+  task: Job,
+  phase: "align" | "plan",
+) {
+  const [reserved] = await query(
+    `INSERT INTO story_paid_steps(job_id,phase)
+ SELECT id,? FROM story_jobs WHERE owner_id=? AND id=? AND attempt=? AND state='running' AND lease_until_ms>?
+ ON CONFLICT DO NOTHING RETURNING job_id`,
+    [phase, ownerId, task.id, task.attempt, Date.now()],
+  );
+  if (!reserved) throw Error("Provider step already attempted");
+}
 async function perform(ownerId: string, task: Job) {
   const store = storyVideos(ownerId);
   const project = await store.get(task.projectId);
@@ -104,20 +133,30 @@ async function perform(ownerId: string, task: Job) {
   if (task.phase === "render") return exportVideo(ownerId, task);
   if (task.phase === "generate")
     return store.publish(task, await generateScene(ownerId, task));
+  let alignmentStarted = 0;
   const aligned = await alignStory(
     ownerId,
     project.memoId,
     project.sourceRevision,
+    async () => {
+      await reserveStep(ownerId, task, "align");
+      alignmentStarted = Date.now();
+    },
   );
+  if (alignmentStarted)
+    await store.recordUsage(task.id, task.attempt, {
+      version: 1,
+      eventId: crypto.randomUUID(),
+      model: aligned.model,
+      inputTokens: 0,
+      outputTokens: 0,
+      images: 0,
+      costMicros: null,
+      elapsedMs: Date.now() - alignmentStarted,
+    });
   if (task.phase === "align")
     return store.finish(task.id, task.attempt, { state: "succeeded" });
-  const [reserved] = await query(
-    `INSERT INTO story_paid_steps(job_id,phase)
- SELECT id,'plan' FROM story_jobs WHERE owner_id=? AND id=? AND attempt=? AND state='running' AND lease_until_ms>?
- ON CONFLICT DO NOTHING RETURNING job_id`,
-    [ownerId, task.id, task.attempt, Date.now()],
-  );
-  if (!reserved) throw Error("Planning already attempted");
+  await reserveStep(ownerId, task, "plan");
   const memo = await getMemo(project.memoId, ownerId);
   const started = Date.now();
   const result = await planStory(

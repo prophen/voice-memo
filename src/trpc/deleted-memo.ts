@@ -9,10 +9,11 @@ export async function forgetDeletedMemo(client: QueryClient, id: string) {
   const timeline = getQueryKey(api.memos.timeline);
   const detail = getQueryKey(api.memos.byId, { id }, "query");
   const playback = getQueryKey(api.memos.playbackUrl, { id }, "query");
+  const stories = getQueryKey(api.stories.state, { memoId: id }, "query");
   const digest = getQueryKey(api.memos.digest);
   // An older response must not restore data after we remove it.
   await Promise.all(
-    [list, timeline, detail, playback, digest].map((queryKey) =>
+    [list, timeline, detail, playback, digest, stories].map((queryKey) =>
       client.cancelQueries({ queryKey }),
     ),
   );
@@ -26,7 +27,7 @@ export async function forgetDeletedMemo(client: QueryClient, id: string) {
     (data) => data?.filter((memo) => memo.id !== id),
   );
   // setQueryData(undefined) does not clear an existing query.
-  for (const queryKey of [detail, playback, digest]) {
+  for (const queryKey of [detail, playback, digest, stories]) {
     client.removeQueries({ queryKey });
   }
   await Promise.all(
