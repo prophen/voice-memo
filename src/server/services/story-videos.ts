@@ -88,7 +88,11 @@ export function storyVideos(ownerId: string) {
       );
       return rows.map((r) => readJob(r)!);
     },
-    async create(memoId: string, input: z.input<typeof video.settings>) {
+    async create(
+      memoId: string,
+      input: z.input<typeof video.settings>,
+      requestId: string = crypto.randomUUID(),
+    ) {
       const settings = video.settings.parse(input);
       const [memo] = await query<{ duration_ms: number; updated_at: string }>(
         `SELECT duration_ms,updated_at FROM memos
@@ -98,7 +102,7 @@ export function storyVideos(ownerId: string) {
       if (!memo) return null;
       const project = video.project.parse({
         version: 1,
-        id: crypto.randomUUID(),
+        id: z.uuid().parse(requestId),
         memoId,
         sourceRevision: memo.updated_at,
         durationMs: memo.duration_ms,
@@ -108,7 +112,11 @@ export function storyVideos(ownerId: string) {
       const [saved] = await query(
         `INSERT INTO story_projects(id,owner_id,memo_id,source_revision,duration_ms,settings_json)
  SELECT ?,owner_id,id,updated_at,duration_ms,? FROM memos WHERE owner_id=? AND id=? AND status='ready'
- AND updated_at=? AND duration_ms=? AND transcript IS NOT NULL RETURNING id`,
+ AND updated_at=? AND duration_ms=? AND transcript IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM story_jobs WHERE project_id=?)
+ AND NOT EXISTS(SELECT 1 FROM story_cleanup WHERE project_id=?)
+ AND (SELECT COUNT(*) FROM story_projects WHERE memo_id=? AND owner_id=? AND stale=0)<20
+ ON CONFLICT(id) DO NOTHING RETURNING id`,
         [
           project.id,
           JSON.stringify(settings),
@@ -116,9 +124,18 @@ export function storyVideos(ownerId: string) {
           memoId,
           project.sourceRevision,
           project.durationMs,
+          project.id,
+          project.id,
+          memoId,
+          ownerId,
         ],
       );
-      return saved ? project : null;
+      if (saved) return project;
+      const previous = await get(project.id);
+      return previous?.memoId === memoId &&
+        JSON.stringify(previous.settings) === JSON.stringify(settings)
+        ? previous
+        : null;
     },
     async remove(projectId: string) {
       const rows = await query(

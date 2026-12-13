@@ -1,4 +1,5 @@
-import {advance} from "~/server/http/story-advance";
+import { story } from "~/server/http/story";
+import { advance } from "~/server/http/story-advance";
 import assets from "virtual:edge-assets";
 import { serveMobile } from "~/server/http/mobile";
 import { withRuntimeEnv, type RuntimeEnv } from "~/server/runtime";
@@ -24,7 +25,8 @@ function methodNotAllowed(allow: string) {
 }
 async function route(request: Request) {
   const path = new URL(request.url).pathname;
-  if(path==="/api/story/advance")return advance(request);
+  if (path === "/api/story/advance") return advance(request);
+  if (path.startsWith("/api/story/")) return story(request);
   if (path.startsWith("/api/mobile/v1/")) return serveMobile(request);
   if (path === "/api/health")
     return Response.json(

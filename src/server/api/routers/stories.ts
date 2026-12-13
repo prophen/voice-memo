@@ -1,0 +1,196 @@
+import { z } from "zod";
+import { TRPCError } from "@trpc/server";
+import { createTRPCRouter, protectedProcedure } from "../trpc";
+import { settings, storyboard } from "~/lib/story-video";
+import { selectedReferences } from "~/lib/story-people";
+import { storyVideos } from "~/server/services/story-videos";
+import {
+  storiesEnabled,
+  wake,
+  stopRender,
+} from "~/server/services/story-dispatch";
+import { storySettings } from "~/server/services/story-agent";
+import { projectTimeline } from "../../../../renderer/template.mjs";
+
+function conflict(
+  message = "This video changed. Refresh and try again.",
+): never {
+  throw new TRPCError({ code: "CONFLICT", message });
+}
+const enabled = protectedProcedure.use(({ next }) => {
+  if (!storiesEnabled()) throw new TRPCError({ code: "NOT_FOUND" });
+  return next();
+});
+const target = z.object({
+  projectId: z.uuid(),
+  revision: z.int().nonnegative(),
+});
+const scene = storyboard.shape.scenes.element;
+const change = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("scene"),
+    id: z.uuid(),
+    description: scene.shape.description,
+    personIds: scene.shape.personIds,
+    crop: scene.shape.crop,
+  }),
+  z.object({
+    type: z.literal("remove"),
+    personId: z.uuid(),
+    referenceId: z.uuid(),
+  }),
+  z.object({ type: z.literal("swap"), id: z.uuid(), other: z.uuid() }),
+]);
+export const storiesRouter = createTRPCRouter({
+  state: protectedProcedure
+    .input(z.object({ memoId: z.uuid(), projectId: z.uuid().optional() }))
+    .query(async ({ ctx, input }) => {
+      const store = storyVideos(ctx.user.id);
+      const ids = await store.list(input.memoId);
+      if (!storiesEnabled() && !ids.length) return null;
+      const id =
+        input.projectId && ids.includes(input.projectId)
+          ? input.projectId
+          : ids[0];
+      const video = id ? await store.get(id) : null;
+      const jobs = video ? await store.jobs(video.id) : [];
+      return {
+        enabled: storiesEnabled(),
+        ids,
+        video,
+        jobs,
+        board: video?.revision
+          ? await store.load(video.id, video.revision)
+          : null,
+      };
+    }),
+  create: enabled
+    .input(
+      settings
+        .pick({ style: true, aspect: true })
+        .extend({ memoId: z.uuid(), requestId: z.uuid() }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const store = storyVideos(ctx.user.id);
+      const video = await store.create(
+        input.memoId,
+        storySettings(input.style, input.aspect),
+        input.requestId,
+      );
+      if (!video)
+        conflict("Choose a ready recording up to three minutes long.");
+      if (!video.revision) {
+        const task = await store.enqueue(
+          {
+            version: 1,
+            projectId: video.id,
+            revision: 0,
+            phase: "plan",
+            idempotencyKey: input.requestId,
+          },
+          true,
+        );
+        if (task) await wake();
+      }
+      return video.id;
+    }),
+  start: enabled
+    .input(
+      target.extend({
+        phase: z.enum(["generate", "plan", "render"]),
+        sceneId: z.uuid().optional(),
+        requestId: z.uuid(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const store = storyVideos(ctx.user.id),
+        video = await store.get(input.projectId);
+      if (!video || video.revision !== input.revision) conflict();
+      const { phase, requestId, sceneId } = input;
+      if (phase === "plan" && video.revision !== 0) conflict();
+      if (phase !== "plan") {
+        const board = await store.load(video.id, video.revision);
+        if (!board) conflict();
+        if (
+          phase === "generate" &&
+          (!sceneId ||
+            video.settings.style !== "illustrated-memories" ||
+            !board.scenes.some((s) => s.id === sceneId) ||
+            selectedReferences(board, sceneId).length > 5)
+        )
+          conflict("Choose a scene with up to five reference photos.");
+        if (phase === "render") {
+          try {
+            projectTimeline(video.settings, board);
+          } catch {
+            conflict("Complete every scene before exporting.");
+          }
+        }
+      }
+      const task = await store.enqueue(
+        {
+          version: 1,
+          projectId: video.id,
+          revision: video.revision,
+          phase,
+          idempotencyKey:
+            phase === "generate" ? sceneId + "." + requestId : requestId,
+        },
+        true,
+      );
+      if (!task)
+        conflict("Another job is active or your daily limit has been reached.");
+      await wake();
+    }),
+  edit: enabled
+    .input(target.extend({ change }))
+    .mutation(async ({ ctx, input }) => {
+      const store = storyVideos(ctx.user.id),
+        video = await store.get(input.projectId);
+      if (!video || video.revision !== input.revision) conflict();
+      const board = await store.load(video.id, video.revision);
+      if (!board) conflict();
+      const edit = input.change;
+      if (edit.type === "remove") {
+        const person = board.people.find((p) => p.id === edit.personId);
+        if (!person?.referenceIds.includes(edit.referenceId)) conflict();
+        person.referenceIds = person.referenceIds.filter(
+          (id) => id !== edit.referenceId,
+        );
+        if (!person.referenceIds.length) {
+          board.people = board.people.filter((p) => p.id !== person.id);
+          for (const s of board.scenes)
+            s.personIds = s.personIds.filter((id) => id !== person.id);
+        }
+      } else {
+        const s = board.scenes.find((s) => s.id === edit.id);
+        if (!s) conflict();
+        if (edit.type === "swap") {
+          const other = board.scenes.find((s) => s.id === edit.other);
+          if (!other || video.settings.style !== "scrapbook") conflict();
+          [s.assetIds, other.assetIds] = [other.assetIds, s.assetIds];
+        } else {
+          s.description = edit.description;
+          s.personIds = edit.personIds;
+          s.crop = edit.crop;
+          if (selectedReferences(board, s.id).length > 5)
+            conflict("Choose up to five reference photos per scene.");
+        }
+      }
+      if (!(await store.save(video.id, video.revision, board))) conflict();
+    }),
+  cancel: protectedProcedure
+    .input(z.uuid())
+    .mutation(async ({ ctx, input }) => {
+      const store = storyVideos(ctx.user.id),
+        task = await store.getJob(input);
+      if (!task || !(await store.cancel(input))) conflict();
+      await stopRender(task);
+    }),
+  remove: protectedProcedure
+    .input(z.uuid())
+    .mutation(async ({ ctx, input }) => {
+      if (!(await storyVideos(ctx.user.id).remove(input))) conflict();
+      await wake();
+    }),
+});

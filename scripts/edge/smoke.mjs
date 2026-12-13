@@ -24,6 +24,10 @@ let completions = 0;
 const json = (body, status = 200) => Response.json(body, { status });
 const outbound = async (request) => {
   const url = new URL(request.url);
+  if(url.hostname==='renderer.invalid' && url.pathname==='/private/wake') {
+    assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
+    return json({},202);
+  }
   if (url.hostname === 'harakumo.com') {
     assert.equal(request.headers.get('authorization'), url.pathname.startsWith('/api/auth-pools/') ? 'Bearer synthetic-auth-secret' : 'Bearer synthetic-project-key');
     const body = await request.json();
@@ -81,7 +85,7 @@ const outbound = async (request) => {
   }
   throw new Error(`Unexpected outbound request: ${request.method} ${url.origin}${url.pathname}`);
 };
-const mf = new Miniflare({ modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound });
+const mf = new Miniflare({ modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { STORY_VIDEOS_ENABLED:'1', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound });
 const base = 'https://voicememo.test';
 let cookie = `memo_account=${token}`;
 const dispatch = (path, init = {}) => mf.dispatchFetch(base + path, init);
@@ -126,6 +130,28 @@ try {
   const ready = await rpc('memos.confirmUpload', { memoId: id }, true);
   assert.equal(ready.status, 200, JSON.stringify(ready)); assert.equal(ready.data.status, 'ready'); assert.equal(ready.data.mood, 'hopeful');
   assert.equal((await rpc('memos.byId', { id })).data.transcript, transcript);
+  const requestId = randomUUID();
+  const creation = { memoId: id, style: 'caption-story', aspect: 'portrait', requestId };
+  assert.equal((await rpc('stories.create', creation, true, false)).status, 401);
+  assert.equal((await dispatch('/api/story/advance', {method:'POST'})).status, 404);
+  for(let attempt=0;attempt<2;attempt++) assert.equal((await rpc('stories.create', creation, true)).data, requestId);
+  const storyState = async () => (await rpc('stories.state', {memoId:id})).data;
+  const queued = await storyState();
+  assert.equal(queued.jobs.length,1);
+  assert.equal(queued.jobs[0].state,'queued');
+  assert.equal((await rpc('stories.cancel', queued.jobs[0].id,true)).status,200);
+  assert.equal((await storyState()).jobs[0].state,'cancelled');
+  const sceneId = randomUUID();
+  const board = {version:1,durationMs:1000,people:[],captions:[{startMs:0,endMs:900,text:'Hello'}],scenes:[{id:sceneId,startMs:0,endMs:1000,description:'Garden',personIds:[],assetIds:[]}]};
+  db.prepare('INSERT INTO story_revisions(project_id,revision,storyboard_json) VALUES(?,1,?)').run(requestId,JSON.stringify(board));
+  const change = {projectId:requestId,revision:1,change:{type:'scene',id:sceneId,description:'Alpine garden',personIds:[]}};
+  assert.equal((await rpc('stories.edit',change,true)).status,200);
+  assert.equal((await rpc('stories.edit',change,true)).status,409);
+  assert.equal((await storyState()).board.scenes[0].description,'Alpine garden');
+  assert.equal((await rpc('stories.start',{projectId:requestId,revision:2,phase:'render',requestId:randomUUID()},true)).status,200);
+  assert.equal((await storyState()).jobs[0].phase,'render');
+  assert.equal((await rpc('stories.remove',requestId,true)).status,200);
+  assert.equal((await storyState()).video,null);
   assert.equal((await rpc('memos.list', { search: 'Harakumo' })).data.memos.length, 1);
   const old = randomUUID();
   db.prepare('INSERT INTO memos (id,owner_id,created_at,updated_at,status,audio_key,audio_bytes,audio_content_type,duration_ms,transcript,title) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(old,'alice','2026-11-29T10:00:00.000Z','2026-11-29T10:00:00.000Z','ready','old/audio.webm',10,'audio/webm',47000,transcript,'Old memo'); objects.set('old/audio.webm', new TextEncoder().encode('abcdefghij'));

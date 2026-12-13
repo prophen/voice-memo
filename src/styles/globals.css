@@ -2338,3 +2338,19 @@ body:has(.login-main) {
   display: flex;
   justify-content: flex-end;
 }
+
+.story-studio, .story-studio form, .story-studio fieldset {
+  display: grid;
+  min-width: 0;
+  gap: .85rem;
+  overflow-wrap: anywhere;
+}
+.story-studio :is(summary,legend) { font-weight: 700; padding-block: .65rem; }
+.story-studio summary { cursor: pointer; }
+.story-studio :is(form,fieldset) { margin-block: .7rem; }
+.story-studio fieldset fieldset { border-top: 1px solid var(--cream-300); }
+.story-studio :is(input,select,textarea) { max-width: 100%; accent-color: var(--amber-700); }
+.story-studio :is(select,textarea,input:not([type])) { padding: .65rem; border: 1px solid var(--amber-600); border-radius: var(--r-ctl); }
+.story-studio textarea { width: 100%; min-height: 5rem; display: block; }
+.story-studio :is(video,.scene-image) { max-height: 60vh; width: 100%; object-fit: contain; border-radius: var(--r-ctl); margin: .5rem auto; }
+.story-studio .btn { justify-self: start; white-space: normal; }

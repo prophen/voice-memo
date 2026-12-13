@@ -1,0 +1,60 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vitest";
+import { StoryVideo } from "~/components/story-video";
+const state = vi.hoisted(() => ({ data: null as unknown }));
+vi.mock("~/trpc/react", () => {
+  const mutation = { useMutation: () => ({}) };
+  return {
+    api: {
+      useUtils: () => ({}),
+      stories: {
+        state: { useQuery: () => state },
+        create: mutation,
+        start: mutation,
+        edit: mutation,
+        remove: mutation,
+        cancel: mutation,
+      },
+    },
+  };
+});
+const render = () =>
+  renderToStaticMarkup(
+    createElement(StoryVideo, { memoId: "memo", audioUrl: "/audio" }),
+  );
+it("shows private review, pending work and previous exports without offering an incomplete export", () => {
+  expect(render()).toBe("");
+  const video = {
+    id: "id",
+    revision: 2,
+    settings: { style: "illustrated-memories", aspect: "portrait" },
+  };
+  const scene = {
+    id: "first",
+    description: "Garden",
+    startMs: 0,
+    endMs: 1000,
+    assetIds: [] as string[],
+    personIds: [],
+  };
+  const data = {
+    video,
+    ids: ["id"],
+    enabled: true,
+    board: { people: [], scenes: [scene], captions: [] },
+    jobs: [{ revision: 1, output: {}, state: "succeeded", id: "old" }],
+  };
+  state.data = data;
+  expect(render()).toContain("Earlier export");
+  expect(render()).not.toContain("Export MP4");
+  expect(render()).toContain("I have permission");
+  scene.assetIds.push("photo");
+  expect(render()).toContain("Export MP4");
+  state.data = {
+    ...data,
+    jobs: [{ phase: "render", state: "queued", revision: 2 }],
+  };
+  expect(render()).toContain("Exporting video");
+  expect(render()).toContain("Cancel");
+});

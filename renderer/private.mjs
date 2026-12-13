@@ -31,13 +31,28 @@ export async function privateMedia(req, env, runner) {
     return new Response(null, { status: 204 });
   }
   if (req.method === "GET") {
-    const obj = await env.OUTPUT.get(key);
+    const range =
+      kind === "video" &&
+      req.headers.get("range")?.match(/^bytes=(\d+)-(\d+)$/);
+    const offset = range ? Number(range[1]) : 0;
+    const length = range ? Number(range[2]) - offset + 1 : 0;
+    const obj = await env.OUTPUT.get(
+      key,
+      range ? { range: { offset, length } } : undefined,
+    );
     if (!obj) return new Response(null, { status: 404 });
     return new Response(obj.body, {
+      status: range ? 206 : 200,
       headers: {
         "cache-control": "private, no-store",
         "content-type": kind === "video" ? "video/mp4" : "image/jpeg",
-        "content-length": String(obj.size),
+        "content-length": String(range ? length : obj.size),
+        ...(range
+          ? {
+              "content-range":
+                "bytes " + offset + "-" + range[2] + "/" + obj.size,
+            }
+          : {}),
       },
     });
   }
