@@ -1,0 +1,319 @@
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import * as video from "~/lib/story-video";
+import { storyVideos } from "~/server/services/story-videos";
+
+let db: DatabaseSync;
+vi.mock("~/server/db", () => ({
+  query: (sql: string, params: string[]) => db.prepare(sql).all(...params),
+}));
+const alice = storyVideos("alice"),
+  bob = storyVideos("bob");
+const memoId = crypto.randomUUID();
+const settings = {
+  version: 1,
+  style: "illustrated-memories",
+  aspect: "portrait",
+  skillVersion: "1",
+  templateVersion: "2",
+  plannerModel: "planner-v1",
+  imageModel: "images-v1",
+} as const;
+const scene = {
+  id: crypto.randomUUID(),
+  startMs: 0,
+  endMs: 1000,
+  description: "Garden",
+  assetIds: [],
+  personIds: [],
+};
+const caption = { startMs: 50, endMs: 900, text: "Hello" };
+const board = {
+  version: 1 as const,
+  durationMs: 1000,
+  scenes: [scene],
+  captions: [caption],
+  people: [],
+};
+const photo = {
+  version: 1,
+  id: crypto.randomUUID(),
+  kind: "photo",
+  mime: "image/jpeg",
+  bytes: 512,
+  width: 640,
+  height: 480,
+} as const;
+const output = {
+  version: 1,
+  id: crypto.randomUUID(),
+  mime: "video/mp4",
+  bytes: 1234,
+  durationMs: 1000,
+  width: 1080,
+  height: 1920,
+  fps: 30,
+} as const;
+const success = { state: "succeeded", output } as const;
+const usage = {
+  version: 1 as const,
+  eventId: crypto.randomUUID(),
+  model: null,
+  inputTokens: 0,
+  outputTokens: 0,
+  images: 0,
+  elapsedMs: 300,
+  costMicros: null,
+};
+function migration(name: string) {
+  return readFileSync("migrations/" + name + ".sql", "utf8");
+}
+beforeEach(() => {
+  db = new DatabaseSync(":memory:");
+  db.exec(migration("001_initial"));
+  db.exec("ALTER TABLE memos ADD COLUMN owner_id TEXT");
+  for (const name of ["002_accounts", "003_delight", "004_model_usage"])
+    db.exec(migration(name));
+  db.prepare(
+    `INSERT INTO memos(id,owner_id,created_at,updated_at,status,audio_key,duration_ms,transcript)
+ VALUES(?,'alice','v1','v1','ready','original',1000,'Hello')`,
+  ).run(memoId);
+  // Exercise the runner's statement boundaries and retry after partial application.
+  const sql = migration("005_story_videos");
+  for (const statement of sql
+    .split(/;(?=\s*(?:CREATE|--|$))/)
+    .filter((s) => s.trim()))
+    db.prepare(statement).run();
+  db.exec(sql);
+});
+afterEach(() => {
+  db.close();
+  vi.useRealTimers();
+});
+async function draft() {
+  const project = await alice.create(memoId, settings);
+  expect(project).toMatchObject({
+    revision: 0,
+    sourceRevision: "v1",
+    durationMs: 1000,
+  });
+  return project!.id;
+}
+async function renderJob() {
+  const projectId = await draft();
+  expect(await alice.save(projectId, 0, board)).toBe(1);
+  const request = {
+    version: 1,
+    phase: "render",
+    projectId,
+    revision: 1,
+    idempotencyKey: "export-1",
+  } as const;
+  const job = await alice.enqueue(request);
+  return { request, id: job!.id, projectId };
+}
+
+it("leaves existing recordings intact and rejects unknown or excessive durations", async () => {
+  expect(db.prepare("SELECT * FROM story_projects").all()).toEqual([]);
+  expect(db.prepare("SELECT audio_key FROM memos").get()?.audio_key).toBe(
+    "original",
+  );
+  for (const ms of [null, 0, 180001]) {
+    db.prepare("UPDATE memos SET duration_ms=?").run(ms);
+    await expect(alice.create(memoId, settings)).rejects.toThrow();
+  }
+  db.exec("UPDATE memos SET duration_ms=180000");
+  expect(await alice.create(memoId, settings)).toMatchObject({
+    durationMs: 180000,
+  });
+});
+it("rejects invalid timelines, versions, references and excessive manifests", () => {
+  for (const changes of [
+    { version: 2 },
+    { scenes: [] },
+    { scenes: [{ ...scene, endMs: 999 }] },
+    { captions: [caption, caption] },
+    { captions: [{ ...caption, endMs: 1001 }] },
+    { scenes: [{ ...scene, personIds: [crypto.randomUUID()] }] },
+    {
+      durationMs: 61000,
+      scenes: Array.from({ length: 61 }, (_, i) => ({
+        ...scene,
+        id: crypto.randomUUID(),
+        startMs: i * 1000,
+        endMs: (i + 1) * 1000,
+      })),
+    },
+  ]) {
+    expect(video.storyboard.safeParse({ ...board, ...changes }).success).toBe(
+      false,
+    );
+  }
+  for (const changes of [
+    { url: "https://example.org" },
+    { bytes: 20971521 },
+    { mime: "image/svg+xml" },
+  ])
+    expect(video.asset.safeParse({ ...photo, ...changes }).success).toBe(false);
+});
+it("isolates projects, assets, revisions, jobs and usage by owner", async () => {
+  const { id, projectId, request } = await renderJob();
+  expect(await bob.create(memoId, settings)).toBeNull();
+  expect(await bob.get(projectId)).toBeNull();
+  expect(await bob.load(projectId, 1)).toBeNull();
+  expect(await bob.save(projectId, 1, board)).toBeNull();
+  expect(await bob.registerAsset(projectId, 1, photo)).toBe(false);
+  expect(await alice.registerAsset(projectId, 1, photo)).toBe(true);
+  expect(await bob.assets(projectId)).toEqual([]);
+  expect(await bob.enqueue(request)).toBeNull();
+  expect(await bob.getJob(id)).toBeNull();
+  expect(await bob.claim(id)).toBeNull();
+  await alice.claim(id);
+  expect(await bob.heartbeat(id, 1)).toBe(false);
+  expect(await bob.recordUsage(id, 1, usage)).toBe(false);
+  expect(await bob.finish(id, 1, success)).toBe(false);
+  expect(await bob.cancel(id)).toBe(false);
+  expect(await bob.remove(projectId)).toBe(false);
+  expect(await alice.getJob(id)).toMatchObject({ state: "running" });
+});
+it("binds permission-confirmed private references to the assigned person and project", async () => {
+  const id = await draft(),
+    other = await draft();
+  const person = {
+    id: crypto.randomUUID(),
+    label: "Sam",
+    permissionConfirmed: true as const,
+    referenceIds: [photo.id],
+  };
+  const reference = {
+    ...photo,
+    kind: "reference",
+    personId: person.id,
+    permissionConfirmed: true,
+  } as const;
+  const assigned = {
+    ...board,
+    people: [person],
+    scenes: [{ ...scene, personIds: [person.id] }],
+  };
+  expect(
+    video.asset.safeParse({ ...reference, permissionConfirmed: false }).success,
+  ).toBe(false);
+  await alice.registerAsset(id, 0, reference);
+  await expect(alice.save(other, 0, assigned)).rejects.toThrow(
+    "Invalid person",
+  );
+  await expect(
+    alice.save(id, 0, {
+      ...board,
+      scenes: [{ ...scene, assetIds: [photo.id] }],
+    }),
+  ).rejects.toThrow("Invalid scene");
+  expect(await alice.save(id, 0, assigned)).toBe(1);
+  expect(await alice.load(id, 1)).toEqual(assigned);
+});
+it("allows one concurrent edit and fences obsolete jobs", async () => {
+  const { projectId, id, request } = await renderJob();
+  await alice.claim(id);
+  const edit = { ...board, scenes: [{ ...scene, description: "New" }] };
+  expect(
+    await Promise.all([
+      alice.save(projectId, 1, edit),
+      alice.save(projectId, 1, edit),
+    ]),
+  ).toEqual([2, null]);
+  expect(await alice.load(projectId, 1)).toEqual(board);
+  expect(await alice.load(projectId, 2)).toEqual(edit);
+  expect(await alice.getJob(id)).toMatchObject({ state: "cancelled" });
+  expect(await alice.finish(id, 1, success)).toBe(false);
+  expect(await alice.enqueue(request)).toBeNull();
+  expect(await alice.registerAsset(projectId, 1, photo)).toBe(false);
+});
+it("deduplicates requests and metering, fences expired attempts and stores one matching render", async () => {
+  vi.useFakeTimers();
+  const { id, request } = await renderJob();
+  expect(await alice.enqueue(request)).toMatchObject({ id });
+  expect(await alice.claim(id)).toMatchObject({ attempt: 1 });
+  expect(await alice.claim(id)).toBeNull();
+  vi.advanceTimersByTime(61000);
+  expect(await alice.finish(id, 1, success)).toBe(false);
+  expect(await alice.claim(id)).toMatchObject({ attempt: 2 });
+  expect(await alice.heartbeat(id, 1)).toBe(false);
+  expect(await alice.heartbeat(id, 2)).toBe(true);
+  expect(await alice.recordUsage(id, 2, usage)).toBe(true);
+  expect(await alice.recordUsage(id, 2, usage)).toBe(false);
+  expect(await alice.finish(id, 1, success)).toBe(false);
+  expect(
+    await alice.finish(id, 2, {
+      ...success,
+      output: { ...output, durationMs: 990 },
+    }),
+  ).toBe(false);
+  expect(await alice.finish(id, 2, success)).toBe(true);
+  expect(await alice.finish(id, 2, success)).toBe(false);
+  expect(await alice.cancel(id)).toBe(false);
+  expect(await alice.getJob(id)).toMatchObject({ state: "succeeded", output });
+});
+it("invalidates work on transcript change but leaves text sharing independent", async () => {
+  const { projectId, id } = await renderJob();
+  db.exec("UPDATE memos SET share_token='public'");
+  expect(await alice.get(projectId)).toMatchObject({ revision: 1 });
+  db.exec("UPDATE memos SET transcript='Changed'");
+  expect(await alice.get(projectId)).toBeNull();
+  expect(await alice.claim(id)).toBeNull();
+  expect(await alice.save(projectId, 1, board)).toBeNull();
+});
+it.each(["memo", "project"])(
+  "cancels jobs and queues cleanup on %s deletion, including late callbacks",
+  async (kind) => {
+    const { projectId, id, request } = await renderJob();
+    await alice.registerAsset(projectId, 1, photo);
+    await alice.claim(id);
+    const queued = await alice.enqueue({ ...request, idempotencyKey: "next" });
+    if (kind === "memo") db.exec("DELETE FROM memos");
+    else expect(await alice.remove(projectId)).toBe(true);
+    expect(await alice.finish(id, 1, success)).toBe(false);
+    expect(await alice.claim(queued!.id)).toBeNull();
+    expect(await alice.getJob(id)).toBeNull();
+    expect(await alice.enqueue(request)).toBeNull();
+    expect(await alice.remove(projectId)).toBe(false);
+    expect(db.prepare("SELECT state FROM story_jobs").all()).toEqual([
+      { state: "cancelled" },
+      { state: "cancelled" },
+    ]);
+    expect(
+      db.prepare("SELECT owner_id,project_id FROM story_cleanup").all(),
+    ).toEqual([{ owner_id: "alice", project_id: projectId }]);
+    for (const table of ["story_projects", "story_revisions", "story_assets"])
+      expect(db.prepare("SELECT * FROM " + table).all()).toEqual([]);
+  },
+);
+
+it("limits the project inventory even across storyboard revisions", async () => {
+  const id = await draft();
+  for (let i = 0; i < video.maxAssets; i++) {
+    expect(
+      await alice.registerAsset(id, 0, { ...photo, id: crypto.randomUUID() }),
+    ).toBe(true);
+  }
+  await alice.save(id, 0, board);
+  expect(await alice.registerAsset(id, 1, photo)).toBe(false);
+});
+it("retains only safe failure codes and rejects late updates after cancellation", async () => {
+  const { id, request } = await renderJob();
+  await alice.claim(id);
+  expect(await alice.finish(id, 1, { state: "failed", error: "timeout" })).toBe(
+    true,
+  );
+  expect(await alice.getJob(id)).toMatchObject({
+    state: "failed",
+    error: "timeout",
+    output: null,
+  });
+  expect(await alice.claim(id)).toBeNull();
+  const retry = await alice.enqueue({ ...request, idempotencyKey: "retry" });
+  await alice.claim(retry!.id);
+  expect(await alice.cancel(retry!.id)).toBe(true);
+  expect(await alice.finish(retry!.id, 1, success)).toBe(false);
+});
