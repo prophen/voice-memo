@@ -15,7 +15,7 @@ export function mediaRequest(path: string, options: RequestInit = {}) {
     headers,
     redirect: "error",
     cache: "no-store",
-    signal: AbortSignal.timeout(90000),
+    signal: options.signal ?? AbortSignal.timeout(90000),
   });
 }
 

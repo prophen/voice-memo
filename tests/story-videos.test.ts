@@ -88,6 +88,7 @@ beforeEach(() => {
   db.exec(sql);
   db.exec(migration("007_story_media"));
   db.exec(migration("008_story_limits"));
+  db.exec(migration("009_story_dispatch"));
 });
 afterEach(() => {
   db.close();
@@ -435,4 +436,29 @@ it("reserves one image operation per live owner job and limits regeneration", as
     expect(await reserveImage("alice", job!, scene.id)).toBe(false);
     await alice.cancel(job!.id);
   }
+});
+
+it("publishes the revision and job atomically and refuses stale, duplicate or foreign results", async () => {
+  const projectId = await draft();
+  const input = {
+    version: 1,
+    projectId,
+    revision: 0,
+    phase: "plan",
+    idempotencyKey: "plan",
+  } as const;
+  const task = await alice.enqueue(input, true);
+  expect(
+    await alice.enqueue({ ...input, idempotencyKey: "other" }, true),
+  ).toBeNull();
+  expect(await alice.enqueue(input, true)).toMatchObject({ id: task!.id });
+  const running = await alice.claim(task!.id);
+  expect(await bob.publish(running!, board)).toBe(false);
+  expect(await alice.publish(running!, board)).toBe(true);
+  expect(await alice.getJob(task!.id)).toMatchObject({ state: "succeeded" });
+  expect(await alice.publish(running!, board)).toBe(false);
+  expect(await alice.load(projectId, 1)).toEqual(board);
+  expect(await alice.list(memoId)).toEqual([projectId]);
+  expect(await bob.list(memoId)).toEqual([]);
+  expect(await bob.jobs(projectId)).toEqual([]);
 });

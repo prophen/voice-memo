@@ -173,3 +173,58 @@ test("all six layouts share pinned timing and omit reference originals, labels a
       if (style !== "caption-story") assert.throws(() => template(track, {}));
     }
 });
+test("private submission isolates projects and removes staged audio on cancellation", async () => {
+  const { dispatch, prepareStory } = await import("./dispatch.mjs");
+  const { projectTimeline } = await import("./template.mjs");
+  const track = projectTimeline(
+    {
+      style: "caption-story",
+      aspect: "portrait",
+      templateVersion: "1",
+      skillVersion: "1",
+    },
+    {
+      durationMs: 1000,
+      scenes: [
+        { id: crypto.randomUUID(), assetIds: [], startMs: 0, endMs: 1000 },
+      ],
+      captions: [{ text: "Hello", startMs: 0, endMs: 900 }],
+    },
+  );
+  const data = new FormData();
+  data.set("audio", new Blob(["original"]));
+  data.set("revision", "2");
+  data.set("timeline", JSON.stringify(track));
+  const r = runner(),
+    p = crypto.randomUUID(),
+    files = new Map();
+  const env = {
+    OUTPUT: {
+      put: (k, v) => files.set(k, new Response(v)),
+      get: (k) => files.get(k),
+      delete: async (keys) => [keys].flat().forEach((k) => files.delete(k)),
+    },
+  };
+  r.env = env;
+  const send = (method, project = p) =>
+    dispatch(
+      new Request("https://example.org/", {
+        method,
+        headers: { "content-length": "1200" },
+        body: method === "POST" ? data : undefined,
+      }),
+      env,
+      r,
+      project,
+      input.id,
+    );
+  assert.equal((await send("POST")).status, 202);
+  assert.equal((await send("GET", crypto.randomUUID())).status, 404);
+  assert.equal((await send("POST")).status, 200);
+  const form = await prepareStory(env.OUTPUT, await r.status(input.id));
+  assert.equal(await form.get("audio").text(), "original");
+  await send("DELETE");
+  await r.tick(input.id);
+  assert.equal((await r.status(input.id)).state, "cancelled");
+  assert.equal(files.size, 0);
+});

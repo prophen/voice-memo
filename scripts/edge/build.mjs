@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { build } from 'esbuild';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
@@ -51,7 +53,8 @@ for (const name of clientFiles.filter((name) => name.endsWith('.js'))) {
   const text = await readFile(resolve(root, '.edge-ui/assets', name), 'utf8');
   if (/OPENAI_API_KEY|HARAKUMO_API_KEY|node:async_hooks|server\/openai/.test(text)) throw new Error('Server code found in client bundle');
 }
-await mkdir(resolve(root, '.git/deployment/edge'), { recursive: true });
-await writeFile(resolve(root, '.git/deployment/edge/metafile.json'), JSON.stringify(result.metafile, null, 2));
-await writeFile(resolve(root, '.git/deployment/edge/manifest.json'), JSON.stringify({ bytes: worker.length, modules: 1, sha256: createHash('sha256').update(worker).digest('hex'), assets: Object.keys(assets) }, null, 2));
+const gitDir = existsSync('.git') ? execFileSync('git', ['rev-parse', '--absolute-git-dir'], {encoding:'utf8'}).trim() : resolve(root, '.git');
+await mkdir(resolve(gitDir, 'deployment/edge'), { recursive: true });
+await writeFile(resolve(gitDir, 'deployment/edge/metafile.json'), JSON.stringify(result.metafile, null, 2));
+await writeFile(resolve(gitDir, 'deployment/edge/manifest.json'), JSON.stringify({ bytes: worker.length, modules: 1, sha256: createHash('sha256').update(worker).digest('hex'), assets: Object.keys(assets) }, null, 2));
 console.log(`Edge artifact: ${worker.length.toLocaleString()} bytes, 1 module, ${Object.keys(assets).length} embedded assets. Secret scans passed. No deployment performed.`);

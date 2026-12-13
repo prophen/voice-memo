@@ -1,9 +1,24 @@
+import { outputKey, prepareStory, removeInputs } from "./dispatch.mjs";
 import { Container } from "@cloudflare/containers";
 import { privateMedia } from "./private.mjs";
 import { manifest } from "./fixture.mjs";
 const key = (id) => "benchmarks/" + id + ".mp4";
 const missing = () => new Response(null, { status: 404 });
+async function advance(env) {
+  if (!env.APP_JOB_SECRET || !env.APP_ORIGIN) return;
+  const origin = new URL(env.APP_ORIGIN);
+  if (origin.protocol !== "https:") throw Error("Invalid app origin");
+  const result = await fetch(origin.origin + "/api/story/advance", {
+    method: "POST",
+    redirect: "error",
+    headers: { authorization: "Bearer " + env.APP_JOB_SECRET },
+  });
+  if (!result.ok) throw Error("Story dispatcher unavailable");
+}
 const worker = {
+  async scheduled(_controller, env, ctx) {
+    ctx.waitUntil(advance(env));
+  },
   async fetch(req, env, ctx) {
     const token = req.headers.get("authorization") ?? "";
     const encode = (s) => new TextEncoder().encode(s);
@@ -18,6 +33,10 @@ const worker = {
     )
       return missing();
     const runner = ctx.exports.Renderer.getByName("benchmark");
+    if (path === "/private/wake" && req.method === "POST") {
+      ctx.waitUntil(advance(env));
+      return new Response(null, { status: 202 });
+    }
     if (privatePath) return privateMedia(req, env, runner);
     if (req.method === "POST" && path === "/jobs") {
       if (
@@ -32,7 +51,7 @@ const worker = {
     const match = path.match(/^\/jobs\/([0-9a-f-]{36})(\/output)?$/);
     if (req.method !== "GET" || !match) return missing();
     const job = await runner.status(match[1]);
-    if (!job) return missing();
+    if (!job || job.projectId) return missing();
     if (!match[2])
       return Response.json(job, { headers: { "cache-control": "no-store" } });
     if (job.state !== "succeeded") return missing();
@@ -61,11 +80,21 @@ export class Renderer extends Container {
   async status(id) {
     return this.ctx.storage.get("job:" + id);
   }
+  async cancelStory(projectId, id) {
+    const active = await this.ctx.storage.get("active");
+    if (!active || (id && active !== id)) return;
+    const job = await this.status(active);
+    if (job.projectId !== projectId) return;
+    await this.ctx.storage.put("cancel:" + active, true);
+    await this.destroy().catch(() => {});
+  }
   async submit(input) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const existing = await this.status(input.id);
       if (existing)
-        return existing.aspect === input.aspect
+        return existing.aspect === input.aspect &&
+          existing.projectId === input.projectId &&
+          existing.revision === input.revision
           ? Response.json(existing)
           : new Response(null, { status: 409 });
       if (await this.ctx.storage.get("active"))
@@ -85,19 +114,22 @@ export class Renderer extends Container {
     let stage = job.state === "queued" ? "startup" : "poll";
     try {
       if (Date.now() - job.started > 600000) throw Error("timeout");
+      if (await this.ctx.storage.get("cancel:" + id)) throw Error("cancelled");
       const first = job.state === "queued";
       const response = await this.containerFetch(
-        "http://renderer/",
+        job.projectId && first ? "http://renderer/story" : "http://renderer/",
         first
           ? {
               method: "POST",
-              body: JSON.stringify(
-                manifest.parse(
-                  Object.fromEntries(
-                    Object.keys(manifest.shape).map((k) => [k, job[k]]),
+              body: job.projectId
+                ? await prepareStory(this.env.OUTPUT, job)
+                : JSON.stringify(
+                    manifest.parse(
+                      Object.fromEntries(
+                        Object.keys(manifest.shape).map((k) => [k, job[k]]),
+                      ),
+                    ),
                   ),
-                ),
-              ),
             }
           : {},
       );
@@ -128,9 +160,13 @@ export class Renderer extends Container {
         }
         if (offset !== bytes.length) throw Error("incomplete");
         stage = "storage";
-        await this.env.OUTPUT.put(key(id), bytes, {
-          httpMetadata: { contentType: "video/mp4" },
-        });
+        await this.env.OUTPUT.put(
+          job.projectId ? outputKey(job) : key(id),
+          bytes,
+          {
+            httpMetadata: { contentType: "video/mp4" },
+          },
+        );
         job.state = "succeeded";
       } else {
         job.state = "running";
@@ -146,7 +182,14 @@ export class Renderer extends Container {
         job.error = Date.now() - job.started > 600000 ? "timeout" : stage;
       }
     }
-    if (["succeeded", "failed"].includes(job.state)) {
+    if (await this.ctx.storage.get("cancel:" + id)) {
+      job.state = "cancelled";
+      if (job.projectId) await this.env.OUTPUT.delete(outputKey(job));
+      await this.ctx.storage.delete("cancel:" + id);
+    }
+    if (["succeeded", "failed", "cancelled"].includes(job.state)) {
+      if (job.projectId)
+        await removeInputs(this.env.OUTPUT, job).catch(() => {});
       job.elapsedMs = Date.now() - job.started;
       await this.destroy().catch(() => {});
       await this.ctx.storage.put("job:" + id, job);

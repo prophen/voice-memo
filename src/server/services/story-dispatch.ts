@@ -1,0 +1,179 @@
+import "server-only";
+import { z } from "zod";
+import type { job } from "~/lib/story-video";
+import { projectTimeline } from "../../../renderer/template.mjs";
+import { query } from "../db";
+import { runtimeEnv } from "../runtime";
+import { mediaRequest } from "./story-media";
+import { storyVideos } from "./story-videos";
+import { getMemo } from "./memos";
+import { alignStory } from "./story-alignment";
+import { planStory } from "./story-agent";
+import { generateScene } from "./story-images";
+import { readAudio } from "./storage";
+
+type Job = z.infer<typeof job>;
+export const storiesEnabled = () => runtimeEnv("STORY_VIDEOS_ENABLED") === "1";
+export async function wake() {
+  await mediaRequest("/private/wake", {
+    method: "POST",
+    signal: AbortSignal.timeout(3000),
+  }).catch(() => undefined);
+}
+export async function stopRender(task: Job) {
+  if (task.phase === "render")
+    await mediaRequest("/private/" + task.projectId + "/render/" + task.id, {
+      method: "DELETE",
+    }).catch(() => undefined);
+}
+const remote = z.object({
+  id: z.uuid(),
+  projectId: z.uuid(),
+  revision: z.int(),
+  aspect: z.enum(["portrait", "landscape"]),
+  durationMs: z.int(),
+  state: z.enum(["queued", "running", "failed", "cancelled", "succeeded"]),
+  metrics: z.object({ bytes: z.int().positive() }).optional(),
+});
+async function exportVideo(ownerId: string, task: Job) {
+  const store = storyVideos(ownerId);
+  const project = await store.get(task.projectId);
+  const board = await store.load(task.projectId, task.revision);
+  if (!project || !board || project.revision !== task.revision)
+    throw Error("Stale export");
+  const path = "/private/" + project.id + "/render/" + task.id;
+  let status = await mediaRequest(path);
+  if (status.status === 404) {
+    const track = projectTimeline(project.settings, board);
+    const assets = await store.assets(project.id);
+    for (const scene of track.scenes) {
+      if (
+        scene.image &&
+        !assets.some((a) => a.id === scene.image && a.kind !== "reference")
+      )
+        throw Error("Missing visual");
+    }
+    const memo = await getMemo(project.memoId, ownerId);
+    if (memo.updated_at !== project.sourceRevision) throw Error("Stale source");
+    const bytes = await readAudio(memo.audio_key, memo.audio_bytes);
+    const form = new FormData();
+    form.set("timeline", JSON.stringify(track));
+    form.set("revision", String(task.revision));
+    form.set(
+      "audio",
+      new Blob([new Uint8Array(bytes)], { type: memo.audio_content_type }),
+      "original",
+    );
+    if ((await store.getJob(task.id))?.state !== "running") return;
+    status = await mediaRequest(path, { method: "POST", body: form });
+  }
+  if (status.status === 409) return store.defer(task, 30000);
+  if (!status.ok) throw Error("Renderer unavailable");
+  const state = remote.parse(await status.json());
+  if (
+    state.id !== task.id ||
+    state.projectId !== project.id ||
+    state.revision !== task.revision ||
+    state.durationMs !== project.durationMs ||
+    state.aspect !== project.settings.aspect
+  )
+    throw Error("Invalid renderer response");
+  if (state.state === "queued" || state.state === "running")
+    return store.defer(task, 15000);
+  if (state.state !== "succeeded" || !state.metrics)
+    throw Error("Render failed");
+  const portrait = state.aspect === "portrait";
+  await store.finish(task.id, task.attempt, {
+    state: "succeeded",
+    output: {
+      version: 1,
+      id: task.id,
+      mime: "video/mp4",
+      bytes: state.metrics.bytes,
+      durationMs: state.durationMs,
+      fps: 30,
+      width: portrait ? 1080 : 1920,
+      height: portrait ? 1920 : 1080,
+    },
+  });
+}
+async function perform(ownerId: string, task: Job) {
+  const store = storyVideos(ownerId);
+  const project = await store.get(task.projectId);
+  if (!project || project.revision !== task.revision) return;
+  if (task.phase === "render") return exportVideo(ownerId, task);
+  if (task.phase === "generate")
+    return store.publish(task, await generateScene(ownerId, task));
+  const aligned = await alignStory(
+    ownerId,
+    project.memoId,
+    project.sourceRevision,
+  );
+  if (task.phase === "align")
+    return store.finish(task.id, task.attempt, { state: "succeeded" });
+  const [reserved] = await query(
+    `INSERT INTO story_paid_steps(job_id,phase)
+ SELECT id,'plan' FROM story_jobs WHERE owner_id=? AND id=? AND attempt=? AND state='running' AND lease_until_ms>?
+ ON CONFLICT DO NOTHING RETURNING job_id`,
+    [ownerId, task.id, task.attempt, Date.now()],
+  );
+  if (!reserved) throw Error("Planning already attempted");
+  const memo = await getMemo(project.memoId, ownerId);
+  const started = Date.now();
+  const result = await planStory(
+    ownerId,
+    project.settings,
+    { captions: aligned.captions, durationMs: aligned.durationMs, people: [] },
+    memo.summary ?? "",
+  );
+  await store.recordUsage(task.id, task.attempt, {
+    version: 1,
+    eventId: task.id,
+    model: project.settings.plannerModel,
+    inputTokens: result.inputTokens,
+    outputTokens: result.outputTokens,
+    images: 0,
+    costMicros: null,
+    elapsedMs: Date.now() - started,
+  });
+  return store.publish(task, result.board);
+}
+
+export async function advanceStory() {
+  if (!storiesEnabled()) return;
+  // Internal scheduler only. The job supplies owner identity for every subsequent operation.
+  const [row] = await query<{ id: string; owner_id: string }>(
+    `SELECT id,owner_id FROM story_jobs WHERE state='queued' OR (state='running' AND lease_until_ms<=?) ORDER BY created_at,rowid LIMIT 1`,
+    [Date.now()],
+  );
+  if (!row) return;
+  const store = storyVideos(row.owner_id);
+  const task = await store.claim(row.id, 240000);
+  if (!task) return;
+  try {
+    if (task.attempt > (task.phase === "render" ? 24 : 3)) {
+      await stopRender(task);
+      return await store.finish(task.id, task.attempt, {
+        state: "failed",
+        error: "timeout",
+      });
+    }
+    await perform(row.owner_id, task);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const code = /allowance|limit reached/.test(message)
+      ? "budget_exceeded"
+      : /refus|moderation/.test(message)
+        ? "refused"
+        : /timing|transcript|recording/i.test(message)
+          ? "invalid_source"
+          : "unavailable";
+    if (task.phase === "render" && task.attempt < 3 && code === "unavailable")
+      await store.defer(task, 5000 * task.attempt);
+    else
+      await store.finish(task.id, task.attempt, {
+        state: "failed",
+        error: code,
+      });
+  }
+}

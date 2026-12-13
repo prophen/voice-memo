@@ -1,3 +1,4 @@
+import { dispatch } from "./dispatch.mjs";
 import { z } from "zod";
 
 export async function privateMedia(req, env, runner) {
@@ -7,6 +8,7 @@ export async function privateMedia(req, env, runner) {
     return new Response(null, { status: 400 });
   const prefix = "story-videos/" + project + "/";
   if (req.method === "DELETE" && parts.length === 3) {
+    await runner.cancelStory(project);
     let page;
     do {
       page = await env.OUTPUT.list({ prefix, limit: 100 });
@@ -15,6 +17,8 @@ export async function privateMedia(req, env, runner) {
     } while (page.truncated);
     return new Response(null, { status: 204 });
   }
+  if (parts.length === 5 && kind === "render" && z.uuid().safeParse(id).success)
+    return dispatch(req, env, runner, project, id);
   if (
     parts.length !== 5 ||
     !z.uuid().safeParse(id).success ||

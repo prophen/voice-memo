@@ -1,4 +1,10 @@
-import { bindings, defineConfig, defineContainer, exports } from "cf/config";
+import {
+  triggers,
+  bindings,
+  defineConfig,
+  defineContainer,
+  exports,
+} from "cf/config";
 const renderer = defineContainer({
   name: "thoughtjar-render-staging",
   image: { dockerfile: "./Dockerfile" },
@@ -11,6 +17,7 @@ export default defineConfig({
     compatibilityDate: "2026-12-01",
     entrypoint: "./worker.mjs",
     workersDev: true,
+    triggers: [triggers.scheduled({ schedule: "* * * * *" })],
     previewUrls: false,
     exports: {
       Renderer: exports.durableObject({

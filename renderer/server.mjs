@@ -1,3 +1,5 @@
+import { timeline, template } from "./template.mjs";
+import { z } from "zod";
 import { normalizeUpload } from "./normalize.mjs";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
@@ -17,7 +19,7 @@ let active;
 const file = "/tmp/result.mp4";
 const metric = async (path) =>
   Number(await readFile(path, "utf8").catch(() => NaN)) || null;
-async function render(job) {
+async function render(job, media) {
   const dir = await mkdtemp("/tmp/pulse-");
   const started = Date.now();
   const cpu = async () =>
@@ -48,17 +50,73 @@ async function render(job) {
     }
   }, 2000);
   try {
-    await writeFile(dir + "/index.html", composition(job.aspect));
+    if (media) {
+      const track = timeline.parse(JSON.parse(media.get("timeline")));
+      await writeFile(dir + "/index.html", template(track));
+      for (const scene of track.scenes)
+        if (scene.image) {
+          await writeFile(
+            dir + "/" + scene.image + ".jpg",
+            new Uint8Array(await media.get(scene.image).arrayBuffer()),
+          );
+        }
+      const input = dir + "/source";
+      await writeFile(
+        input,
+        new Uint8Array(await media.get("audio").arrayBuffer()),
+      );
+      execFileSync(
+        "ffmpeg",
+        [
+          "-v",
+          "error",
+          "-protocol_whitelist",
+          "file",
+          "-format_whitelist",
+          "mov,matroska,webm,ogg,wav,mp3",
+          "-i",
+          input,
+          "-map",
+          "0:a:0",
+          "-vn",
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          "-t",
+          "181",
+          dir + "/original.wav",
+        ],
+        { timeout: 30000 },
+      );
+      const seconds = Number(
+        execFileSync("ffprobe", [
+          "-v",
+          "error",
+          "-show_entries",
+          "format=duration",
+          "-of",
+          "csv=p=0",
+          dir + "/original.wav",
+        ]),
+      );
+      if (
+        !Number.isFinite(seconds) ||
+        Math.abs(seconds * 1000 - track.durationMs) > 50
+      )
+        throw Error("Duration mismatch");
+    } else await writeFile(dir + "/index.html", composition(job.aspect));
     await copyFile("node_modules/gsap/dist/gsap.min.js", dir + "/gsap.min.js");
-    execFileSync("ffmpeg", [
-      "-loglevel",
-      "error",
-      "-f",
-      "lavfi",
-      "-i",
-      "aevalsrc=0.18*sin(2*PI*660*t)*lt(mod(t\\,1)\\,0.12):s=48000:d=60",
-      dir + "/pulse.wav",
-    ]);
+    if (!media)
+      execFileSync("ffmpeg", [
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "aevalsrc=0.18*sin(2*PI*660*t)*lt(mod(t\\,1)\\,0.12):s=48000:d=60",
+        dir + "/pulse.wav",
+      ]);
     const task = createRenderJob({
       fps: 30,
       quality: "standard",
@@ -87,7 +145,7 @@ async function render(job) {
       video.height !== height ||
       video.r_frame_rate !== "30/1" ||
       audio?.codec_name !== "aac" ||
-      Math.abs(Number(format.duration) - 60) > 0.05 ||
+      Math.abs(Number(format.duration) - job.durationMs / 1000) > 0.05 ||
       bytes > 64 * 1024 * 1024
     )
       throw Error("Unexpected output");
@@ -113,22 +171,42 @@ createServer(async (req, res) => {
   if (req.method === "POST" && req.url === "/normalize")
     return normalizeUpload(req, res);
   if (req.method === "POST") {
-    let data = "";
-    for await (const chunk of req) {
-      data += chunk;
-      if (data.length > 1024) return res.writeHead(413).end();
-    }
-    let input;
-    try {
-      input = manifest.parse(JSON.parse(data));
-    } catch {
-      return res.writeHead(400).end();
+    let input, media;
+    if (req.url === "/story") {
+      try {
+        const body = new Request("http://renderer/story", {
+          method: "POST",
+          headers: req.headers,
+          body: req,
+          duplex: "half",
+        });
+        media = await body.formData();
+        const track = timeline.parse(JSON.parse(media.get("timeline")));
+        input = {
+          id: z.uuid().parse(media.get("id")),
+          aspect: track.aspect,
+          durationMs: track.durationMs,
+        };
+      } catch {
+        return res.writeHead(400).end();
+      }
+    } else {
+      let data = "";
+      for await (const chunk of req) {
+        data += chunk;
+        if (data.length > 1024) return res.writeHead(413).end();
+      }
+      try {
+        input = manifest.parse(JSON.parse(data));
+      } catch {
+        return res.writeHead(400).end();
+      }
     }
     if (active?.state === "running" && active.id !== input.id)
       return res.writeHead(409).end();
     if (active?.id !== input.id) {
       active = { ...input, state: "running" };
-      render(active).catch((error) => {
+      render(active, media).catch((error) => {
         console.error(String(error).slice(0, 600));
         active.state = "failed";
       });

@@ -74,6 +74,20 @@ export function storyVideos(ownerId: string) {
     get,
     assets,
     getJob,
+    async list(memoId: string) {
+      const rows = await query<{ id: string }>(
+        `SELECT id FROM story_projects WHERE owner_id=? AND memo_id=? AND stale=0 ORDER BY created_at DESC,rowid DESC LIMIT 20`,
+        [ownerId, memoId],
+      );
+      return rows.map((r) => r.id);
+    },
+    async jobs(projectId: string) {
+      const rows = await query<JobRow>(
+        `SELECT ${jobFields} FROM story_jobs WHERE owner_id=? AND project_id=? AND EXISTS(SELECT 1 FROM story_projects p WHERE p.owner_id=? AND p.id=story_jobs.project_id AND p.stale=0) ORDER BY rowid DESC LIMIT 50`,
+        [ownerId, projectId, ownerId],
+      );
+      return rows.map((r) => readJob(r)!);
+    },
     async create(memoId: string, input: z.input<typeof video.settings>) {
       const settings = video.settings.parse(input);
       const [memo] = await query<{ duration_ms: number; updated_at: string }>(
@@ -182,12 +196,16 @@ export function storyVideos(ownerId: string) {
       return row?.revision ?? null;
     },
     load,
-    async enqueue(input: z.input<typeof video.jobRequest>) {
+    async enqueue(input: z.input<typeof video.jobRequest>, exclusive = false) {
       const { projectId, revision, phase, idempotencyKey } =
         video.jobRequest.parse(input);
       const [row] = await query<JobRow>(
         `INSERT INTO story_jobs(id,owner_id,project_id,revision,phase,idempotency_key)
  SELECT ?,owner_id,id,revision,?,? FROM story_projects WHERE owner_id=? AND id=? AND revision=? AND stale=0
+ AND (?=0 OR EXISTS(SELECT 1 FROM story_jobs j WHERE j.project_id=story_projects.id AND j.revision=story_projects.revision AND j.phase=? AND j.idempotency_key=?) OR (
+ NOT EXISTS(SELECT 1 FROM story_jobs j WHERE j.project_id=story_projects.id AND j.state IN ('queued','running'))
+ AND (SELECT COUNT(*) FROM story_jobs j WHERE j.owner_id=story_projects.owner_id AND j.state IN ('queued','running'))<2
+ AND (SELECT COUNT(*) FROM story_jobs j WHERE j.owner_id=story_projects.owner_id AND j.created_at>=date('now') AND j.phase=?) < ?))
  ON CONFLICT(project_id,revision,phase,idempotency_key) DO UPDATE SET id=id
  RETURNING ${jobFields}`,
         [
@@ -197,16 +215,50 @@ export function storyVideos(ownerId: string) {
           ownerId,
           projectId,
           revision,
+          Number(exclusive),
+          phase,
+          idempotencyKey,
+          phase,
+          phase === "render" ? 5 : 30,
         ],
       );
       return readJob(row);
     },
-    async claim(id: string) {
+    async publish(
+      task: z.infer<typeof video.job>,
+      board: z.infer<typeof video.storyboard>,
+    ) {
+      const valid = video.storyboard.parse(board);
+      const rows = await query(
+        `INSERT INTO story_publications(job_id,board) SELECT id,? FROM story_jobs WHERE ${currentJob}
+      AND project_id=? AND revision=? AND state='running' AND phase IN ('plan','generate') AND attempt=? AND lease_until_ms>?
+      AND EXISTS(SELECT 1 FROM story_projects p WHERE p.id=story_jobs.project_id AND p.duration_ms=?) RETURNING job_id`,
+        [
+          JSON.stringify(valid),
+          ownerId,
+          task.id,
+          task.projectId,
+          task.revision,
+          task.attempt,
+          Date.now(),
+          valid.durationMs,
+        ],
+      );
+      return rows.length === 1;
+    },
+    async defer(task: z.infer<typeof video.job>, ms: number) {
+      const now = Date.now();
+      await query(
+        `UPDATE story_jobs SET heartbeat_ms=?,lease_until_ms=? WHERE ${currentJob} AND state='running' AND attempt=? AND lease_until_ms>?`,
+        [now, now + ms, ownerId, task.id, task.attempt, now],
+      );
+    },
+    async claim(id: string, lease = leaseMs) {
       const now = Date.now();
       const [row] = await query<JobRow>(
         `UPDATE story_jobs SET state='running',attempt=attempt+1,heartbeat_ms=?,lease_until_ms=?
  WHERE ${currentJob} AND (state='queued' OR (state='running' AND lease_until_ms<=?)) RETURNING ${jobFields}`,
-        [now, now + leaseMs, ownerId, id, now],
+        [now, now + lease, ownerId, id, now],
       );
       return readJob(row);
     },
