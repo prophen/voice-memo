@@ -6,6 +6,29 @@ import type { z } from "zod";
 import type { project } from "~/lib/story-video";
 import type { Board } from "~/lib/story-people";
 
+export function syncStoryPreview(
+  media: EventTarget & Pick<HTMLMediaElement, "currentTime" | "paused">,
+  preview: EventTarget & Pick<HTMLIFrameElement, "contentWindow">,
+) {
+  // The frame can load after playback begins, and browsers can suspend animation
+  // frames while the recording keeps playing. Always use the media clock.
+  const events = ["play", "timeupdate", "seeking", "seeked", "pause", "ended"];
+  let raf: number | undefined;
+  function update() {
+    preview.contentWindow?.postMessage(media.currentTime, "*");
+    if (raf !== undefined) cancelAnimationFrame(raf);
+    raf = media.paused ? undefined : requestAnimationFrame(update);
+  }
+  for (const event of events) media.addEventListener(event, update);
+  preview.addEventListener("load", update);
+  update();
+  return () => {
+    if (raf !== undefined) cancelAnimationFrame(raf);
+    for (const event of events) media.removeEventListener(event, update);
+    preview.removeEventListener("load", update);
+  };
+}
+
 function loadVisual(path: string, signal: AbortSignal) {
   return fetch(path, { signal, cache: "no-store" }).then(async (response) => {
     if (!response.ok || response.headers.get("content-type") !== "image/jpeg")
@@ -55,20 +78,9 @@ export function StoryPreview({
   });
   useEffect(() => {
     const media = audio.current;
-    if (!media) return;
-    let raf = 0;
-    function update() {
-      frame.current?.contentWindow?.postMessage(media?.currentTime ?? 0, "*");
-      cancelAnimationFrame(raf);
-      if (media && !media.paused) raf = requestAnimationFrame(update);
-    }
-    media.addEventListener("play", update);
-    media.addEventListener("seeked", update);
-    return () => {
-      cancelAnimationFrame(raf);
-      media.removeEventListener("play", update);
-      media.removeEventListener("seeked", update);
-    };
+    const preview = frame.current;
+    if (!media || !preview) return;
+    return syncStoryPreview(media, preview);
   }, [html]);
   if (error)
     return (
