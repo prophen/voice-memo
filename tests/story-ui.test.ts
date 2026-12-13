@@ -14,6 +14,7 @@ vi.mock("~/trpc/react", () => {
         revoke: mutation,
         create: mutation,
         draft: mutation,
+        improve: mutation,
         start: mutation,
         edit: mutation,
         remove: mutation,
@@ -51,6 +52,8 @@ it("shows private review, pending work and previous exports without offering an 
   };
   state.data = data;
   expect(render()).toContain("Earlier export");
+  expect(render()).toContain("Improve descriptions");
+  expect(render()).toContain("Cinematic");
   expect(render()).not.toContain("Export MP4");
   expect(render()).toContain("I have permission");
   scene.assetIds.push("photo");

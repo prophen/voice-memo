@@ -6,7 +6,12 @@ import {
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createTRPCRouter, protectedProcedure } from "../trpc";
-import { captionAppearance, settings, storyboard } from "~/lib/story-video";
+import {
+  creativeDirection,
+  captionAppearance,
+  settings,
+  storyboard,
+} from "~/lib/story-video";
 import { selectedReferences } from "~/lib/story-people";
 import { storyVideos } from "~/server/services/story-videos";
 import {
@@ -18,7 +23,10 @@ import {
   recoverableTiming,
   saveCaptionDraft,
 } from "~/server/services/story-draft";
-import { storySettings } from "~/server/services/story-agent";
+import {
+  storySettings,
+  suggestDescriptions,
+} from "~/server/services/story-agent";
 import { projectTimeline } from "../../../../renderer/template.mjs";
 
 function conflict(
@@ -36,6 +44,15 @@ const target = z.object({
 });
 const scene = storyboard.shape.scenes.element;
 const change = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("descriptions"),
+    scenes: z
+      .array(
+        z.strictObject({ id: z.uuid(), description: scene.shape.description }),
+      )
+      .min(1)
+      .max(12),
+  }),
   z.object({
     type: z.literal("scene"),
     id: z.uuid(),
@@ -103,17 +120,50 @@ export const storiesRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       if (!(await saveCaptionDraft(ctx.user.id, input.projectId))) conflict();
     }),
+  improve: enabled
+    .input(target.extend({ mode: creativeDirection }))
+    .mutation(async ({ ctx, input }) => {
+      const store = storyVideos(ctx.user.id);
+      const video = await store.get(input.projectId);
+      if (
+        !video ||
+        video.revision !== input.revision ||
+        video.settings.style !== "illustrated-memories"
+      )
+        conflict();
+      const board = await store.load(video.id, input.revision);
+      if (
+        !board ||
+        (await store.jobs(video.id)).some(
+          (j) => j.state === "queued" || j.state === "running",
+        )
+      )
+        conflict();
+      try {
+        return await suggestDescriptions(
+          ctx.user.id,
+          video.settings,
+          board,
+          input.mode,
+        );
+      } catch (error) {
+        if (error instanceof TRPCError) throw error;
+        conflict(
+          "Could not suggest descriptions. Your storyboard is unchanged.",
+        );
+      }
+    }),
   create: enabled
     .input(
       settings
-        .pick({ style: true, aspect: true })
+        .pick({ style: true, aspect: true, creativeDirection: true })
         .extend({ memoId: z.uuid(), requestId: z.uuid() }),
     )
     .mutation(async ({ ctx, input }) => {
       const store = storyVideos(ctx.user.id);
       const video = await store.create(
         input.memoId,
-        storySettings(input.style, input.aspect),
+        storySettings(input.style, input.aspect, input.creativeDirection),
         input.requestId,
       );
       if (!video)
@@ -194,7 +244,18 @@ export const storiesRouter = createTRPCRouter({
       const board = await store.load(video.id, video.revision);
       if (!board) conflict();
       const edit = input.change;
-      if (edit.type === "appearance") {
+      if (edit.type === "descriptions") {
+        if (
+          video.settings.style !== "illustrated-memories" ||
+          new Set(edit.scenes.map((s) => s.id)).size !== edit.scenes.length
+        )
+          conflict();
+        for (const update of edit.scenes) {
+          const scene = board.scenes.find((s) => s.id === update.id);
+          if (!scene) conflict();
+          scene.description = update.description;
+        }
+      } else if (edit.type === "appearance") {
         if (video.settings.style !== "caption-story") conflict();
         board.appearance = edit.appearance;
       } else if (edit.type === "remove") {
@@ -223,7 +284,12 @@ export const storiesRouter = createTRPCRouter({
             conflict("Choose up to five reference photos per scene.");
         }
       }
-      if (!(await store.save(video.id, video.revision, board))) conflict();
+      if (
+        !(await store.save(video.id, video.revision, board, {
+          keepIllustrations: edit.type === "descriptions",
+        }))
+      )
+        conflict();
     }),
   cancel: protectedProcedure
     .input(z.uuid())

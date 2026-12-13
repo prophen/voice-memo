@@ -102,7 +102,13 @@ const outbound = async (request) => {
       const body=await request.json();
       assert.equal(body.store,false);
       assert.deepEqual(body.tools,[]);
-      const text=JSON.stringify({scenes:[{firstCaption:0,focusCaption:badPlan?99:0,shot:'Wide view',direction:{motion:'pull-back',transition:'cut'}}]});
+      const rewrite=body.text.format.name==='story_descriptions';
+      if(rewrite){
+        assert.match(body.instructions,/visual metaphors/);
+        assert.doesNotMatch(body.input,/Alex|referenceIds/);
+      }
+      const illustrated=body.text.format.schema.properties.scenes.items.properties.description;
+      const text=JSON.stringify({scenes:[rewrite?{index:0,description:'Sunlight over market stalls'}:{firstCaption:0,focusCaption:badPlan?99:0,shot:'Wide view',direction:{motion:'pull-back',transition:'cut'},...(illustrated?{description:'A quiet market at dawn'}:{})}]});
       return json({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text,annotations:[]}]}],usage:{input_tokens:120,output_tokens:30}});
     }
     if (url.pathname === '/v1/live/sessions') {
@@ -270,6 +276,7 @@ try {
   assert.equal((await rpc('stories.create',{...creation,requestId:illustrated,style:'illustrated-memories'},true)).status,200);
   await advance();
   const firstScene=(await storyState()).board.scenes[0];
+  assert.equal(firstScene.description,'A quiet market at dawn');
   const referencePath='/api/story/'+illustrated+'/reference/';
   const photoUpload=(revision,extra={})=>dispatch(referencePath+person,{method:'POST',headers:{cookie,origin:base,'x-voice-memo':'1','x-revision':String(revision),'x-label':'Alex','content-type':'image/jpeg',...extra},body:'synthetic-image'});
   assert.equal((await photoUpload(1)).status,404);
@@ -284,7 +291,18 @@ try {
   const generated=await storyState();
   assert.equal(generated.jobs[0].state,'succeeded',JSON.stringify(generated.jobs[0]));
   assert.equal(generated.board.scenes[0].assetIds.length,1);
-  assert.equal((await photoUpload(4,{'x-permission':'yes','x-replace':reference})).status,204);
+  const improve={projectId:illustrated,revision:4,mode:'poetic'};
+  assert.equal((await rpc('stories.improve',improve,true,false)).status,401);
+  assert.equal((await rpc('stories.improve',{...improve,revision:3},true)).status,409);
+  const suggestions=await rpc('stories.improve',improve,true);
+  assert.deepEqual(suggestions.data,[{id:firstScene.id,description:'Sunlight over market stalls'}]);
+  assert.deepEqual((await storyState()).board,generated.board);
+  const apply={projectId:illustrated,revision:4,change:{type:'descriptions',scenes:suggestions.data}};
+  assert.equal((await rpc('stories.edit',apply,true)).status,200);
+  assert.equal((await rpc('stories.edit',apply,true)).status,409);
+  generated.board.scenes[0].description=suggestions.data[0].description;
+  assert.deepEqual((await storyState()).board,generated.board);
+  assert.equal((await photoUpload(5,{'x-permission':'yes','x-replace':reference})).status,204);
   assert.equal((await dispatch(referencePath+reference,{headers:{cookie}})).status,404);
   assert.deepEqual((await storyState()).board.scenes[0].assetIds,[]);
   await advance();

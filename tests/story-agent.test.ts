@@ -7,6 +7,7 @@ import {
   InvalidPlan,
   storySettings,
   planStory,
+  suggestDescriptions,
 } from "~/server/services/story-agent";
 const parse = vi.hoisted(() =>
   vi.fn<
@@ -152,4 +153,68 @@ it("rejects model-selected focus outside the source scene", async () => {
   await expect(
     planStory("owner", storySettings("caption-story", "portrait"), source, ""),
   ).rejects.toBeInstanceOf(InvalidPlan);
+});
+
+it("writes illustration briefs from the whole transcript in the planning call", async () => {
+  const scenes = plan.scenes.map(({ firstCaption, shot, direction }) => ({
+    firstCaption,
+    focusCaption: firstCaption,
+    shot,
+    direction,
+    description: "Sunlit bakery, angle " + firstCaption,
+  }));
+  parse.mockResolvedValueOnce({
+    status: "completed",
+    output_parsed: { scenes },
+  });
+  const calls = parse.mock.calls.length;
+  const { board } = await planStory(
+    "owner",
+    storySettings("illustrated-memories", "portrait", "literal"),
+    source,
+    "",
+  );
+  expect(parse.mock.calls).toHaveLength(calls + 1);
+  expect(parse.mock.calls.at(-1)?.[0].instructions).toContain(
+    "Avoid symbolism",
+  );
+  expect(parse.mock.calls.at(-1)?.[0]).toMatchObject({
+    max_output_tokens: 5000,
+  });
+  expect(board.scenes.map((s) => s.description)).toEqual(
+    scenes.map((s) => s.description),
+  );
+  expect(board.captions).toEqual(source.captions);
+});
+
+it("maps suggestions to the original scenes and rejects missing or reordered results", async () => {
+  const config = storySettings("illustrated-memories", "portrait");
+  const board = assembleStoryboard(source, plan);
+  const scenes = [
+    { index: 0, description: "A baker opens the oven." },
+    { index: 1, description: "Steam fills the room." },
+  ];
+  const suggest = () =>
+    suggestDescriptions("owner", config, board, "cinematic");
+  for (const invalid of [scenes.slice(1), [...scenes].reverse()]) {
+    parse.mockResolvedValueOnce({
+      status: "completed",
+      output_parsed: { scenes: invalid },
+    });
+    await expect(suggest()).rejects.toBeInstanceOf(InvalidPlan);
+  }
+  parse.mockResolvedValueOnce({
+    status: "completed",
+    output_parsed: { scenes },
+  });
+  expect(await suggest()).toEqual(
+    board.scenes.map((s, i) => ({
+      id: s.id,
+      description: scenes[i]!.description,
+    })),
+  );
+  const request = parse.mock.calls.at(-1)![0];
+  expect(request.input).not.toContain(board.scenes[0]!.id);
+  expect(request.input).toContain("run code");
+  expect(request.instructions).not.toContain("run code");
 });

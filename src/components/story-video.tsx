@@ -9,6 +9,8 @@ import {
 } from "../../renderer/caption-style.mjs";
 import { useState } from "react";
 import { api } from "~/trpc/react";
+import { DirectionChoice, StoryDescriptions } from "./story-descriptions";
+import type { CreativeDirection } from "~/lib/story-video";
 import { StoryPreview } from "./story-preview";
 import type { Board } from "~/lib/story-people";
 
@@ -114,6 +116,7 @@ export function StoryVideo({
   memoId: string;
   audioUrl: string | null;
 }) {
+  const [creationStyle, setCreationStyle] = useState("illustrated-memories");
   const [projectId, select] = useState<string>();
   const [error, report] = useState("");
   const [busy, setBusy] = useState(false);
@@ -284,6 +287,10 @@ export function StoryVideo({
                     memoId,
                     requestId: crypto.randomUUID(),
                     style: data.get("style") as keyof typeof styles,
+                    creativeDirection:
+                      (data.get(
+                        "creativeDirection",
+                      ) as CreativeDirection | null) ?? undefined,
                     aspect: data.get("aspect") as "portrait" | "landscape",
                   }),
                 ),
@@ -292,7 +299,11 @@ export function StoryVideo({
           >
             <label>
               Style{" "}
-              <select name="style">
+              <select
+                name="style"
+                value={creationStyle}
+                onChange={(e) => setCreationStyle(e.target.value)}
+              >
                 {Object.entries(styles).map(([value, title]) => (
                   <option value={value} key={value}>
                     {title}
@@ -300,6 +311,7 @@ export function StoryVideo({
                 ))}
               </select>
             </label>
+            {creationStyle === "illustrated-memories" && <DirectionChoice />}
             <label>
               Format{" "}
               <select name="aspect">
@@ -408,6 +420,25 @@ export function StoryVideo({
               key={video.id + video.revision}
               disabled={busy || !!active}
             >
+              {style === "illustrated-memories" && (
+                <StoryDescriptions
+                  board={board}
+                  target={target}
+                  initial={video.settings.creativeDirection}
+                  disabled={!!dirty}
+                  onReview={(review) =>
+                    setDirty(review ? "descriptions" : undefined)
+                  }
+                  onSave={(scenes) =>
+                    void run(() =>
+                      edit.mutateAsync({
+                        ...target,
+                        change: { type: "descriptions", scenes },
+                      }),
+                    )
+                  }
+                />
+              )}
               {board.reviewCaptions && (
                 <p role="status">
                   The timed captions differ from your saved transcript. Review
@@ -787,7 +818,7 @@ export function StoryVideo({
             ))}
           <button
             className="btn"
-            disabled={busy}
+            disabled={busy || !!dirty}
             onClick={() => {
               if (
                 confirm(

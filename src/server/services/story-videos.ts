@@ -173,6 +173,7 @@ export function storyVideos(ownerId: string) {
       projectId: string,
       expected: number,
       input: z.input<typeof video.storyboard>,
+      { keepIllustrations = false } = {},
     ) {
       const board = video.storyboard.parse(input);
       const manifests = new Map(
@@ -180,7 +181,9 @@ export function storyVideos(ownerId: string) {
       );
       const previous = expected > 0 ? await load(projectId, expected) : null;
       if (previous) {
-        const stale = new Set(changedScenes(previous, board));
+        const stale = new Set(
+          changedScenes(previous, board, keepIllustrations),
+        );
         for (const scene of board.scenes) {
           if (stale.has(scene.id))
             scene.assetIds = scene.assetIds.filter(
@@ -210,8 +213,15 @@ export function storyVideos(ownerId: string) {
       const [row] = await query<{ revision: number }>(
         `INSERT INTO story_revisions(project_id,revision,storyboard_json)
  SELECT id,revision+1,? FROM story_projects WHERE owner_id=? AND id=? AND revision=? AND duration_ms=? AND stale=0
- AND (revision>0 OR NOT EXISTS (SELECT 1 FROM story_jobs WHERE project_id=story_projects.id AND state IN ('queued','running'))) RETURNING revision`,
-        [JSON.stringify(board), ownerId, projectId, expected, board.durationMs],
+ AND ((revision>0 AND ?=0) OR NOT EXISTS (SELECT 1 FROM story_jobs WHERE project_id=story_projects.id AND state IN ('queued','running'))) RETURNING revision`,
+        [
+          JSON.stringify(board),
+          ownerId,
+          projectId,
+          expected,
+          board.durationMs,
+          Number(keepIllustrations),
+        ],
       );
       return row?.revision ?? null;
     },

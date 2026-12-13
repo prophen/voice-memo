@@ -14,10 +14,13 @@ function unique(values: string[]) {
   return new Set(values).size === values.length;
 }
 
+export const creativeDirection = z.enum(["cinematic", "literal", "poetic"]);
+export type CreativeDirection = z.infer<typeof creativeDirection>;
 export const settings = z.strictObject({
   version,
   style: z.enum(["illustrated-memories", "caption-story", "scrapbook"]),
   aspect: z.enum(["portrait", "landscape"]),
+  creativeDirection: creativeDirection.optional(),
   skillVersion: key,
   templateVersion: key,
   plannerModel: key,

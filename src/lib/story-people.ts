@@ -13,13 +13,17 @@ export function selectedReferences(board: Board, sceneId: string) {
   });
 }
 
-export function changedScenes(before: Board, after: Board) {
+export function changedScenes(
+  before: Board,
+  after: Board,
+  keepIllustrations = false,
+) {
   return after.scenes
     .filter((scene) => {
       const old = before.scenes.find((s) => s.id === scene.id);
       return (
         !old ||
-        old.description !== scene.description ||
+        (!keepIllustrations && old.description !== scene.description) ||
         JSON.stringify(selectedReferences(before, scene.id)) !==
           JSON.stringify(selectedReferences(after, scene.id))
       );
