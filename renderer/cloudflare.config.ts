@@ -5,27 +5,42 @@ import {
   defineContainer,
   exports,
 } from "cf/config";
-const renderer = defineContainer({
-  name: "thoughtjar-render-staging",
-  image: { dockerfile: "./Dockerfile" },
-  instanceType: "standard-3",
-  maxInstances: 1,
-});
-export default defineConfig({
-  worker: {
-    name: "thoughtjar-render-staging",
-    compatibilityDate: "2026-12-01",
-    entrypoint: "./worker.mjs",
-    workersDev: true,
-    triggers: [triggers.scheduled({ schedule: "* * * * *" })],
-    previewUrls: false,
-    exports: {
-      Renderer: exports.durableObject({
-        storage: "sqlite",
-        container: renderer,
-      }),
+export default defineConfig(({ mode }) => {
+  const live = mode === "live";
+  const name = live
+    ? "thoughtjar-render-production"
+    : "thoughtjar-render-staging";
+  const renderer = live
+    ? defineContainer({
+        name,
+        schedulingPolicy: "durable-object",
+        images: { story: { dockerfile: "./Dockerfile" } },
+      })
+    : defineContainer({
+        name,
+        image: { dockerfile: "./Dockerfile" },
+        instanceType: "standard-3",
+        maxInstances: 1,
+      });
+  return {
+    worker: {
+      name,
+      compatibilityDate: "2026-12-01",
+      entrypoint: "./worker.mjs",
+      workersDev: true,
+      triggers: [triggers.scheduled({ schedule: "* * * * *" })],
+      previewUrls: false,
+      exports: {
+        Renderer: exports.durableObject({
+          storage: "sqlite",
+          container: renderer,
+        }),
+      },
+      env: {
+        OUTPUT: bindings.r2({ name }),
+        SCHEDULING: bindings.text(live ? "durable-object" : "legacy"),
+      },
     },
-    env: { OUTPUT: bindings.r2({ name: "thoughtjar-render-staging" }) },
-  },
-  containers: [renderer],
+    containers: [renderer],
+  };
 });

@@ -13,7 +13,16 @@ import { generateScene } from "./story-images";
 import { readAudio } from "./storage";
 
 type Job = z.infer<typeof job>;
-export const storiesEnabled = () => runtimeEnv("STORY_VIDEOS_ENABLED") === "1";
+// Explicit opt-in for either one verified account or a general release.
+function storyAudience() {
+  return runtimeEnv("STORY_VIDEOS_ENABLED") === "1"
+    ? runtimeEnv("STORY_VIDEO_OWNER_ID")?.trim()
+    : undefined;
+}
+export function storiesEnabled(ownerId: string) {
+  const audience = storyAudience();
+  return !!audience && (audience === "*" || audience === ownerId);
+}
 export async function wake() {
   await mediaRequest("/private/wake", {
     method: "POST",
@@ -179,11 +188,12 @@ async function perform(ownerId: string, task: Job) {
 }
 
 export async function advanceStory() {
-  if (!storiesEnabled()) return;
+  const audience = storyAudience();
+  if (!audience) return;
   // Internal scheduler only. The job supplies owner identity for every subsequent operation.
   const [row] = await query<{ id: string; owner_id: string }>(
-    `SELECT id,owner_id FROM story_jobs WHERE state='queued' OR (state='running' AND lease_until_ms<=?) ORDER BY created_at,rowid LIMIT 1`,
-    [Date.now()],
+    `SELECT id,owner_id FROM story_jobs WHERE (state='queued' OR (state='running' AND lease_until_ms<=?)) AND (?='*' OR owner_id=?) ORDER BY created_at,rowid LIMIT 1`,
+    [Date.now(), audience, audience],
   );
   if (!row) return;
   const store = storyVideos(row.owner_id);

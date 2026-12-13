@@ -95,7 +95,7 @@ export async function story(request: Request) {
     }
     if (
       request.method !== "POST" ||
-      !storiesEnabled() ||
+      !storiesEnabled(user.id) ||
       Number(request.headers.get("x-revision")) !== video.revision
     )
       return missing();

@@ -132,7 +132,7 @@ const outbound = async (request) => {
   }
   throw new Error(`Unexpected outbound request: ${request.method} ${url.origin}${url.pathname}`);
 };
-const packaged = { modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { STORY_VIDEOS_ENABLED:'1', STORY_JOB_SECRET:'synthetic-jobs', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound };
+const packaged = { modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { STORY_VIDEOS_ENABLED:'1', STORY_VIDEO_OWNER_ID:'alice', STORY_JOB_SECRET:'synthetic-jobs', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound };
 const mf = new Miniflare(packaged);
 const base = 'https://voicememo.test';
 let cookie = `memo_account=${token}`;
@@ -182,6 +182,12 @@ try {
   const creation = { memoId: id, style: 'caption-story', aspect: 'portrait', requestId };
   assert.equal((await rpc('stories.create', creation, true, false)).status, 401);
   assert.equal((await dispatch('/api/story/advance', {method:'POST'})).status, 404);
+  for(const audience of ['bob','']) {
+    await mf.setOptions({...packaged,bindings:{...packaged.bindings,STORY_VIDEO_OWNER_ID:audience}});
+    assert.equal((await rpc('stories.state',{memoId:id})).data,null);
+    assert.equal((await rpc('stories.create',creation,true)).status,404);
+  }
+  await mf.setOptions(packaged);
   for(let attempt=0;attempt<2;attempt++) assert.equal((await rpc('stories.create', creation, true)).data, requestId);
   const storyState = async () => (await rpc('stories.state', {memoId:id})).data;
   const queued = await storyState();

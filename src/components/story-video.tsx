@@ -521,8 +521,10 @@ export function StoryVideo({
                         Include {p.label}
                       </label>
                     ))}
-                    {style === "scrapbook" &&
-                      video.settings.aspect === "portrait" &&
+                    {((style === "scrapbook" &&
+                      video.settings.aspect === "portrait") ||
+                      (style === "illustrated-memories" &&
+                        video.settings.templateVersion === "2")) &&
                       s.assetIds.length > 0 &&
                       (["x", "y"] as const).map((axis) => (
                         <label key={axis}>

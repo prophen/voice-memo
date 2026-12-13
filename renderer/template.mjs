@@ -144,8 +144,10 @@ export function template(raw, preview) {
   const portrait = w < h;
   const appearance = data.appearance ?? defaultAppearance;
   const palette = palettes[appearance.palette];
+  const fullFrame =
+    data.style === "illustrated-memories" && data.version === "2";
   const moves = data.scenes.map((scene, i) =>
-    camera(scene, data.scenes[i + 1], portrait),
+    camera(scene, data.scenes[i + 1], portrait || fullFrame),
   );
   const duration = data.durationMs / 1000;
   const scenes = data.scenes
@@ -162,7 +164,7 @@ export function template(raw, preview) {
       )
         throw Error("Missing private visual");
       return `<section id="s-${item.id}" class="clip" data-move="${i}" data-track-index="0" ${timing(item)}>
- ${url ? `<figure style="--tilt:${i % 2 ? 2 : -2}deg"><img alt="" src="${url}" style="object-position:${portrait ? item.x : 50}% ${portrait ? item.y : 50}%"></figure>` : `<div class="glow" style="--hue:${175 + i * 9}"></div>`}</section>`;
+ ${url ? `<figure style="--tilt:${i % 2 ? 2 : -2}deg"><img alt="" src="${url}" style="object-position:${portrait || fullFrame ? item.x : 50}% ${portrait || fullFrame ? item.y : 50}%"></figure>` : `<div class="glow" style="--hue:${175 + i * 9}"></div>`}</section>`;
     })
     .join("");
   const caps = data.captions
@@ -173,8 +175,12 @@ export function template(raw, preview) {
             ? 85
             : 93
           : portrait
-            ? 55
-            : 51;
+            ? fullFrame
+              ? 76
+              : 55
+            : fullFrame
+              ? 80
+              : 51;
       const scale =
         item.text.length > 85 ? 0.63 : item.text.length > 56 ? 0.82 : 1;
       return `<div id="c-${i}" class="clip caption" data-track-index="1" ${timing(item)}><span style="font-size:${size * scale}px" dir="auto">${escape(item.text)}</span></div>`;
@@ -186,7 +192,7 @@ export function template(raw, preview) {
  *{box-sizing:border-box}body{margin:0;background:#101b24;overflow:hidden}
  main{position:relative;overflow:hidden;width:${w}px;height:${h}px;transform-origin:0 0;color:#fff5da;font-family:"DejaVu Sans",Arial,sans-serif}
  section,.glow,figure,.caption{position:absolute;inset:0;margin:0}
- figure{overflow:hidden}img{width:100%;height:100%;object-fit:${portrait ? "cover" : "contain"}}
+ figure{overflow:hidden}img{width:100%;height:100%;object-fit:${portrait || fullFrame ? "cover" : "contain"}}
  .caption{z-index:2;display:flex;align-items:end;justify-content:center;text-align:center;inset:10%;font-weight:700;line-height:1.22}
  .caption span{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;text-wrap:balance;background:#101b24ed;padding:.38em .58em;border-radius:.3em}
  .scrapbook{background:#f5edda;background-image:repeating-linear-gradient(0deg,transparent 0 47px,#83653316 47px 48px)}
@@ -206,6 +212,17 @@ export function template(raw, preview) {
  .scrapbook img{width:auto;height:auto;max-width:100%;max-height:100%;border:20px solid white;border-bottom-width:48px;box-shadow:0 14px 55px #39241338}
  main:not(.caption-story) .caption{inset:74% 10% 8%;align-items:center}
  `
+ }
+ ${
+   fullFrame
+     ? `
+ .illustrated-memories figure{inset:0}
+ .illustrated-memories .caption{inset:0;align-items:end;padding:${portrait ? "0 6% 10%" : "0 7% 5%"};text-shadow:0 3px 14px #211000}
+ .illustrated-memories .caption span{background:none;padding:0}
+ .illustrated-memories .caption:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(transparent 38%,#211000db)}
+ .illustrated-memories #line{display:none}
+ `
+     : ""
  }
  #line{position:absolute;z-index:3;left:10%;bottom:6%;width:80%;height:6px;background:${data.style === "scrapbook" ? "#af6032" : palette.accent};transform-origin:left}
  </style></head><body><main class="${data.style}" data-composition-id="story" data-width="${w}" data-height="${h}" data-start="0" data-duration="${duration}">

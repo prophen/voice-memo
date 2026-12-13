@@ -20,8 +20,11 @@ for (const [style, aspect, seconds] of cases) {
   const image = style === "caption-story" ? null : crypto.randomUUID();
   const output = "/tmp/" + style + "-" + aspect + ".mp4";
   const story = {
-    version: "1",
-    skillVersion: "1",
+    version: "2",
+    skillVersion: "2",
+    ...(style === "caption-story" && {
+      appearance: { font: "Serif", palette: "Paper" },
+    }),
     style,
     aspect,
     durationMs: seconds * 1000,
@@ -29,6 +32,7 @@ for (const [style, aspect, seconds] of cases) {
       id: crypto.randomUUID(),
       startMs: i * seconds * 500,
       endMs: (i + 1) * seconds * 500,
+      direction: { motion: i ? "pan-left" : "push-in", transition: "cut" },
       x: 50,
       y: 50,
       image,

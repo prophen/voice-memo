@@ -22,8 +22,8 @@ function conflict(
 ): never {
   throw new TRPCError({ code: "CONFLICT", message });
 }
-const enabled = protectedProcedure.use(({ next }) => {
-  if (!storiesEnabled()) throw new TRPCError({ code: "NOT_FOUND" });
+const enabled = protectedProcedure.use(({ ctx, next }) => {
+  if (!storiesEnabled(ctx.user.id)) throw new TRPCError({ code: "NOT_FOUND" });
   return next();
 });
 const target = z.object({
@@ -69,7 +69,7 @@ export const storiesRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const store = storyVideos(ctx.user.id);
       const ids = await store.list(input.memoId);
-      if (!storiesEnabled() && !ids.length) return null;
+      if (!storiesEnabled(ctx.user.id) && !ids.length) return null;
       const id =
         input.projectId && ids.includes(input.projectId)
           ? input.projectId
@@ -77,7 +77,7 @@ export const storiesRouter = createTRPCRouter({
       const video = id ? await store.get(id) : null;
       const jobs = video ? await store.jobs(video.id) : [];
       return {
-        enabled: storiesEnabled(),
+        enabled: storiesEnabled(ctx.user.id),
         ids,
         video,
         jobs,

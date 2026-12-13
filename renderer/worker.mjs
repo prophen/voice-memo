@@ -69,6 +69,28 @@ const worker = {
   },
 };
 export class Renderer extends Container {
+  constructor(ctx, env) {
+    super(ctx, env);
+    if (env?.SCHEDULING === "durable-object") {
+      // containers 0.3.7 forwards only legacy start options. Preserve its
+      // single-flight startup, alarms and port checks, supplying the image
+      // and size on every native start, including cold-start retries.
+      this.container = new Proxy(ctx.container, {
+        get(target, key) {
+          if (key === "start")
+            return (options) =>
+              target.start({
+                ...options,
+                image: target.images.story,
+                instance: "standard-3",
+                enableInternet: false,
+              });
+          const value = Reflect.get(target, key, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    }
+  }
   defaultPort = 8080;
   sleepAfter = "45s";
   enableInternet = false;

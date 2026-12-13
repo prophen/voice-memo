@@ -260,7 +260,7 @@ test("upload distinguishes container unavailability from invalid photos without 
     assert.doesNotMatch(await reply.text(), /sensitive/);
   }
 });
-test("version 2 moves stay within landscape bounds and fades never change the audio clock", async () => {
+test("version 2 illustrated moves fill landscape frames and fades never change the audio clock", async () => {
   const { camera, projectTimeline, template } = await import("./template.mjs");
   const settings = {
     templateVersion: "2",
@@ -284,11 +284,11 @@ test("version 2 moves stay within landscape bounds and fades never change the au
   };
   const track = projectTimeline(settings, board);
   const moves = track.scenes.map((s, i) =>
-    camera(s, track.scenes[i + 1], false),
+    camera(s, track.scenes[i + 1], true),
   );
   for (const move of moves)
     for (const edge of [move.from, move.to])
-      assert.ok(edge.scale + Math.abs(edge.xPercent) / 50 <= 1);
+      assert.ok(edge.scale - Math.abs(edge.xPercent) / 50 >= 1);
   assert.equal(moves[0].fadeOut, moves[1].fadeIn);
   assert.equal(moves[0].fadeIn, 0);
   assert.equal(moves[4].fadeOut, 0);
@@ -297,8 +297,11 @@ test("version 2 moves stay within landscape bounds and fades never change the au
   const images = Object.fromEntries(
     track.scenes.map((s) => [s.image, "data:image/jpeg;base64,AQID"]),
   );
-  for (const html of [template(track), template(track, images)])
+  for (const html of [template(track), template(track, images)]) {
     assert.ok(html.includes(JSON.stringify(moves)));
+    assert.match(html, /object-fit:cover/);
+    assert.match(html, /illustrated-memories figure\{inset:0\}/);
+  }
   assert.equal(template(track), template(JSON.parse(JSON.stringify(track))));
   assert.throws(() => template({ ...track, version: "1" }));
   assert.throws(() =>
@@ -364,4 +367,20 @@ test("Caption Story palettes and fonts agree in preview and export", async () =>
       appearance: { font: "Sans", palette: "Ocean" },
     }),
   );
+});
+
+test("production starts the named isolated renderer and retains native method receivers", () => {
+  const container = {
+    images: { story: "pinned-image" },
+    start: mock.fn(),
+    monitor() {
+      return this;
+    },
+  };
+  const r = new Renderer({ container }, { SCHEDULING: "durable-object" });
+  r.container.start({ enableInternet: true });
+  assert.deepEqual(container.start.mock.calls[0].arguments, [
+    { image: "pinned-image", instance: "standard-3", enableInternet: false },
+  ]);
+  assert.equal(r.container.monitor(), container);
 });
