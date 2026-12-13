@@ -24,3 +24,7 @@ Run `node benchmark.mjs https://thoughtjar-render-staging.nikema.workers.dev /pa
 The verifier checks the H.264 and AAC streams, 1,800 frames, 30 fps, dimensions, and each stream duration within 50 ms of 60 seconds. It detects the visual pulse from the disk edge and compares each onset against the decoded 8 kHz audio signal. GSAP completes the preceding repeat at integer seconds, so the next expansion first appears one frame later. The tolerance is one frame plus a single audio sample.
 
 The Worker and R2 bucket outlive the render. Output keys use benchmarks/{id}.mp4. No public bucket domain is needed. Retire staging by deleting only those benchmark objects and the dedicated container application, Worker and empty bucket when no longer needed. The renderer has no production routing or app bindings.
+
+## Private media development
+
+The private path is disabled unless a separate MEDIA_SECRET is configured. The app uses STORY_MEDIA_ORIGIN and STORY_MEDIA_SECRET on the server. Never reuse the benchmark key. A private PUT accepts a single JPEG, PNG or WebP up to 8 MiB. The container decodes at most 25 million pixels, rotates according to EXIF information, fits within 1600 pixels, then returns a metadata-free JPEG. Only that normalized copy is stored. References and scene visuals use distinct project-scoped prefixes. Migration 007 retires removed references and queues their object keys for deletion. Prior video exports retain their rendered pixels.

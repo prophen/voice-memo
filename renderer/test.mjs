@@ -109,3 +109,25 @@ test("transfers a chunked render to private storage only after checking its size
   assert.equal((await r.status(input.id)).state, "succeeded");
   assert.deepEqual(put.mock.calls[0].arguments[1], new Uint8Array([1, 2, 3]));
 });
+test("normalizes EXIF rotation, strips metadata and rejects mislabeled, invalid or oversized uploads", async () => {
+  const { default: sharp } = await import("sharp");
+  const { normalize, maxUpload } = await import("./normalize.mjs");
+  const source = await sharp({
+    create: { width: 120, height: 60, channels: 3, background: "#cd9012" },
+  })
+    .withMetadata({ orientation: 6 })
+    .jpeg()
+    .toBuffer();
+  const { data } = await normalize(source, "image/jpeg");
+  const meta = await sharp(data).metadata();
+  assert.deepEqual(
+    [meta.width, meta.height, meta.orientation, meta.exif],
+    [60, 120, undefined, undefined],
+  );
+  for (const [bytes, type] of [
+    [source, "image/png"],
+    [Buffer.from("invalid"), "image/jpeg"],
+    [Buffer.alloc(maxUpload + 1), "image/jpeg"],
+  ])
+    await assert.rejects(normalize(bytes, type));
+});

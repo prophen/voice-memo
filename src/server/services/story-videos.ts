@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { changedScenes } from "~/lib/story-people";
 import * as video from "~/lib/story-video";
 import { query } from "../db";
 
@@ -52,6 +53,14 @@ export function storyVideos(ownerId: string) {
       [ownerId, projectId],
     );
     return rows.map((row) => video.asset.parse(JSON.parse(row.manifest_json)));
+  }
+  async function load(projectId: string, revision: number) {
+    const [row] = await query<{ storyboard_json: string }>(
+      `SELECT storyboard_json FROM story_revisions r JOIN story_projects p ON p.id=r.project_id
+ WHERE p.owner_id=? AND p.id=? AND p.stale=0 AND r.revision=?`,
+      [ownerId, projectId, revision],
+    );
+    return row ? video.storyboard.parse(JSON.parse(row.storyboard_json)) : null;
   }
   async function getJob(id: string) {
     const [row] = await query<JobRow>(
@@ -136,6 +145,16 @@ export function storyVideos(ownerId: string) {
       const manifests = new Map(
         (await assets(projectId)).map((a) => [a.id, a]),
       );
+      const previous = expected > 0 ? await load(projectId, expected) : null;
+      if (previous) {
+        const stale = new Set(changedScenes(previous, board));
+        for (const scene of board.scenes) {
+          if (stale.has(scene.id))
+            scene.assetIds = scene.assetIds.filter(
+              (id) => manifests.get(id)?.kind !== "illustration",
+            );
+        }
+      }
       for (const person of board.people) {
         for (const id of person.referenceIds) {
           const a = manifests.get(id);
@@ -162,16 +181,7 @@ export function storyVideos(ownerId: string) {
       );
       return row?.revision ?? null;
     },
-    async load(projectId: string, revision: number) {
-      const [row] = await query<{ storyboard_json: string }>(
-        `SELECT storyboard_json FROM story_revisions r JOIN story_projects p ON p.id=r.project_id
- WHERE p.owner_id=? AND p.id=? AND p.stale=0 AND r.revision=?`,
-        [ownerId, projectId, revision],
-      );
-      return row
-        ? video.storyboard.parse(JSON.parse(row.storyboard_json))
-        : null;
-    },
+    load,
     async enqueue(input: z.input<typeof video.jobRequest>) {
       const { projectId, revision, phase, idempotencyKey } =
         video.jobRequest.parse(input);

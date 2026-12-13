@@ -86,6 +86,7 @@ beforeEach(() => {
     .filter((s) => s.trim()))
     db.prepare(statement).run();
   db.exec(sql);
+  db.exec(migration("007_story_media"));
 });
 afterEach(() => {
   db.close();
@@ -316,4 +317,101 @@ it("retains only safe failure codes and rejects late updates after cancellation"
   await alice.claim(retry!.id);
   expect(await alice.cancel(retry!.id)).toBe(true);
   expect(await alice.finish(retry!.id, 1, success)).toBe(false);
+});
+
+it("retires replaced photos and invalidates only affected illustrations", async () => {
+  const id = await draft();
+  const person = {
+    id: crypto.randomUUID(),
+    label: "A",
+    permissionConfirmed: true as const,
+    referenceIds: [photo.id],
+  };
+  const reference = {
+    ...photo,
+    kind: "reference",
+    personId: person.id,
+    permissionConfirmed: true,
+  } as const;
+  const second = { ...scene, id: crypto.randomUUID(), startMs: 500 };
+  const firstImage = {
+    ...photo,
+    id: crypto.randomUUID(),
+    kind: "illustration",
+    model: "v1",
+    promptVersion: "1",
+    sceneId: scene.id,
+  } as const;
+  const secondImage = {
+    ...firstImage,
+    id: crypto.randomUUID(),
+    sceneId: second.id,
+  };
+  for (const item of [reference, firstImage, secondImage])
+    await alice.registerAsset(id, 0, item);
+  const assigned = {
+    ...board,
+    people: [person],
+    scenes: [
+      {
+        ...scene,
+        endMs: 500,
+        personIds: [person.id],
+        assetIds: [firstImage.id],
+      },
+      { ...second, assetIds: [secondImage.id] },
+    ],
+  };
+  await alice.save(id, 0, assigned);
+  const replacement = { ...reference, id: crypto.randomUUID() };
+  await alice.registerAsset(id, 1, replacement);
+  await alice.save(id, 1, {
+    ...assigned,
+    people: [{ ...person, referenceIds: [replacement.id] }],
+  });
+  const current = await alice.load(id, 2);
+  expect(current?.scenes.map((s) => s.assetIds)).toEqual([
+    [],
+    [secondImage.id],
+  ]);
+  expect((await alice.assets(id)).map((a) => a.id)).not.toContain(reference.id);
+  expect(
+    db.prepare("SELECT asset_id FROM story_asset_cleanup").get()?.asset_id,
+  ).toBe(reference.id);
+});
+it("does not contact storage for unowned or misclassified private references", async () => {
+  const { readImage, storeImage } =
+    await import("~/server/services/story-media");
+  const id = await draft();
+  const reference = {
+    ...photo,
+    kind: "reference",
+    personId: crypto.randomUUID(),
+    permissionConfirmed: true,
+  } as const;
+  await alice.registerAsset(id, 0, reference);
+  await expect(readImage("bob", id, reference.id, "reference")).rejects.toThrow(
+    "Unknown image",
+  );
+  await expect(readImage("alice", id, reference.id, "visual")).rejects.toThrow(
+    "Unknown image",
+  );
+  const metadata = {
+    kind: "reference",
+    personId: reference.personId,
+    permissionConfirmed: true,
+  } as const;
+  await expect(
+    storeImage("bob", id, 0, metadata, "image/jpeg", new Uint8Array(1)),
+  ).rejects.toThrow("unavailable");
+  await expect(
+    storeImage(
+      "alice",
+      id,
+      0,
+      metadata,
+      "image/jpeg",
+      new Uint8Array(8 * 1024 * 1024 + 1),
+    ),
+  ).rejects.toThrow("Invalid image");
 });

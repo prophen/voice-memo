@@ -6,6 +6,7 @@
     "@cloudflare/containers": "0.3.7",
     "@hyperframes/producer": "0.10.41",
     "gsap": "3.14.2",
+    "sharp": "0.35.6",
     "zod": "4.6.7"
   },
   "devDependencies": {

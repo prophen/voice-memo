@@ -1,3 +1,4 @@
+import { normalizeUpload } from "./normalize.mjs";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
 import {
@@ -109,6 +110,8 @@ async function render(job) {
   }
 }
 createServer(async (req, res) => {
+  if (req.method === "POST" && req.url === "/normalize")
+    return normalizeUpload(req, res);
   if (req.method === "POST") {
     let data = "";
     for await (const chunk of req) {

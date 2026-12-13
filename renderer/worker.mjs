@@ -1,4 +1,5 @@
 import { Container } from "@cloudflare/containers";
+import { privateMedia } from "./private.mjs";
 import { manifest } from "./fixture.mjs";
 const key = (id) => "benchmarks/" + id + ".mp4";
 const missing = () => new Response(null, { status: 404 });
@@ -6,15 +7,18 @@ const worker = {
   async fetch(req, env, ctx) {
     const token = req.headers.get("authorization") ?? "";
     const encode = (s) => new TextEncoder().encode(s);
-    const expected = encode("Bearer " + env.BENCHMARK_SECRET);
+    const path = new URL(req.url).pathname;
+    const privatePath = path.startsWith("/private/");
+    const secret = privatePath ? env.MEDIA_SECRET : env.BENCHMARK_SECRET;
+    const expected = encode("Bearer " + secret);
     if (
-      !env.BENCHMARK_SECRET ||
+      !secret ||
       encode(token).length !== expected.length ||
       !crypto.subtle.timingSafeEqual(encode(token), expected)
     )
       return missing();
-    const path = new URL(req.url).pathname;
     const runner = ctx.exports.Renderer.getByName("benchmark");
+    if (privatePath) return privateMedia(req, env, runner);
     if (req.method === "POST" && path === "/jobs") {
       if (
         !/^\d+$/.test(req.headers.get("content-length")) ||
@@ -47,6 +51,13 @@ export class Renderer extends Container {
   defaultPort = 8080;
   sleepAfter = "45s";
   enableInternet = false;
+  async normalize(bytes, mime) {
+    return this.containerFetch("http://renderer/normalize", {
+      method: "POST",
+      headers: { "content-type": mime },
+      body: bytes,
+    });
+  }
   async status(id) {
     return this.ctx.storage.get("job:" + id);
   }
