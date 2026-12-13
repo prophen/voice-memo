@@ -6,7 +6,7 @@ import {
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createTRPCRouter, protectedProcedure } from "../trpc";
-import { settings, storyboard } from "~/lib/story-video";
+import { captionAppearance, settings, storyboard } from "~/lib/story-video";
 import { selectedReferences } from "~/lib/story-people";
 import { storyVideos } from "~/server/services/story-videos";
 import {
@@ -44,6 +44,7 @@ const change = z.discriminatedUnion("type", [
     personId: z.uuid(),
     referenceId: z.uuid(),
   }),
+  z.object({ type: z.literal("appearance"), appearance: captionAppearance }),
   z.object({ type: z.literal("swap"), id: z.uuid(), other: z.uuid() }),
 ]);
 export const storiesRouter = createTRPCRouter({
@@ -174,7 +175,10 @@ export const storiesRouter = createTRPCRouter({
       const board = await store.load(video.id, video.revision);
       if (!board) conflict();
       const edit = input.change;
-      if (edit.type === "remove") {
+      if (edit.type === "appearance") {
+        if (video.settings.style !== "caption-story") conflict();
+        board.appearance = edit.appearance;
+      } else if (edit.type === "remove") {
         const person = board.people.find((p) => p.id === edit.personId);
         if (!person?.referenceIds.includes(edit.referenceId)) conflict();
         person.referenceIds = person.referenceIds.filter(

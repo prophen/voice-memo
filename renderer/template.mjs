@@ -1,4 +1,11 @@
 import { z } from "zod";
+import {
+  defaultAppearance,
+  fonts,
+  fontNames,
+  palettes,
+  paletteNames,
+} from "./caption-style.mjs";
 import { dimensions } from "./fixture.mjs";
 const times = { startMs: z.int().nonnegative(), endMs: z.int().positive() };
 export const timeline = z
@@ -6,6 +13,9 @@ export const timeline = z
     version: z.enum(["1", "2"]),
     skillVersion: z.enum(["1", "2"]),
     style: z.enum(["illustrated-memories", "caption-story", "scrapbook"]),
+    appearance: z
+      .strictObject({ font: z.enum(fontNames), palette: z.enum(paletteNames) })
+      .optional(),
     aspect: z.enum(["portrait", "landscape"]),
     durationMs: z.int().positive().max(180000),
     scenes: z
@@ -40,6 +50,7 @@ export const timeline = z
       .max(1500),
   })
   .refine((data) => {
+    if (data.appearance && data.style !== "caption-story") return false;
     if (data.version !== data.skillVersion) return false;
     let end = 0;
     const seen = new Set();
@@ -75,6 +86,7 @@ export function projectTimeline(settings, board) {
     skillVersion: settings.skillVersion,
     style: settings.style,
     aspect: settings.aspect,
+    ...(board.appearance && { appearance: board.appearance }),
     durationMs: board.durationMs,
     captions: board.captions,
     scenes: board.scenes.map((s) => ({
@@ -130,6 +142,8 @@ export function template(raw, preview) {
   const data = timeline.parse(raw);
   const [w, h] = dimensions(data.aspect);
   const portrait = w < h;
+  const appearance = data.appearance ?? defaultAppearance;
+  const palette = palettes[appearance.palette];
   const moves = data.scenes.map((scene, i) =>
     camera(scene, data.scenes[i + 1], portrait),
   );
@@ -178,8 +192,9 @@ export function template(raw, preview) {
  .scrapbook{background:#f5edda;background-image:repeating-linear-gradient(0deg,transparent 0 47px,#83653316 47px 48px)}
  .scrapbook .caption span,.caption-story .caption span{background:none;padding:0}
  .scrapbook .caption{color:#442c23}
+ .caption-story{background:${palette.base};color:${palette.text};font-family:${fonts[appearance.font]}}
  .caption-story .caption{align-items:center}
- .glow{background:radial-gradient(ellipse at 20% 110%,hsl(var(--hue) 43% 27%),transparent 67%),#101b24}
+ .glow{background:radial-gradient(ellipse at 20% 110%,${palette.glow},transparent 67%),${palette.base}}
  ${
    portrait
      ? `.scrapbook figure{inset:auto;top:42%;left:50%;transform:translate(-50%,-50%) rotate(var(--tilt));width:83%;height:60%;border:23px solid white;border-bottom-width:56px;box-shadow:0 14px 55px #39241338}`
@@ -192,7 +207,7 @@ export function template(raw, preview) {
  main:not(.caption-story) .caption{inset:74% 10% 8%;align-items:center}
  `
  }
- #line{position:absolute;z-index:3;left:10%;bottom:6%;width:80%;height:6px;background:${data.style === "scrapbook" ? "#af6032" : "#f5bd79"};transform-origin:left}
+ #line{position:absolute;z-index:3;left:10%;bottom:6%;width:80%;height:6px;background:${data.style === "scrapbook" ? "#af6032" : palette.accent};transform-origin:left}
  </style></head><body><main class="${data.style}" data-composition-id="story" data-width="${w}" data-height="${h}" data-start="0" data-duration="${duration}">
  ${scenes}${caps}<div id="line"></div>
  ${preview ? "" : `<audio id="original" class="clip" src="original.wav" data-track-index="2" data-start="0" data-duration="${duration}"></audio>`}

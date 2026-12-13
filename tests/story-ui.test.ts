@@ -61,3 +61,31 @@ it("shows private review, pending work and previous exports without offering an 
   expect(render()).toContain("Exporting video");
   expect(render()).toContain("Cancel");
 });
+
+it("offers font and color controls only on Caption Story boards", () => {
+  const data = {
+    video: {
+      id: "v",
+      revision: 1,
+      settings: { style: "caption-story", aspect: "portrait" },
+    },
+    enabled: true,
+    ids: ["v"],
+    jobs: [],
+    links: [],
+    board: {
+      scenes: [],
+      captions: [{ text: "A first line" }],
+      people: [],
+      appearance: { font: "Serif", palette: "Paper" },
+    },
+  };
+  state.data = data;
+  expect(render()).toContain("Caption font");
+  expect(render()).toContain("Color palette");
+  expect(render()).toContain("DejaVu Serif");
+  expect(render()).toContain("A first line");
+  data.video.settings.style = "scrapbook";
+  expect(render()).not.toContain("Caption font");
+  state.data = null;
+});

@@ -521,3 +521,22 @@ it("keeps older exports available to revoke after newer attempts fill the activi
   expect(recent.at(-1)?.output?.id).toBe(id);
   expect(await bob.jobs(projectId)).toEqual([]);
 });
+
+it("keeps caption choices on their own revision and rejects unrecognized styles", async () => {
+  const project = await alice.create(memoId, {
+    ...settings,
+    style: "caption-story",
+    imageModel: null,
+  });
+  const id = project!.id;
+  expect(await alice.save(id, 0, board)).toBe(1);
+  const appearance = { font: "Serif", palette: "Paper" } as const;
+  expect(await alice.save(id, 1, { ...board, appearance })).toBe(2);
+  expect((await alice.load(id, 1))?.appearance).toBeUndefined();
+  expect((await alice.load(id, 2))?.appearance).toEqual(appearance);
+  expect(await bob.load(id, 2)).toBeNull();
+  expect(
+    video.captionAppearance.safeParse({ ...appearance, font: "url(unsafe)" })
+      .success,
+  ).toBe(false);
+});

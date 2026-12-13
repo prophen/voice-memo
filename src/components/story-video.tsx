@@ -1,5 +1,12 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Session-protected images must be fetched directly by the signed-in browser. */
+import {
+  defaultAppearance,
+  fonts,
+  fontNames,
+  palettes,
+  paletteNames,
+} from "../../renderer/caption-style.mjs";
 import { useState } from "react";
 import { api } from "~/trpc/react";
 import { StoryPreview } from "./story-preview";
@@ -18,6 +25,88 @@ const phases = {
 };
 const accept = "image/jpeg,image/png,image/webp";
 type Person = Board["people"][number];
+type Appearance = NonNullable<Board["appearance"]>;
+function CaptionChoices({
+  board,
+  onDirty,
+  onSave,
+}: {
+  board: Board;
+  onDirty: (changed: boolean) => void;
+  onSave: (appearance: Appearance) => void;
+}) {
+  const saved = board.appearance ?? defaultAppearance;
+  const [draft, setDraft] = useState<Appearance>(saved);
+  const palette = palettes[draft.palette];
+  const changed = (a: Appearance) =>
+    a.font !== saved.font || a.palette !== saved.palette;
+  function update(next: Appearance) {
+    setDraft(next);
+    onDirty(changed(next));
+  }
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (changed(draft)) onSave(draft);
+      }}
+    >
+      <label>
+        Caption font{" "}
+        <select
+          value={draft.font}
+          onChange={(e) =>
+            update({ ...draft, font: e.target.value as Appearance["font"] })
+          }
+        >
+          {fontNames.map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Color palette{" "}
+        <select
+          value={draft.palette}
+          onChange={(e) =>
+            update({
+              ...draft,
+              palette: e.target.value as Appearance["palette"],
+            })
+          }
+        >
+          {paletteNames.map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
+      </label>
+      <div
+        dir="auto"
+        style={{
+          fontFamily: fonts[draft.font],
+          color: palette.text,
+          background: `radial-gradient(ellipse at 20% 110%,${palette.glow},transparent 67%),${palette.base}`,
+          padding: "2rem 1rem",
+          borderRadius: "var(--r-ctl)",
+          fontSize: "1.3rem",
+          fontWeight: 700,
+          textAlign: "center",
+        }}
+      >
+        {board.captions[0]?.text ?? "Your captions"}
+      </div>
+      {changed(draft) && (
+        <>
+          <button className="btn primary">Save caption style</button>
+          <button type="button" className="btn" onClick={() => update(saved)}>
+            Discard edits
+          </button>
+        </>
+      )}
+    </form>
+  );
+}
+
 export function StoryVideo({
   memoId,
   audioUrl,
@@ -339,6 +428,26 @@ export function StoryVideo({
                     {board.people.length < 10 && reference()}
                   </fieldset>
                 </details>
+              )}
+              {style === "caption-story" && (
+                <fieldset disabled={!!dirty && dirty !== "appearance"}>
+                  <legend>Caption appearance</legend>
+                  <CaptionChoices
+                    board={board}
+                    onDirty={(changed) => {
+                      setDirty(changed ? "appearance" : undefined);
+                      if (changed) setPreview(false);
+                    }}
+                    onSave={(appearance) =>
+                      void run(() =>
+                        edit.mutateAsync({
+                          ...target,
+                          change: { type: "appearance", appearance },
+                        }),
+                      )
+                    }
+                  />
+                </fieldset>
               )}
               {board.scenes.map((s, i) => (
                 <fieldset key={s.id} disabled={!!dirty && dirty !== s.id}>

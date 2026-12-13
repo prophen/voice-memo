@@ -1,3 +1,4 @@
+import { fontNames, paletteNames } from "../../renderer/caption-style.mjs";
 import { z } from "zod";
 
 export const maxDurationMs = 180_000;
@@ -58,10 +59,15 @@ const person = z.strictObject({
   permissionConfirmed: z.literal(true),
   referenceIds: z.array(z.uuid()).min(1).max(5).refine(unique),
 });
+export const captionAppearance = z.strictObject({
+  font: z.enum(fontNames),
+  palette: z.enum(paletteNames),
+});
 export const storyboard = z
   .strictObject({
     version,
     durationMs: duration,
+    appearance: captionAppearance.optional(),
     scenes: z.array(scene).min(1).max(60),
     captions: z.array(caption).min(1).max(1500),
     people: z.array(person).max(10),

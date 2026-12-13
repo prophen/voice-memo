@@ -6,6 +6,7 @@ export type Timeline = {
   skillVersion: string;
   aspect: "portrait" | "landscape";
   style: z.infer<typeof settings>["style"];
+  appearance?: Board["appearance"];
   durationMs: number;
   captions: Board["captions"];
   scenes: {

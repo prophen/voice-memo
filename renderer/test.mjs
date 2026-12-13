@@ -308,3 +308,60 @@ test("version 2 moves stay within landscape bounds and fades never change the au
     }),
   );
 });
+
+test("Caption Story palettes and fonts agree in preview and export", async () => {
+  const { projectTimeline, template } = await import("./template.mjs");
+  const { fonts, palettes } = await import("./caption-style.mjs");
+  const settings = {
+    style: "caption-story",
+    aspect: "portrait",
+    templateVersion: "2",
+    skillVersion: "2",
+  };
+  const board = {
+    durationMs: 1000,
+    scenes: [
+      {
+        id: crypto.randomUUID(),
+        startMs: 0,
+        endMs: 1000,
+        assetIds: [],
+        direction: { motion: "hold", transition: "cut" },
+      },
+    ],
+    captions: [{ startMs: 0, endMs: 1000, text: "A caption" }],
+  };
+  const track = projectTimeline(settings, board);
+  assert.equal(
+    template(track),
+    template({ ...track, appearance: { font: "Sans", palette: "Midnight" } }),
+  );
+  for (const [font, family] of Object.entries(fonts))
+    for (const [palette, colors] of Object.entries(palettes)) {
+      const styled = projectTimeline(settings, {
+        ...board,
+        appearance: { font, palette },
+      });
+      for (const html of [template(styled), template(styled, {})]) {
+        for (const value of [
+          family,
+          colors.text,
+          colors.glow,
+          colors.base,
+          colors.accent,
+        ])
+          assert.ok(html.includes(value));
+      }
+    }
+  assert.throws(() =>
+    template({ ...track, appearance: { font: "Sans", palette: "</style>" } }),
+  );
+  assert.throws(() =>
+    template({
+      ...track,
+      style: "scrapbook",
+      scenes: track.scenes.map((s) => ({ ...s, image: crypto.randomUUID() })),
+      appearance: { font: "Sans", palette: "Ocean" },
+    }),
+  );
+});

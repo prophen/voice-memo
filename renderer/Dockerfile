@@ -9,7 +9,7 @@ RUN curl -fsSL --retry 3 https://storage.googleapis.com/chrome-for-testing-publi
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit && npm cache clean --force
-COPY server.mjs fixture.mjs normalize.mjs template.mjs ./
+COPY server.mjs fixture.mjs normalize.mjs template.mjs caption-style.mjs ./
 USER node
 EXPOSE 8080
 CMD ["node","server.mjs"]
