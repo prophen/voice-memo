@@ -12,6 +12,7 @@ db.exec(await readFile('migrations/004_model_usage.sql', 'utf8'));
 db.exec(await readFile('migrations/005_story_videos.sql', 'utf8'));
 db.exec(await readFile('migrations/006_story_alignment.sql', 'utf8'));
 db.exec(await readFile('migrations/007_story_media.sql', 'utf8'));
+db.exec(await readFile('migrations/008_story_limits.sql', 'utf8'));
 const objects = new Map();
 const emails = [];
 const authCalls = [];

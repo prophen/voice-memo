@@ -112,6 +112,8 @@ export const asset = z.discriminatedUnion("kind", [
   z.strictObject({
     ...image,
     kind: z.literal("illustration"),
+    jobId: z.uuid().optional(),
+    referenceIds: z.array(z.uuid()).max(5).optional(),
     model: key,
     promptVersion: key,
     sceneId: z.uuid(),

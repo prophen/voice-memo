@@ -87,6 +87,7 @@ beforeEach(() => {
     db.prepare(statement).run();
   db.exec(sql);
   db.exec(migration("007_story_media"));
+  db.exec(migration("008_story_limits"));
 });
 afterEach(() => {
   db.close();
@@ -414,4 +415,24 @@ it("does not contact storage for unowned or misclassified private references", a
       new Uint8Array(8 * 1024 * 1024 + 1),
     ),
   ).rejects.toThrow("Invalid image");
+});
+
+it("reserves one image operation per live owner job and limits regeneration", async () => {
+  const { reserveImage } = await import("~/server/services/story-images");
+  const id = await draft();
+  await alice.save(id, 0, board);
+  for (let i = 0; i < 5; i++) {
+    const request = await alice.enqueue({
+      version: 1,
+      projectId: id,
+      revision: 1,
+      phase: "generate",
+      idempotencyKey: scene.id + "." + i,
+    });
+    const job = await alice.claim(request!.id);
+    expect(await reserveImage("bob", job!, scene.id)).toBe(false);
+    expect(await reserveImage("alice", job!, scene.id)).toBe(i < 4);
+    expect(await reserveImage("alice", job!, scene.id)).toBe(false);
+    await alice.cancel(job!.id);
+  }
 });

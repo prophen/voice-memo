@@ -43,6 +43,8 @@ const source = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("photo") }),
   z.strictObject({
     kind: z.literal("illustration"),
+    jobId: z.uuid().optional(),
+    referenceIds: z.array(z.uuid()).max(5).optional(),
     sceneId: z.uuid(),
     model: z.string().min(1),
     promptVersion: z.string().min(1),
