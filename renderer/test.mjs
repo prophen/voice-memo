@@ -452,10 +452,10 @@ test("large exports fit the upload limit without re-encoding audio", async (t) =
   const audio = () => ff(["-i", file, "-c:a", "copy", "-f", "adts", "pipe:1"]);
   const track = audio();
   const original = readFileSync(file);
-  fitExport(file, 2000);
+  await fitExport(file, 2000);
   assert.deepEqual(readFileSync(file), original);
   assert.ok(original.length > 250000);
-  fitExport(file, 2000, 250000);
+  await fitExport(file, 2000, 250000);
   assert.ok(statSync(file).size <= 250000);
   assert.deepEqual(audio(), track);
 });

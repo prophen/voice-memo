@@ -87,7 +87,7 @@ async function render(job, media) {
       workers: 2,
     });
     await executeRenderJob(task, dir, file);
-    fitExport(file, job.durationMs);
+    await fitExport(file, job.durationMs);
     const { streams, format } = JSON.parse(
       execFileSync("ffprobe", [
         "-v",
