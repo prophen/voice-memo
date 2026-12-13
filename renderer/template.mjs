@@ -82,6 +82,9 @@ export function template(raw, preview) {
   const data = timeline.parse(raw);
   const [w, h] = dimensions(data.aspect);
   const portrait = w < h;
+  // Landscape has to accommodate portrait uploads too. Zoom up to the
+  // fitted size so the final frame still contains all four edges.
+  const [fromScale, toScale] = portrait ? [1, 1.045] : [0.96, 1];
   const duration = data.durationMs / 1000;
   const scenes = data.scenes
     .map((item, i) => {
@@ -96,9 +99,8 @@ export function template(raw, preview) {
         !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(url)
       )
         throw Error("Missing private visual");
-      const center = portrait ? 42 : 41;
       return `<section id="s-${item.id}" class="clip" data-track-index="0" ${timing(item)}>
- ${url ? `<figure style="--tilt:${i % 2 ? 2 : -2}deg;--center:${center}%"><img alt="" src="${url}" style="object-position:${item.x}% ${item.y}%"></figure>` : `<div class="glow" style="--hue:${175 + i * 9}"></div><div class="mark">${String(i + 1).padStart(2, "0")} / ${String(data.scenes.length).padStart(2, "0")}</div>`}</section>`;
+ ${url ? `<figure style="--tilt:${i % 2 ? 2 : -2}deg"><img alt="" src="${url}" style="object-position:${portrait ? item.x : 50}% ${portrait ? item.y : 50}%"></figure>` : `<div class="glow" style="--hue:${175 + i * 9}"></div>`}</section>`;
     })
     .join("");
   const caps = data.captions
@@ -122,16 +124,26 @@ export function template(raw, preview) {
  *{box-sizing:border-box}body{margin:0;background:#101b24;overflow:hidden}
  main{position:relative;overflow:hidden;width:${w}px;height:${h}px;transform-origin:0 0;color:#fff5da;font-family:"DejaVu Sans",Arial,sans-serif}
  section,.glow,figure,.caption{position:absolute;inset:0;margin:0}
- figure{overflow:hidden}img{width:100%;height:100%;object-fit:cover}
+ figure{overflow:hidden}img{width:100%;height:100%;object-fit:${portrait ? "cover" : "contain"}}
  .caption{z-index:2;display:flex;align-items:end;justify-content:center;text-align:center;inset:10%;font-weight:700;line-height:1.22}
  .caption span{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;text-wrap:balance;background:#101b24ed;padding:.38em .58em;border-radius:.3em}
  .scrapbook{background:#f5edda;background-image:repeating-linear-gradient(0deg,transparent 0 47px,#83653316 47px 48px)}
- .scrapbook figure{inset:auto;top:var(--center);left:50%;transform:translate(-50%,-50%) rotate(var(--tilt));width:${portrait ? 83 : 60}%;height:60%;border:23px solid white;border-bottom-width:56px;box-shadow:0 14px 55px #39241338}
  .scrapbook .caption span,.caption-story .caption span{background:none;padding:0}
  .scrapbook .caption{color:#442c23}
  .caption-story .caption{align-items:center}
  .glow{background:radial-gradient(ellipse at 20% 110%,hsl(var(--hue) 43% 27%),transparent 67%),#101b24}
- .mark{position:absolute;left:10%;top:12%;font-size:34px;letter-spacing:6px;color:#f5bd79}
+ ${
+   portrait
+     ? `.scrapbook figure{inset:auto;top:42%;left:50%;transform:translate(-50%,-50%) rotate(var(--tilt));width:83%;height:60%;border:23px solid white;border-bottom-width:56px;box-shadow:0 14px 55px #39241338}`
+     : `
+ .illustrated-memories{background:radial-gradient(ellipse at 50% 25%,#345052,#101b24 85%)}
+ .illustrated-memories figure{inset:4% 5% 26%}
+ .illustrated-memories .caption span{background:none;padding:0}
+ .scrapbook figure{inset:5% 6% 29%;display:grid;grid-template:100% / 100%;place-items:center;overflow:visible;transform:rotate(var(--tilt))}
+ .scrapbook img{width:auto;height:auto;max-width:100%;max-height:100%;border:20px solid white;border-bottom-width:48px;box-shadow:0 14px 55px #39241338}
+ main:not(.caption-story) .caption{inset:74% 10% 8%;align-items:center}
+ `
+ }
  #line{position:absolute;z-index:3;left:10%;bottom:6%;width:80%;height:6px;background:${data.style === "scrapbook" ? "#af6032" : "#f5bd79"};transform-origin:left}
  </style></head><body><main class="${data.style}" data-composition-id="story" data-width="${w}" data-height="${h}" data-start="0" data-duration="${duration}">
  ${scenes}${caps}<div id="line"></div>
@@ -149,7 +161,7 @@ export function template(raw, preview) {
  el.hidden=time<start||time>=start+length;
  el.style.visibility=el.hidden?"hidden":"visible";
  const img=el.querySelector("img");
- if(img&&!el.hidden)img.style.transform="scale("+(1+.045*(time-start)/length)+")";
+ if(img&&!el.hidden)img.style.transform="scale("+(${fromScale}+(${toScale}-${fromScale})*(time-start)/length)+")";
  }
  document.querySelector("#line").style.transform="scaleX("+time/${duration}+")";
  }
@@ -158,7 +170,7 @@ export function template(raw, preview) {
  tl.fromTo("#line",{scaleX:0},{scaleX:1,duration:${duration},ease:"none"},0);
  for(const el of document.querySelectorAll("section")){
  const img=el.querySelector("img");
- if(img)tl.fromTo(img,{scale:1},{scale:1.045,duration:Number(el.dataset.duration),ease:"none"},Number(el.dataset.start));
+ if(img)tl.fromTo(img,{scale:${fromScale}},{scale:${toScale},duration:Number(el.dataset.duration),ease:"none"},Number(el.dataset.start));
  }
  window.__timelines={story:tl};`
  }

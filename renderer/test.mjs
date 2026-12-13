@@ -167,6 +167,12 @@ test("all six layouts share pinned timing and omit reference originals, labels a
             !output.includes("Private") &&
             !output.includes("<script>bad"),
         );
+        assert.doesNotMatch(output, /class="mark"|01 \/ 01/);
+        if (aspect === "landscape" && style !== "caption-story") {
+          assert.match(output, /object-fit:contain/);
+          assert.doesNotMatch(output, /object-fit:cover/);
+          assert.match(output, /scale:0\.96|0\.96\+\(1-0\.96\)/);
+        }
         assert.ok(output.includes('data-start="0.02" data-duration="0.97"'));
       }
       assert.throws(() => template({ ...track, version: "2" }));

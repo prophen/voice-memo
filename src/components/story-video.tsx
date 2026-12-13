@@ -407,6 +407,7 @@ export function StoryVideo({
                       </label>
                     ))}
                     {style === "scrapbook" &&
+                      video.settings.aspect === "portrait" &&
                       s.assetIds.length > 0 &&
                       (["x", "y"] as const).map((axis) => (
                         <label key={axis}>
