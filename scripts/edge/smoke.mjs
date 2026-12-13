@@ -25,6 +25,18 @@ let completions = 0;
 const json = (body, status = 200) => Response.json(body, { status });
 const outbound = async (request) => {
   const url = new URL(request.url);
+  if(url.hostname==='renderer.invalid' && url.pathname==='/private/scan')return json({keys:[],cursor:''});
+  if(url.hostname==='renderer.invalid' && url.pathname.includes('/render/')){
+    assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
+    const [, ,projectId,,id]=url.pathname.split('/');
+    if(request.method==='GET')return json({},404);
+    const form=await request.formData();
+    assert.equal(await form.get('audio').text(),'0123456789');
+    const timeline=JSON.parse(form.get('timeline'));
+    assert.equal(timeline.captions[0].text,transcript);
+    assert.equal(timeline.style,'caption-story');
+    return json({id,projectId,revision:Number(form.get('revision')),aspect:'portrait',durationMs:1000,state:'succeeded',metrics:{bytes:10}});
+  }
   if(url.hostname==='renderer.invalid' && url.pathname.includes('/video/')){
     assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
     const partial=request.headers.get('range')==='bytes=2-5';
@@ -64,6 +76,13 @@ const outbound = async (request) => {
   }
   if (url.hostname === 'api.openai.com') {
     assert.equal(request.headers.get('authorization'), 'Bearer synthetic-openai-key');
+    if(url.pathname==='/v1/responses'){
+      const body=await request.json();
+      assert.equal(body.store,false);
+      assert.deepEqual(body.tools,[]);
+      const text=JSON.stringify({scenes:[{firstCaption:0,lastCaption:0,focus:'Prepare',shot:'Wide view',personIds:[]}]});
+      return json({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text,annotations:[]}]}],usage:{input_tokens:120,output_tokens:30}});
+    }
     if (url.pathname === '/v1/live/sessions') {
       const body = await request.json();
       assert.equal(body.session.model, 'gpt-live-1.1');
@@ -74,6 +93,7 @@ const outbound = async (request) => {
     }
     if (url.pathname === '/v1/audio/transcriptions') {
       const form = await request.formData(); assert(form.get('file').size > 0);
+      if(form.get('model')==='whisper-1')return json({text:transcript,duration:1,words:transcript.split(' ').map((word,i)=>({word,start:i/10,end:(i+1)/10})),segments:[{text:transcript,start:0,end:0.9,avg_logprob:-0.1,compression_ratio:1,no_speech_prob:0}]});
       return json({ text: transcript });
     }
     if (url.pathname === '/v1/audio/speech') return new Response('synthetic mp3', { headers: { 'content-type': 'audio/mpeg' } });
@@ -91,7 +111,7 @@ const outbound = async (request) => {
   }
   throw new Error(`Unexpected outbound request: ${request.method} ${url.origin}${url.pathname}`);
 };
-const mf = new Miniflare({ modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { STORY_VIDEOS_ENABLED:'1', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound });
+const mf = new Miniflare({ modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { STORY_VIDEOS_ENABLED:'1', STORY_JOB_SECRET:'synthetic-jobs', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound });
 const base = 'https://voicememo.test';
 let cookie = `memo_account=${token}`;
 const dispatch = (path, init = {}) => mf.dispatchFetch(base + path, init);
@@ -147,9 +167,13 @@ try {
   assert.equal(queued.jobs[0].state,'queued');
   assert.equal((await rpc('stories.cancel', queued.jobs[0].id,true)).status,200);
   assert.equal((await storyState()).jobs[0].state,'cancelled');
-  const sceneId = randomUUID();
-  const board = {version:1,durationMs:1000,people:[],captions:[{startMs:0,endMs:900,text:'Hello'}],scenes:[{id:sceneId,startMs:0,endMs:1000,description:'Garden',personIds:[],assetIds:[]}]};
-  db.prepare('INSERT INTO story_revisions(project_id,revision,storyboard_json) VALUES(?,1,?)').run(requestId,JSON.stringify(board));
+  const advance=async()=>assert.equal((await dispatch('/api/story/advance',{method:'POST',headers:{authorization:'Bearer synthetic-jobs'}})).status,204);
+  assert.equal((await rpc('stories.start',{projectId:requestId,revision:0,phase:'plan',requestId:randomUUID()},true)).status,200);
+  await advance();
+  const planned=await storyState();
+  assert.equal(planned.jobs[0].state,'succeeded',JSON.stringify(planned.jobs[0]));
+  assert.equal(planned.board.captions[0].text,transcript);
+  const sceneId=planned.board.scenes[0].id;
   const change = {projectId:requestId,revision:1,change:{type:'scene',id:sceneId,description:'Alpine garden',personIds:[]}};
   assert.equal((await rpc('stories.edit',change,true)).status,200);
   assert.equal((await rpc('stories.edit',change,true)).status,409);
@@ -157,8 +181,8 @@ try {
   assert.equal((await rpc('stories.start',{projectId:requestId,revision:2,phase:'render',requestId:randomUUID()},true)).status,200);
   assert.equal((await storyState()).jobs[0].phase,'render');
   const renderJob=(await storyState()).jobs[0].id;
-  const mp4={version:1,id:renderJob,mime:'video/mp4',bytes:10,durationMs:1000,width:1080,height:1920,fps:30};
-  db.prepare("UPDATE story_jobs SET state='succeeded',render_json=? WHERE id=?").run(JSON.stringify(mp4),renderJob);
+  await advance();
+  assert.equal((await storyState()).jobs[0].state,'succeeded');
   const playback='/api/story/'+requestId+'/video/'+renderJob;
   assert.equal((await dispatch(playback)).status,404);
   assert.equal((await dispatch(playback+'?download',{headers:{cookie}})).status,200);
@@ -244,5 +268,5 @@ try {
   assert.equal((await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/logout', { method: 'POST', headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 401);
-  console.log('Packaged workerd integration passed: mobile login/upload/transcript/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
+  console.log('Packaged workerd integration passed: story planning, cancellation, export, byte ranges, expiry, revocation and cleanup, mobile login/upload/transcript/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
 } finally { await mf.dispose(); db.close(); }
