@@ -85,3 +85,27 @@ test("expired work releases capacity", async () => {
   assert.equal((await r.status(input.id)).state, "failed");
   assert.equal(await r.ctx.storage.get("active"), undefined);
 });
+test("transfers a chunked render to private storage only after checking its size", async () => {
+  const r = runner();
+  await r.submit(input);
+  const put = mock.fn();
+  r.env = { OUTPUT: { put } };
+  let size = 4;
+  r.containerFetch = async (url) =>
+    url.endsWith("output")
+      ? new Response(new Uint8Array([1, 2, 3]), {
+          headers: { "content-type": "video/mp4" },
+        })
+      : Response.json({
+          ...input,
+          state: "succeeded",
+          metrics: { bytes: size },
+        });
+  await r.tick(input.id);
+  assert.equal((await r.status(input.id)).lastErrorStage, "transfer");
+  assert.equal(put.mock.callCount(), 0);
+  size = 3;
+  await r.tick(input.id);
+  assert.equal((await r.status(input.id)).state, "succeeded");
+  assert.deepEqual(put.mock.calls[0].arguments[1], new Uint8Array([1, 2, 3]));
+});

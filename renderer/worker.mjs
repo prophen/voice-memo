@@ -71,6 +71,7 @@ export class Renderer extends Container {
   async tick(id) {
     if ((await this.ctx.storage.get("active")) !== id) return;
     const job = await this.status(id);
+    let stage = job.state === "queued" ? "startup" : "poll";
     try {
       if (Date.now() - job.started > 600000) throw Error("timeout");
       const first = job.state === "queued";
@@ -95,27 +96,43 @@ export class Renderer extends Container {
         job.state = "failed";
         job.error = current ? "producer" : "restart";
       } else if (current.state === "succeeded") {
+        job.metrics = current.metrics;
+        stage = "transfer";
         const output = await this.containerFetch("http://renderer/output");
         if (
           !output.ok ||
-          Number(output.headers.get("content-length")) !==
-            current.metrics.bytes ||
+          output.headers.get("content-type") !== "video/mp4" ||
+          !Number.isSafeInteger(current.metrics.bytes) ||
+          current.metrics.bytes <= 0 ||
           current.metrics.bytes > 64 * 1024 * 1024
         )
           throw Error("output");
-        await this.env.OUTPUT.put(key(id), output.body, {
+        // Container proxies may omit Content-Length. Bound the stream by the
+        // size measured by the producer and give R2 a known-length buffer.
+        const bytes = new Uint8Array(current.metrics.bytes);
+        let offset = 0;
+        for await (const chunk of output.body) {
+          bytes.set(chunk, offset);
+          offset += chunk.length;
+        }
+        if (offset !== bytes.length) throw Error("incomplete");
+        stage = "storage";
+        await this.env.OUTPUT.put(key(id), bytes, {
           httpMetadata: { contentType: "video/mp4" },
         });
-        job.metrics = current.metrics;
         job.state = "succeeded";
       } else {
         job.state = "running";
+        job.consecutiveErrors = 0;
         job.startupMs ??= Date.now() - job.started;
       }
     } catch {
-      if (++job.errors >= 3 || Date.now() - job.started > 600000) {
+      job.errors++;
+      job.lastErrorStage = stage;
+      job.consecutiveErrors = (job.consecutiveErrors ?? 0) + 1;
+      if (job.consecutiveErrors >= 3 || Date.now() - job.started > 600000) {
         job.state = "failed";
-        job.error = "timeout_or_unavailable";
+        job.error = Date.now() - job.started > 600000 ? "timeout" : stage;
       }
     }
     if (["succeeded", "failed"].includes(job.state)) {
