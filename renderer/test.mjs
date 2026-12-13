@@ -385,3 +385,39 @@ test("production starts the named isolated renderer and retains native method re
   ]);
   assert.equal(r.container.monitor(), container);
 });
+
+test("short recorder tails get only silence, with no time shift or stretching", async (t) => {
+  const { prepareAudio } = await import("./audio.mjs");
+  const { mkdtempSync, rmSync, unlinkSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { execFileSync } = await import("node:child_process");
+  const dir = mkdtempSync(tmpdir() + "/story-audio-");
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const ff = (args) => execFileSync("ffmpeg", ["-v", "error", ...args]);
+  ff([
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=frequency=440:duration=1:sample_rate=48000",
+    "-ac",
+    "2",
+    "-f",
+    "wav",
+    dir + "/source",
+  ]);
+  const pcm = (name) => ff(["-i", dir + "/" + name, "-f", "s16le", "pipe:1"]);
+  const input = pcm("source");
+  for (const ms of [1076, 1250]) {
+    prepareAudio(dir, ms);
+    const output = pcm("original.wav");
+    assert.equal(output.length, ms * 48 * 4);
+    assert.deepEqual(output.subarray(0, input.length), input);
+    assert.ok(output.subarray(input.length).every((v) => v === 0));
+    unlinkSync(dir + "/original.wav");
+    unlinkSync(dir + "/decoded.wav");
+  }
+  for (const ms of [1251, 949]) {
+    assert.throws(() => prepareAudio(dir, ms), /Duration mismatch/);
+    unlinkSync(dir + "/decoded.wav");
+  }
+});

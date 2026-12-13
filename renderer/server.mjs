@@ -1,3 +1,4 @@
+import { prepareAudio } from "./audio.mjs";
 import { timeline, template } from "./template.mjs";
 import { z } from "zod";
 import { normalizeUpload } from "./normalize.mjs";
@@ -65,46 +66,7 @@ async function render(job, media) {
         input,
         new Uint8Array(await media.get("audio").arrayBuffer()),
       );
-      execFileSync(
-        "ffmpeg",
-        [
-          "-v",
-          "error",
-          "-protocol_whitelist",
-          "file",
-          "-format_whitelist",
-          "mov,matroska,webm,ogg,wav,mp3",
-          "-i",
-          input,
-          "-map",
-          "0:a:0",
-          "-vn",
-          "-ar",
-          "48000",
-          "-ac",
-          "2",
-          "-t",
-          "181",
-          dir + "/original.wav",
-        ],
-        { timeout: 30000 },
-      );
-      const seconds = Number(
-        execFileSync("ffprobe", [
-          "-v",
-          "error",
-          "-show_entries",
-          "format=duration",
-          "-of",
-          "csv=p=0",
-          dir + "/original.wav",
-        ]),
-      );
-      if (
-        !Number.isFinite(seconds) ||
-        Math.abs(seconds * 1000 - track.durationMs) > 50
-      )
-        throw Error("Duration mismatch");
+      prepareAudio(dir, track.durationMs);
     } else await writeFile(dir + "/index.html", composition(job.aspect));
     await copyFile("node_modules/gsap/dist/gsap.min.js", dir + "/gsap.min.js");
     if (!media)
