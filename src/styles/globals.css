@@ -2349,6 +2349,7 @@ body:has(.login-main) {
 .story-studio summary { cursor: pointer; }
 .story-studio :is(form,fieldset) { margin-block: .7rem; }
 .story-studio fieldset fieldset { border-top: 1px solid var(--cream-300); }
+.story-studio .story-export { padding-block-start: 1rem; }
 .story-studio :is(input,select,textarea) { max-width: 100%; accent-color: var(--amber-700); }
 .story-studio :is(select,textarea,input:not([type])) { padding: .65rem; border: 1px solid var(--amber-600); border-radius: var(--r-ctl); }
 .story-studio textarea { width: 100%; min-height: 5rem; display: block; }

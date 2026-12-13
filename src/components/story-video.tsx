@@ -633,7 +633,7 @@ export function StoryVideo({
                 </fieldset>
               ))}
               {complete && (
-                <fieldset disabled={!!dirty}>
+                <fieldset className="story-export" disabled={!!dirty}>
                   {audioUrl && (
                     <button
                       className="btn"
