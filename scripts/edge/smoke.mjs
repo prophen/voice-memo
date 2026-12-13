@@ -111,7 +111,8 @@ const outbound = async (request) => {
   }
   throw new Error(`Unexpected outbound request: ${request.method} ${url.origin}${url.pathname}`);
 };
-const mf = new Miniflare({ modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { STORY_VIDEOS_ENABLED:'1', STORY_JOB_SECRET:'synthetic-jobs', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound });
+const packaged = { modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { STORY_VIDEOS_ENABLED:'1', STORY_JOB_SECRET:'synthetic-jobs', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound };
+const mf = new Miniflare(packaged);
 const base = 'https://voicememo.test';
 let cookie = `memo_account=${token}`;
 const dispatch = (path, init = {}) => mf.dispatchFetch(base + path, init);
@@ -197,7 +198,13 @@ try {
   assert.equal(part.headers.get('content-range'),'bytes 2-5/10');
   assert.equal(await part.text(),'2345');
   assert.equal((await dispatch(link,{headers:{range:'bytes=12-16'}})).status,416);
+  await mf.setOptions({...packaged,bindings:{...packaged.bindings,STORY_VIDEOS_ENABLED:'0'}});
+  assert.equal((await storyState()).enabled,false);
+  assert.equal((await rpc('stories.create',{...creation,requestId:randomUUID()},true)).status,404);
+  assert.equal((await rpc('stories.start',{projectId:requestId,revision:2,phase:'render',requestId:randomUUID()},true)).status,404);
+  assert.equal(await (await dispatch(playback+'?download',{headers:{cookie}})).text(),'0123456789');
   assert.equal((await rpc('stories.revoke',renderJob,true)).status,200);
+  await mf.setOptions(packaged);
   assert.equal((await dispatch(link)).status,404);
   const expired=await share();
   db.prepare('UPDATE story_shares SET expires_ms=1 WHERE job_id=?').run(renderJob);
