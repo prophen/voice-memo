@@ -12,6 +12,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 - Before reading or clicking a web page, check `document.modelContext` and use its available tools when they fit the task. This applies to browser automation scripts as well as browser tools. Fall back to reading the page when no suitable WebMCP tool exists.
 
+## Continue through plans
+
+- When asked to carry out a plan, keep working through its dependencies until the requested scope is complete. Honor explicit stopping points and requests to pause.
+- Validate and commit each completed milestone, give a brief progress update, then start the next unblocked step in the same turn. Do not ask whether to continue at issue or milestone boundaries.
+- Resolve routine implementation decisions from project context. If a step is blocked, try reasonable alternatives and continue independent work. Keep track of unfinished steps and return to them when unblocked.
+- Pause only when further progress requires the user's input or approval. Explain the blocker, what you tried, and the smallest decision or action needed to resume. This rule does not grant additional permissions to push, deploy, spend money, or take other external actions.
+
 ## Commit completed tasks
 
 - Automatically create a Git commit when a requested task is complete, after running the checks appropriate to the change. This is standing authorization; do not ask for confirmation to commit.
