@@ -70,11 +70,32 @@ export class Renderer extends Container {
   defaultPort = 8080;
   sleepAfter = "45s";
   enableInternet = false;
-  async normalize(bytes, mime) {
-    return this.containerFetch("http://renderer/normalize", {
+  async normalizePhoto(bytes, mime) {
+    // After a rollout an inactive instance may still have a healthy state record.
+    try {
+      await this.startAndWaitForPorts(8080);
+    } catch {
+      return new Response("start container", { status: 503 });
+    }
+    const response = await this.containerFetch("http://renderer/normalize", {
       method: "POST",
       headers: { "content-type": mime },
-      body: bytes,
+      body: new Uint8Array(bytes),
+    });
+    if (!response.ok) {
+      const reason = await response.text();
+      if (response.status >= 500 && !(await this.ctx.storage.get("active")))
+        await this.destroy().catch(() => {});
+      return new Response(
+        reason.includes("disconnected") ? "disconnected" : "rejected",
+        { status: response.status },
+      );
+    }
+    return new Response(await response.arrayBuffer(), {
+      headers: {
+        "x-width": response.headers.get("x-width"),
+        "x-height": response.headers.get("x-height"),
+      },
     });
   }
   async status(id) {

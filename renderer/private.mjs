@@ -78,21 +78,25 @@ export async function privateMedia(req, env, runner) {
   const mime = req.headers.get("content-type");
   if (!["image/jpeg", "image/png", "image/webp"].includes(mime))
     return new Response(null, { status: 415 });
-  const result = await runner.normalize(await req.arrayBuffer(), mime);
+  const result = await runner.normalizePhoto(await req.arrayBuffer(), mime);
   if (!result.ok) {
     const reason = await result.text();
     const stage =
-      result.status === 400
-        ? "decode"
-        : result.status === 503
-          ? "capacity"
-          : result.status === 429
-            ? "throttled"
-            : reason.includes("start container")
-              ? "startup"
-              : reason.includes("proxying")
-                ? "proxy"
-                : "normalization";
+      reason === "start container"
+        ? "startup"
+        : result.status === 400
+          ? "decode"
+          : result.status === 503
+            ? "capacity"
+            : result.status === 429
+              ? "throttled"
+              : reason.includes("start container")
+                ? "startup"
+                : reason.includes("proxying")
+                  ? "proxy"
+                  : reason === "disconnected"
+                    ? "disconnected"
+                    : "normalization-" + result.status;
     return new Response(stage, { status: result.status === 400 ? 400 : 503 });
   }
   const content = await result.arrayBuffer();

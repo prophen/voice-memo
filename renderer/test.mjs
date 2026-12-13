@@ -245,7 +245,10 @@ test("upload distinguishes container unavailability from invalid photos without 
     const reply = await privateMedia(
       request,
       {},
-      { normalize: () => new Response("sensitive provider error", { status }) },
+      {
+        normalizePhoto: () =>
+          new Response("sensitive provider error", { status }),
+      },
     );
     assert.equal(reply.status, status === 400 ? 400 : 503);
     assert.doesNotMatch(await reply.text(), /sensitive/);
