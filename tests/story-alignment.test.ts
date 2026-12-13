@@ -7,6 +7,7 @@ import {
 } from "~/server/services/story-alignment";
 import { transcribeTiming } from "~/server/openai";
 import { readAudio } from "~/server/services/storage";
+import sampleTiming from "./fixtures/sample-memo-timing.json";
 import { sampleMemo } from "~/lib/sample-memo";
 let db: DatabaseSync;
 vi.mock("~/server/db", () => ({
@@ -66,28 +67,38 @@ it("preserves pauses and short clips without padding or stretching", () => {
     ).captions[0]?.endMs,
   ).toBe(200);
 });
-it("retains every timed line onset in the existing sample memo", () => {
-  const segments = sampleMemo.lines.map((line) => ({
-    ...segment,
-    ...line,
-    end: line.start + 0.2,
-  }));
-  const result = checkedAlignment(
-    {
-      duration: 42.962,
-      segments,
-      words: segments.map((s) => ({
-        word: s.text,
-        start: s.start,
-        end: s.end,
-      })),
-    },
-    segments.map((s) => s.text).join(" "),
+it("preserves every line start and word in the live public M4A response", () => {
+  const transcript = sampleMemo.lines.map((line) => line.text).join(" ");
+  const { captions } = checkedAlignment(
+    sampleTiming,
+    transcript,
     sampleMemo.durationMs,
   );
-  expect(result.captions.map((c) => c.startMs)).toEqual(
-    sampleMemo.lines.map((s) => Math.round(s.start * 1000)),
-  );
+  expect(captions.map((c) => c.text).join(" ")).toBe(transcript);
+  for (const line of sampleMemo.lines) {
+    const cue = captions.find(
+      (c) => c.startMs === Math.round(line.start * 1000),
+    );
+    expect(cue).toBeDefined();
+    expect(line.text.startsWith(cue!.text)).toBe(true);
+  }
+});
+it("rejects isolated, reversed and overlapping zero-length word timings", () => {
+  for (const start of [4.98, 4.99, 0.1]) {
+    expect(() =>
+      checkedAlignment(
+        {
+          ...raw,
+          words: [
+            raw.words[0],
+            { word: "世界", start, end: Math.min(start, 4.98) },
+          ],
+        },
+        "Olá 世界",
+        5000,
+      ),
+    ).toThrow(/timing/);
+  }
 });
 it("blocks uncertain, overlapping, missing or out-of-media timestamps and changed words", () => {
   for (const change of [

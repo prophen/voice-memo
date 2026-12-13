@@ -111,6 +111,17 @@ export function checkedAlignment(
       cursor++;
     const text = original.slice(begin, cursor);
     const last = captions.at(-1);
+    // Whisper sometimes places a whole word at the preceding word's end.
+    // Keep that text in the same cue without inventing any extra duration.
+    if (
+      word.start === word.end &&
+      last?.endMs === startMs &&
+      !/[.!?。！？]$/u.test(last.text) &&
+      last.text.length + text.length <= 64
+    ) {
+      last.text += text;
+      continue;
+    }
     if (startMs >= endMs || startMs < (last?.endMs ?? 0))
       throw new Error("Invalid caption timing. Retry alignment.");
     if (
