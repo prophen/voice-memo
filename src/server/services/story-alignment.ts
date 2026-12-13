@@ -6,7 +6,7 @@ import { caption, duration } from "~/lib/story-video";
 import { query } from "../db";
 import { reserveModelOperation } from "./model-usage";
 import { readAudio } from "./storage";
-import { transcribeSegments } from "../openai";
+import { transcribeTiming } from "../openai";
 
 const alignment = z
   .strictObject({
@@ -25,6 +25,16 @@ const alignment = z
   );
 const provider = z.object({
   duration: z.number().positive(),
+  words: z
+    .array(
+      z.object({
+        word: z.string().trim().min(1),
+        start: z.number().nonnegative(),
+        end: z.number().positive(),
+      }),
+    )
+    .min(1)
+    .max(1500),
   segments: z
     .array(
       z.object({
@@ -59,11 +69,63 @@ export function checkedAlignment(
     throw new Error(
       "Uncertain speech timing. Review the recording and retry alignment.",
     );
-  const captions = parsed.data.segments.map((s) => ({
-    startMs: Math.round(s.start * 1000),
-    endMs: Math.round(s.end * 1000),
-    text: s.text,
-  }));
+  const { words, segments } = parsed.data;
+  if (
+    segments.some(
+      (s, i) =>
+        s.end <= s.start ||
+        s.end * 1000 > durationMs + 0.5 ||
+        s.start < (segments[i - 1]?.end ?? 0),
+    )
+  )
+    throw new Error("Invalid caption timing. Retry alignment.");
+  // Pair the provider's measured word boundaries with the original spelling
+  // and punctuation. Never interpolate a timestamp for an unmatched token.
+  const original = transcript.normalize("NFC").trim().replace(/\s+/gu, " ");
+  const mismatch = () =>
+    new Error(
+      "The transcript differs from the recording. Review it before exporting.",
+    );
+  const compact = (s: string) => normalize(s).replaceAll(" ", "");
+  if (
+    !compact(original) ||
+    compact(segments.map((s) => s.text).join("")) !== compact(original)
+  )
+    throw mismatch();
+  const captions: z.infer<typeof caption>[] = [];
+  let cursor = 0;
+  for (const word of words) {
+    const startMs = Math.round(word.start * 1000),
+      endMs = Math.round(word.end * 1000);
+    const begin = cursor;
+    const token = compact(word.word);
+    if (!token) throw mismatch();
+    let matched = "";
+    while (cursor < original.length && matched.length < token.length) {
+      const char = String.fromCodePoint(original.codePointAt(cursor)!);
+      cursor += char.length;
+      matched += compact(char);
+    }
+    if (matched !== token) throw mismatch();
+    while (cursor < original.length && /\p{P}/u.test(original[cursor]!))
+      cursor++;
+    const text = original.slice(begin, cursor);
+    const last = captions.at(-1);
+    if (startMs >= endMs || startMs < (last?.endMs ?? 0))
+      throw new Error("Invalid caption timing. Retry alignment.");
+    if (
+      !last ||
+      startMs - last.endMs >= 350 ||
+      endMs - last.startMs > 4000 ||
+      last.text.length + 1 + text.length > 64 ||
+      /[.!?。！？]$/u.test(last.text)
+    ) {
+      captions.push({ startMs, endMs, text: text.trim() });
+    } else {
+      last.text += text;
+      last.endMs = endMs;
+    }
+  }
   const result = alignment.safeParse({
     version: 1,
     model: "whisper-1",
@@ -72,13 +134,7 @@ export function checkedAlignment(
   });
   if (!result.success)
     throw new Error("Invalid caption timing. Retry alignment.");
-  if (
-    !normalize(transcript) ||
-    normalize(captions.map((c) => c.text).join(" ")) !== normalize(transcript)
-  )
-    throw new Error(
-      "The transcript differs from the recording. Review it before exporting.",
-    );
+  if (cursor !== original.length) throw mismatch();
   return result.data;
 }
 const once = singleFlight<z.infer<typeof alignment>>();
@@ -109,7 +165,7 @@ export async function alignStory(
     const audio = await readAudio(memo.audio_key, memo.audio_bytes);
     await reserveModelOperation(ownerId);
     const type = memo.audio_content_type;
-    const raw = await transcribeSegments(
+    const raw = await transcribeTiming(
       audio,
       "recording." + audioExtension(type),
       type,

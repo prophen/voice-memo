@@ -122,7 +122,7 @@ export async function transform(transcript: string, kind: ActionKind) {
     : content;
 }
 
-export async function transcribeSegments(
+export async function transcribeTiming(
   audio: Uint8Array,
   filename: string,
   contentType: string,
@@ -131,6 +131,6 @@ export async function transcribeSegments(
     model: "whisper-1",
     file: await toFile(audio, filename, { type: contentType }),
     response_format: "verbose_json",
-    timestamp_granularities: ["segment"],
+    timestamp_granularities: ["word", "segment"],
   });
 }

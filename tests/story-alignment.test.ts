@@ -5,14 +5,14 @@ import {
   alignStory,
   checkedAlignment,
 } from "~/server/services/story-alignment";
-import { transcribeSegments } from "~/server/openai";
+import { transcribeTiming } from "~/server/openai";
 import { readAudio } from "~/server/services/storage";
 import { sampleMemo } from "~/lib/sample-memo";
 let db: DatabaseSync;
 vi.mock("~/server/db", () => ({
   query: (sql: string, params: string[]) => db.prepare(sql).all(...params),
 }));
-vi.mock("~/server/openai", () => ({ transcribeSegments: vi.fn() }));
+vi.mock("~/server/openai", () => ({ transcribeTiming: vi.fn() }));
 vi.mock("~/server/services/storage", () => ({ readAudio: vi.fn() }));
 const segment = {
   start: 0.01,
@@ -24,6 +24,10 @@ const segment = {
 };
 const raw = {
   duration: 5,
+  words: [
+    { word: "Olá", start: 0.01, end: 0.2 },
+    { word: "世界", start: 4.5, end: 4.98 },
+  ],
   segments: [segment, { ...segment, start: 4.5, end: 4.98, text: "世界" }],
 };
 const run = () => alignStory("alice", "memo", "v1");
@@ -41,8 +45,8 @@ beforeEach(() => {
   db.exec(`INSERT INTO memos(id,owner_id,status,created_at,updated_at,transcript,audio_key,audio_content_type,audio_bytes,duration_ms)
  VALUES('memo','alice','ready','v1','v1','Olá, 世界','original','audio/mp4',2,5000)`);
   vi.mocked(readAudio).mockResolvedValue(new Uint8Array([1, 2]));
-  vi.mocked(transcribeSegments).mockResolvedValue(
-    raw as Awaited<ReturnType<typeof transcribeSegments>>,
+  vi.mocked(transcribeTiming).mockResolvedValue(
+    raw as Awaited<ReturnType<typeof transcribeTiming>>,
   );
 });
 afterEach(() => {
@@ -51,12 +55,15 @@ afterEach(() => {
 });
 it("preserves pauses and short clips without padding or stretching", () => {
   expect(checkedAlignment(raw, "Olá, 世界", 5000).captions).toEqual([
-    { startMs: 10, endMs: 200, text: "Olá!" },
+    { startMs: 10, endMs: 200, text: "Olá," },
     { startMs: 4500, endMs: 4980, text: "世界" },
   ]);
   expect(
-    checkedAlignment({ duration: 0.2, segments: [segment] }, "Olá", 200)
-      .captions[0]?.endMs,
+    checkedAlignment(
+      { duration: 0.2, segments: [segment], words: raw.words.slice(0, 1) },
+      "Olá",
+      200,
+    ).captions[0]?.endMs,
   ).toBe(200);
 });
 it("retains every timed line onset in the existing sample memo", () => {
@@ -66,7 +73,15 @@ it("retains every timed line onset in the existing sample memo", () => {
     end: line.start + 0.2,
   }));
   const result = checkedAlignment(
-    { duration: 42.962, segments },
+    {
+      duration: 42.962,
+      segments,
+      words: segments.map((s) => ({
+        word: s.text,
+        start: s.start,
+        end: s.end,
+      })),
+    },
     segments.map((s) => s.text).join(" "),
     sampleMemo.durationMs,
   );
@@ -101,7 +116,7 @@ it.each([
   db.prepare("UPDATE memos SET audio_content_type=?").run(type);
   await Promise.all([run(), run()]);
   await run();
-  expect(transcribeSegments).toHaveBeenCalledWith(
+  expect(transcribeTiming).toHaveBeenCalledWith(
     new Uint8Array([1, 2]),
     "recording." + extension,
     type,
@@ -114,16 +129,48 @@ it.each([
   expect(db.prepare("SELECT * FROM story_alignments").all()).toEqual([]);
 });
 it("retries provider failures and removes cached timing on deletion", async () => {
-  vi.mocked(transcribeSegments).mockRejectedValueOnce(new Error("offline"));
+  vi.mocked(transcribeTiming).mockRejectedValueOnce(new Error("offline"));
   await expect(run()).rejects.toThrow(/offline/);
   await run();
   db.exec("DELETE FROM memos");
   expect(db.prepare("SELECT * FROM story_alignments").all()).toEqual([]);
 });
 it("rejects a provider result arriving after source deletion", async () => {
-  vi.mocked(transcribeSegments).mockImplementationOnce(async () => {
+  vi.mocked(transcribeTiming).mockImplementationOnce(async () => {
     db.exec("DELETE FROM memos");
-    return raw as Awaited<ReturnType<typeof transcribeSegments>>;
+    return raw as Awaited<ReturnType<typeof transcribeTiming>>;
   });
   await expect(run()).rejects.toThrow(/changed/);
+});
+
+it("uses measured words for the opening and breaks captions at pauses even within one segment", () => {
+  const timed = {
+    ...raw,
+    segments: [{ ...segment, start: 0, end: 5, text: "Olá 世界" }],
+    words: [
+      { word: "Olá", start: 1.16, end: 1.5 },
+      { word: "世", start: 4, end: 4.3 },
+      { word: "界", start: 4.3, end: 4.5 },
+    ],
+  };
+  expect(checkedAlignment(timed, "Olá 世界", 5000).captions).toEqual([
+    { text: "Olá", startMs: 1160, endMs: 1500 },
+    { text: "世界", startMs: 4000, endMs: 4500 },
+  ]);
+  expect(() =>
+    checkedAlignment({ ...timed, words: undefined }, "Olá 世界", 5000),
+  ).toThrow();
+  expect(() =>
+    checkedAlignment(
+      {
+        ...timed,
+        words: [
+          ...timed.words.slice(0, 2),
+          { word: "界", start: 4.1, end: 4.5 },
+        ],
+      },
+      "Olá 世界",
+      5000,
+    ),
+  ).toThrow();
 });
