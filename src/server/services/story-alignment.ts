@@ -13,6 +13,7 @@ const alignment = z
     version: z.literal(1),
     model: z.literal("whisper-1"),
     durationMs: duration,
+    reviewCaptions: z.literal(true).optional(),
     captions: z.array(caption).min(1).max(1500),
   })
   .refine(({ captions, durationMs }) =>
@@ -56,6 +57,27 @@ const normalize = (s: string) =>
     .replace(/\p{P}/gu, "")
     .trim()
     .replace(/\s+/gu, " ");
+// Compare short runs of characters so this also works without word spaces.
+// Count repeated runs only as often as they occur in both transcripts.
+function similarText(a: string, b: string) {
+  if (Math.min(a.length, b.length) < 12) return false;
+  const counts = new Map<string, number>();
+  for (let i = 2; i < a.length; i++) {
+    const key = a.slice(i - 2, i + 1);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  let shared = 0;
+  for (let i = 2; i < b.length; i++) {
+    const key = b.slice(i - 2, i + 1);
+    const left = counts.get(key) ?? 0;
+    if (left) {
+      shared++;
+      counts.set(key, left - 1);
+    }
+  }
+  return shared >= 0.8 * (Math.max(a.length, b.length) - 2);
+}
+
 export function checkedAlignment(
   raw: unknown,
   transcript: string,
@@ -81,17 +103,24 @@ export function checkedAlignment(
     throw new Error("Invalid caption timing. Retry alignment.");
   // Pair the provider's measured word boundaries with the original spelling
   // and punctuation. Never interpolate a timestamp for an unmatched token.
-  const original = transcript.normalize("NFC").trim().replace(/\s+/gu, " ");
+  const saved = transcript.normalize("NFC").trim().replace(/\s+/gu, " ");
   const mismatch = () =>
     new Error(
       "The transcript differs from the recording. Review it before exporting.",
     );
   const compact = (s: string) => normalize(s).replaceAll(" ", "");
-  if (
-    !compact(original) ||
-    compact(segments.map((s) => s.text).join("")) !== compact(original)
-  )
-    throw mismatch();
+  const timed = segments
+    .map((s) => s.text)
+    .join(" ")
+    .normalize("NFC")
+    .replace(/\s+/gu, " ");
+  const a = compact(saved),
+    b = compact(timed);
+  const reviewCaptions = a !== b;
+  if (!a || (reviewCaptions && !similarText(a, b))) throw mismatch();
+  // Use the timing pass's own wording when it differs. Each word must still
+  // match the measured track exactly. The saved memo is never overwritten.
+  const original = reviewCaptions ? timed : saved;
   const captions: z.infer<typeof caption>[] = [];
   let cursor = 0;
   for (const word of words) {
@@ -141,6 +170,7 @@ export function checkedAlignment(
     version: 1,
     model: "whisper-1",
     durationMs,
+    ...(reviewCaptions && { reviewCaptions: true }),
     captions,
   });
   if (!result.success)

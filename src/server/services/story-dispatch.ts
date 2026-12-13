@@ -184,6 +184,7 @@ async function perform(ownerId: string, task: Job) {
     costMicros: null,
     elapsedMs: Date.now() - started,
   });
+  if (aligned.reviewCaptions) result.board.reviewCaptions = true;
   return store.publish(task, result.board);
 }
 
@@ -214,9 +215,13 @@ export async function advanceStory() {
       ? "budget_exceeded"
       : /refus|moderation/.test(message)
         ? "refused"
-        : /timing|transcript|recording/i.test(message)
-          ? "invalid_source"
-          : "unavailable";
+        : message.startsWith("The transcript differs")
+          ? "caption_mismatch"
+          : /^(Invalid caption timing|Uncertain speech timing)/.test(message)
+            ? "uncertain_timing"
+            : /timing|transcript|recording/i.test(message)
+              ? "invalid_source"
+              : "unavailable";
     if (task.phase === "render" && task.attempt < 3 && code === "unavailable")
       await store.defer(task, 5000 * task.attempt);
     else

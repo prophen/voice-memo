@@ -178,12 +178,17 @@ export function StoryVideo({
       setBusy(false);
     }
   }
-  const begin = (phase: "plan" | "generate" | "render", sceneId?: string) =>
+  const begin = (
+    phase: "plan" | "generate" | "render",
+    sceneId?: string,
+    reviewedCaptions?: true,
+  ) =>
     run(() =>
       start.mutateAsync({
         ...target,
         phase,
         sceneId,
+        reviewedCaptions,
         requestId: crypto.randomUUID(),
       }),
     );
@@ -356,9 +361,13 @@ export function StoryVideo({
                         ? "reached the generation limit."
                         : last.error === "refused"
                           ? "could not be completed. Review the scene description and reference photos before retrying."
-                          : last.error === "invalid_source"
-                            ? "failed because captions could not be matched to this recording."
-                            : "failed. Check the scene or try again."}
+                          : last.error === "caption_mismatch"
+                            ? "stopped because the timed words differ substantially from your transcript. Check the transcript against the recording before retrying."
+                            : last.error === "uncertain_timing"
+                              ? "stopped because the speech timestamps were unreliable. Your recording is unchanged."
+                              : last.error === "invalid_source"
+                                ? "failed because captions could not be matched to this recording."
+                                : "failed. Check the scene or try again."}
                   </p>
                 )}
               {enabled && !board && (
@@ -377,6 +386,13 @@ export function StoryVideo({
               key={video.id + video.revision}
               disabled={busy || !!active}
             >
+              {board.reviewCaptions && (
+                <p role="status">
+                  The timed captions differ from your saved transcript. Review
+                  the wording in each scene before exporting. Your memo is
+                  unchanged.
+                </p>
+              )}
               {style === "illustrated-memories" && (
                 <details>
                   <summary>People in this story · optional</summary>
@@ -614,9 +630,25 @@ export function StoryVideo({
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      void begin("render");
+                      void begin(
+                        "render",
+                        undefined,
+                        new FormData(e.currentTarget).has("reviewedCaptions")
+                          ? true
+                          : undefined,
+                      );
                     }}
                   >
+                    {board.reviewCaptions && (
+                      <label>
+                        <input
+                          name="reviewedCaptions"
+                          type="checkbox"
+                          required
+                        />{" "}
+                        I checked the timed captions against the recording.
+                      </label>
+                    )}
                     {board.people.length > 0 && (
                       <label>
                         <input type="checkbox" required /> I reviewed the

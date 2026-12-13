@@ -68,6 +68,7 @@ export const storyboard = z
     version,
     durationMs: duration,
     appearance: captionAppearance.optional(),
+    reviewCaptions: z.literal(true).optional(),
     scenes: z.array(scene).min(1).max(60),
     captions: z.array(caption).min(1).max(1500),
     people: z.array(person).max(10),
@@ -159,6 +160,8 @@ export const jobRequest = z
   .refine((r) => r.revision > 0 || r.phase === "align" || r.phase === "plan");
 export const failure = z.enum([
   "invalid_source",
+  "caption_mismatch",
+  "uncertain_timing",
   "refused",
   "unavailable",
   "timeout",

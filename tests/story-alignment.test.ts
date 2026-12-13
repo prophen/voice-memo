@@ -185,3 +185,31 @@ it("uses measured words for the opening and breaks captions at pauses even withi
     ),
   ).toThrow();
 });
+
+it("requires review for small differences, with the timing pass's own words and no invented times", () => {
+  const saved = sampleMemo.lines.map((line) => line.text).join(" ");
+  const original = checkedAlignment(sampleTiming, saved, sampleMemo.durationMs);
+  const changed = saved.replace(/bakery/i, "baking");
+  expect(changed).not.toBe(saved);
+  expect(
+    checkedAlignment(sampleTiming, changed, sampleMemo.durationMs),
+  ).toEqual({ ...original, reviewCaptions: true });
+  expect(
+    checkedAlignment(sampleTiming, saved.toUpperCase(), sampleMemo.durationMs)
+      .reviewCaptions,
+  ).toBeUndefined();
+  expect(() =>
+    checkedAlignment(
+      sampleTiming,
+      "An unrelated recording about something else.",
+      sampleMemo.durationMs,
+    ),
+  ).toThrow(/differs/);
+  expect(() =>
+    checkedAlignment(
+      { ...sampleTiming, words: sampleTiming.words.slice(1) },
+      changed,
+      sampleMemo.durationMs,
+    ),
+  ).toThrow(/differs/);
+});

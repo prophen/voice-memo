@@ -121,6 +121,7 @@ export const storiesRouter = createTRPCRouter({
     .input(
       target.extend({
         phase: z.enum(["generate", "plan", "render"]),
+        reviewedCaptions: z.literal(true).optional(),
         sceneId: z.uuid().optional(),
         requestId: z.uuid(),
       }),
@@ -143,6 +144,8 @@ export const storiesRouter = createTRPCRouter({
         )
           conflict("Choose a scene with up to five reference photos.");
         if (phase === "render") {
+          if (board.reviewCaptions && !input.reviewedCaptions)
+            conflict("Review the timed captions before exporting.");
           try {
             projectTimeline(video.settings, board);
           } catch {

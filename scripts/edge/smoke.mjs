@@ -178,6 +178,8 @@ try {
   const ready = await rpc('memos.confirmUpload', { memoId: id }, true);
   assert.equal(ready.status, 200, JSON.stringify(ready)); assert.equal(ready.data.status, 'ready'); assert.equal(ready.data.mood, 'hopeful');
   assert.equal((await rpc('memos.byId', { id })).data.transcript, transcript);
+  // Simulate a small spelling difference between the original memo and the timing pass.
+  db.prepare("UPDATE memos SET transcript=? WHERE id=?").run(transcript.replace('Harakumo','Harakuma'),id);
   const requestId = randomUUID();
   const creation = { memoId: id, style: 'caption-story', aspect: 'portrait', requestId };
   assert.equal((await rpc('stories.create', creation, true, false)).status, 401);
@@ -201,6 +203,7 @@ try {
   const planned=await storyState();
   assert.equal(planned.jobs[0].state,'succeeded',JSON.stringify(planned.jobs[0]));
   assert.equal(planned.board.captions[0].text,transcript);
+  assert.equal(planned.board.reviewCaptions,true);
   const sceneId=planned.board.scenes[0].id;
   assert.deepEqual(planned.board.scenes[0].direction,{motion:"pull-back",transition:"cut"});
   const change = {projectId:requestId,revision:1,change:{type:'scene',id:sceneId,description:'Alpine garden',personIds:[]}};
@@ -208,7 +211,8 @@ try {
   assert.equal((await rpc('stories.edit',change,true)).status,409);
   assert.equal((await storyState()).board.scenes[0].description,'Alpine garden');
   assert.deepEqual((await storyState()).board.scenes[0].direction,planned.board.scenes[0].direction);
-  assert.equal((await rpc('stories.start',{projectId:requestId,revision:2,phase:'render',requestId:randomUUID()},true)).status,200);
+  assert.equal((await rpc('stories.start',{projectId:requestId,revision:2,phase:'render',requestId:randomUUID()},true)).status,409);
+  assert.equal((await rpc('stories.start',{projectId:requestId,revision:2,phase:'render',reviewedCaptions:true,requestId:randomUUID()},true)).status,200);
   assert.equal((await storyState()).jobs[0].phase,'render');
   const renderJob=(await storyState()).jobs[0].id;
   await advance();
@@ -271,6 +275,8 @@ try {
   assert.equal((await rpc('stories.remove',illustrated,true)).status,200);
   await advance();
   assert.equal(storyObjects.size,0);
+  assert.equal((await rpc('memos.byId',{id})).data.transcript,transcript.replace('Harakumo','Harakuma'));
+  db.prepare("UPDATE memos SET transcript=? WHERE id=?").run(transcript,id);
   assert.equal((await rpc('memos.list', { search: 'Harakumo' })).data.memos.length, 1);
   const old = randomUUID();
   db.prepare('INSERT INTO memos (id,owner_id,created_at,updated_at,status,audio_key,audio_bytes,audio_content_type,duration_ms,transcript,title) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(old,'alice','2026-11-29T10:00:00.000Z','2026-11-29T10:00:00.000Z','ready','old/audio.webm',10,'audio/webm',47000,transcript,'Old memo'); objects.set('old/audio.webm', new TextEncoder().encode('abcdefghij'));
