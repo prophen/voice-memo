@@ -1,0 +1,129 @@
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  alignStory,
+  checkedAlignment,
+} from "~/server/services/story-alignment";
+import { transcribeSegments } from "~/server/openai";
+import { readAudio } from "~/server/services/storage";
+import { sampleMemo } from "~/lib/sample-memo";
+let db: DatabaseSync;
+vi.mock("~/server/db", () => ({
+  query: (sql: string, params: string[]) => db.prepare(sql).all(...params),
+}));
+vi.mock("~/server/openai", () => ({ transcribeSegments: vi.fn() }));
+vi.mock("~/server/services/storage", () => ({ readAudio: vi.fn() }));
+const segment = {
+  start: 0.01,
+  end: 0.2,
+  text: "Olá!",
+  avg_logprob: -0.2,
+  compression_ratio: 1,
+  no_speech_prob: 0.01,
+};
+const raw = {
+  duration: 5,
+  segments: [segment, { ...segment, start: 4.5, end: 4.98, text: "世界" }],
+};
+const run = () => alignStory("alice", "memo", "v1");
+beforeEach(() => {
+  db = new DatabaseSync(":memory:");
+  for (const file of [
+    "001_initial",
+    "004_model_usage",
+    "006_story_alignment",
+  ]) {
+    if (file === "004_model_usage")
+      db.exec("ALTER TABLE memos ADD COLUMN owner_id TEXT");
+    db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
+  }
+  db.exec(`INSERT INTO memos(id,owner_id,status,created_at,updated_at,transcript,audio_key,audio_content_type,audio_bytes,duration_ms)
+ VALUES('memo','alice','ready','v1','v1','Olá, 世界','original','audio/mp4',2,5000)`);
+  vi.mocked(readAudio).mockResolvedValue(new Uint8Array([1, 2]));
+  vi.mocked(transcribeSegments).mockResolvedValue(
+    raw as Awaited<ReturnType<typeof transcribeSegments>>,
+  );
+});
+afterEach(() => {
+  db.close();
+  vi.resetAllMocks();
+});
+it("preserves pauses and short clips without padding or stretching", () => {
+  expect(checkedAlignment(raw, "Olá, 世界", 5000).captions).toEqual([
+    { startMs: 10, endMs: 200, text: "Olá!" },
+    { startMs: 4500, endMs: 4980, text: "世界" },
+  ]);
+  expect(
+    checkedAlignment({ duration: 0.2, segments: [segment] }, "Olá", 200)
+      .captions[0]?.endMs,
+  ).toBe(200);
+});
+it("retains every timed line onset in the existing sample memo", () => {
+  const segments = sampleMemo.lines.map((line) => ({
+    ...segment,
+    ...line,
+    end: line.start + 0.2,
+  }));
+  const result = checkedAlignment(
+    { duration: 42.962, segments },
+    segments.map((s) => s.text).join(" "),
+    sampleMemo.durationMs,
+  );
+  expect(result.captions.map((c) => c.startMs)).toEqual(
+    sampleMemo.lines.map((s) => Math.round(s.start * 1000)),
+  );
+});
+it("blocks uncertain, overlapping, missing or out-of-media timestamps and changed words", () => {
+  for (const change of [
+    { avg_logprob: -2 },
+    { compression_ratio: 3 },
+    { no_speech_prob: 0.9 },
+    { start: 0.1 },
+    { end: 5.01 },
+    { end: undefined },
+  ])
+    expect(() =>
+      checkedAlignment(
+        { ...raw, segments: [segment, { ...raw.segments[1], ...change }] },
+        "Olá 世界",
+        5000,
+      ),
+    ).toThrow();
+  expect(() => checkedAlignment(raw, "Hello world", 5000)).toThrow(/differs/);
+  expect(() => checkedAlignment(raw, "Olá 世界", 6000)).toThrow();
+});
+it.each([
+  ["audio/mp4", "m4a"],
+  ["audio/webm;codecs=opus", "webm"],
+  ["audio/ogg;codecs=opus", "ogg"],
+])("reads %s once and reuses owner-scoped timing", async (type, extension) => {
+  db.prepare("UPDATE memos SET audio_content_type=?").run(type);
+  await Promise.all([run(), run()]);
+  await run();
+  expect(transcribeSegments).toHaveBeenCalledWith(
+    new Uint8Array([1, 2]),
+    "recording." + extension,
+    type,
+  );
+  expect(readAudio).toHaveBeenCalledTimes(1);
+  await expect(alignStory("bob", "memo", "v1")).rejects.toThrow(/unavailable/);
+  await expect(alignStory("alice", "memo", "v2")).rejects.toThrow(/changed/);
+  db.exec("UPDATE memos SET transcript='New words'");
+  await expect(run()).rejects.toThrow(/differs/);
+  expect(db.prepare("SELECT * FROM story_alignments").all()).toEqual([]);
+});
+it("retries provider failures and removes cached timing on deletion", async () => {
+  vi.mocked(transcribeSegments).mockRejectedValueOnce(new Error("offline"));
+  await expect(run()).rejects.toThrow(/offline/);
+  await run();
+  db.exec("DELETE FROM memos");
+  expect(db.prepare("SELECT * FROM story_alignments").all()).toEqual([]);
+});
+it("rejects a provider result arriving after source deletion", async () => {
+  vi.mocked(transcribeSegments).mockImplementationOnce(async () => {
+    db.exec("DELETE FROM memos");
+    return raw as Awaited<ReturnType<typeof transcribeSegments>>;
+  });
+  await expect(run()).rejects.toThrow(/changed/);
+});

@@ -33,7 +33,7 @@ export const project = z.strictObject({
 });
 
 const interval = { startMs: z.int().nonnegative(), endMs: duration };
-const caption = z.strictObject({
+export const caption = z.strictObject({
   ...interval,
   text: z.string().trim().min(1).max(500),
 });

@@ -121,3 +121,16 @@ export async function transform(transcript: string, kind: ActionKind) {
     ? Array.from(content).slice(0, 280).join("")
     : content;
 }
+
+export async function transcribeSegments(
+  audio: Uint8Array,
+  filename: string,
+  contentType: string,
+) {
+  return getOpenAI().audio.transcriptions.create({
+    model: "whisper-1",
+    file: await toFile(audio, filename, { type: contentType }),
+    response_format: "verbose_json",
+    timestamp_granularities: ["segment"],
+  });
+}

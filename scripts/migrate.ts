@@ -20,6 +20,7 @@ async function migrate() {
     [3, "003_delight"],
     [4, "004_model_usage"],
     [5, "005_story_videos"],
+    [6, "006_story_alignment"],
   ] as const) {
     const applied = await hk.databases.query(
       id,
