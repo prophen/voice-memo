@@ -131,3 +131,45 @@ test("normalizes EXIF rotation, strips metadata and rejects mislabeled, invalid 
   ])
     await assert.rejects(normalize(bytes, type));
 });
+test("all six layouts share pinned timing and omit reference originals, labels and markup", async () => {
+  const { projectTimeline, template } = await import("./template.mjs");
+  const privateId = crypto.randomUUID(),
+    image = crypto.randomUUID();
+  for (const style of ["illustrated-memories", "caption-story", "scrapbook"])
+    for (const aspect of ["portrait", "landscape"]) {
+      const config = { style, aspect, templateVersion: "1", skillVersion: "1" };
+      const board = {
+        durationMs: 1000,
+        people: [{ label: "Private", referenceIds: [privateId] }],
+        scenes: [
+          {
+            id: crypto.randomUUID(),
+            startMs: 0,
+            endMs: 1000,
+            assetIds: style === "caption-story" ? [] : [image],
+            personIds: [privateId],
+          },
+        ],
+        captions: [
+          { text: "</span><script>bad()</script>", startMs: 20, endMs: 990 },
+        ],
+      };
+      const track = projectTimeline(config, board);
+      const html = template(track);
+      assert.match(html, /paused:true/);
+      assert.match(html, /original.wav/);
+      for (const output of [
+        html,
+        template(track, { [image]: "data:image/jpeg;base64,AQID" }),
+      ]) {
+        assert.ok(
+          !output.includes(privateId) &&
+            !output.includes("Private") &&
+            !output.includes("<script>bad"),
+        );
+        assert.ok(output.includes('data-start="0.02" data-duration="0.97"'));
+      }
+      assert.throws(() => template({ ...track, version: "2" }));
+      if (style !== "caption-story") assert.throws(() => template(track, {}));
+    }
+});

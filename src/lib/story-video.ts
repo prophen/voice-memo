@@ -38,6 +38,9 @@ export const caption = z.strictObject({
   text: z.string().trim().min(1).max(500),
 });
 const scene = z.strictObject({
+  crop: z
+    .strictObject({ x: z.int().min(0).max(100), y: z.int().min(0).max(100) })
+    .optional(),
   ...interval,
   id: z.uuid(),
   description: z.string().trim().min(1).max(2000),

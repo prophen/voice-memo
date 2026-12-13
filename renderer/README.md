@@ -28,3 +28,9 @@ The Worker and R2 bucket outlive the render. Output keys use benchmarks/{id}.mp4
 ## Private media development
 
 The private path is disabled unless a separate MEDIA_SECRET is configured. The app uses STORY_MEDIA_ORIGIN and STORY_MEDIA_SECRET on the server. Never reuse the benchmark key. A private PUT accepts a single JPEG, PNG or WebP up to 8 MiB. The container decodes at most 25 million pixels, rotates according to EXIF information, fits within 1600 pixels, then returns a metadata-free JPEG. Only that normalized copy is stored. References and scene visuals use distinct project-scoped prefixes. Migration 007 retires removed references and queues their object keys for deletion. Prior video exports retain their rendered pixels.
+
+## Story templates
+
+Template version 1 consumes only a checked projection of a storyboard. Scene IDs, crop position, one visual per scene, source captions and time ranges cross the render boundary. Private reference IDs, prompts, names, credentials and arbitrary URLs never enter the template. Scene cuts are hard boundaries on the original timeline. Gaps between caption cues remain silent visually. Invalid or empty tracks, missing visuals and unsupported revisions block export. Portrait and landscape share the same template, with a 10 percent title margin. The isolated browser preview receives inline JPEGs and seek positions from the original audio element. It has no same-origin permission. Browser font fallback may differ from the container's DejaVu Sans.
+
+For offline integration validation build the Docker image from this directory, then bind mount smoke.mjs read-only to /app/smoke.mjs and run `node smoke.mjs` with networking disabled. The test renders six two-second MP4s with solid-color image fixtures and generated audio. It checks 60 frames of H.264 and an AAC stream for each style and orientation.

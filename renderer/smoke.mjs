@@ -1,0 +1,90 @@
+import { copyFile, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import assert from "node:assert/strict";
+import sharp from "sharp";
+import { createRenderJob, executeRenderJob } from "@hyperframes/producer";
+import { template } from "./template.mjs";
+import { dimensions } from "./fixture.mjs";
+for (const style of ["illustrated-memories", "caption-story", "scrapbook"])
+  for (const aspect of ["portrait", "landscape"]) {
+    const dir = await mkdtemp("/tmp/story-");
+    const image = style === "caption-story" ? null : crypto.randomUUID();
+    const output = "/tmp/" + style + "-" + aspect + ".mp4";
+    const story = {
+      version: "1",
+      skillVersion: "1",
+      style,
+      aspect,
+      durationMs: 2000,
+      scenes: [0, 1].map((i) => ({
+        id: crypto.randomUUID(),
+        startMs: i * 1000,
+        endMs: (i + 1) * 1000,
+        x: 50,
+        y: 50,
+        image,
+      })),
+      captions: [
+        { startMs: 0, endMs: 910, text: "The Saturday market" },
+        {
+          startMs: 1100,
+          endMs: 2000,
+          text: "One table, a few loaves of sourdough, maybe the cardamom buns.",
+        },
+      ],
+    };
+    try {
+      if (image)
+        await sharp({
+          create: {
+            width: 1000,
+            height: 800,
+            channels: 3,
+            background: "#3a685c",
+          },
+        })
+          .jpeg()
+          .toFile(dir + "/" + image + ".jpg");
+      await copyFile(
+        "node_modules/gsap/dist/gsap.min.js",
+        dir + "/gsap.min.js",
+      );
+      await writeFile(dir + "/index.html", template(story));
+      execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=330:duration=2",
+        dir + "/original.wav",
+      ]);
+      await executeRenderJob(
+        createRenderJob({
+          fps: 30,
+          quality: "standard",
+          format: "mp4",
+          workers: 1,
+        }),
+        dir,
+        output,
+      );
+      const { streams } = JSON.parse(
+        execFileSync("ffprobe", [
+          "-v",
+          "error",
+          "-show_streams",
+          "-of",
+          "json",
+          output,
+        ]),
+      );
+      const v = streams.find((s) => s.codec_name === "h264");
+      assert.deepEqual([v.width, v.height], dimensions(aspect));
+      assert.equal(Number(v.nb_frames), 60);
+      assert.ok(streams.some((s) => s.codec_name === "aac"));
+      console.log("PASS", style, aspect);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
