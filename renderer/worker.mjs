@@ -32,7 +32,9 @@ const worker = {
       !crypto.subtle.timingSafeEqual(encode(token), expected)
     )
       return missing();
-    const runner = ctx.exports.Renderer.getByName("benchmark");
+    const runner = ctx.exports.Renderer.getByName(
+      privatePath ? "story-v1" : "benchmark",
+    );
     if (path === "/private/wake" && req.method === "POST") {
       ctx.waitUntil(advance(env));
       return new Response(null, { status: 202 });
