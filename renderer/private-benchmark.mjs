@@ -79,7 +79,9 @@ for (const [seconds, style, aspect] of [
       });
       assert.ok(
         stored.ok || stored.status === 409,
-        "photo upload " + stored.status,
+        "photo upload " +
+          stored.status +
+          (stored.ok ? "" : " " + (await stored.text()).slice(0, 40)),
       );
     }
     const audio = execFileSync(

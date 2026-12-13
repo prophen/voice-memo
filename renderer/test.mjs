@@ -228,3 +228,26 @@ test("private submission isolates projects and removes staged audio on cancellat
   assert.equal((await r.status(input.id)).state, "cancelled");
   assert.equal(files.size, 0);
 });
+test("upload distinguishes container unavailability from invalid photos without forwarding private errors", async () => {
+  const { privateMedia } = await import("./private.mjs");
+  for (const status of [400, 500, 503]) {
+    const request = new Request(
+      "https://example.org/private/" +
+        crypto.randomUUID() +
+        "/visual/" +
+        crypto.randomUUID(),
+      {
+        method: "PUT",
+        body: "jpeg",
+        headers: { "content-type": "image/jpeg", "content-length": "4" },
+      },
+    );
+    const reply = await privateMedia(
+      request,
+      {},
+      { normalize: () => new Response("sensitive provider error", { status }) },
+    );
+    assert.equal(reply.status, status === 400 ? 400 : 503);
+    assert.doesNotMatch(await reply.text(), /sensitive/);
+  }
+});
