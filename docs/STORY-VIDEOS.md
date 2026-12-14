@@ -42,6 +42,15 @@ Ship Illustrated Memories first, followed by Caption Story and Scrapbook. Offer 
 - Browser preview and renderer use the same template revision. Original recordings remain the narration.
 - Public video sharing is explicit and independent of existing text-only links. Reference originals stay private even when a rendered likeness is shared.
 
+## Mobile creation UI
+
+Chosen direction (2026-12-14): a mode dial (design C in the [design canvas](https://claude.ai/artifact/W7owxtbeGiRwnFKkwjcyfW)). The preview fills most of the screen. One horizontal dial of words along the bottom switches the step (Memo, Scenes, Style, People, Captions, Export), and one carousel above it holds that step's choices. Use the Thoughtjar tokens in `src/styles/globals.css`, in light and dark.
+
+- Memo: show a one-time hint to swipe the dial. For a memo over the limit, the person picks the part to use; the memo itself is not changed.
+- Scenes: the person can redraw a scene but not reorder or trim it (timeline editing is deferred).
+- Captions: edits fix the text only; timing still comes from alignment.
+- Export: while rendering, the dial is locked and the person can leave. The finished video is private until the person makes a revocable link. Reference photos are never shared.
+
 ## Acceptance and release
 
 Each issue includes acceptance criteria and validation. Release requires real exports with verified dimensions, duration, audio synchronization and readable captions; tenant isolation; bounded generation costs; resumable jobs; and working cancellation, revocation and cleanup.
