@@ -49,6 +49,7 @@ Chosen direction (2026-12-14): a mode dial (design C in the [design canvas](http
 - Memo: show a one-time hint to swipe the dial. For a memo over the limit, the person picks the part to use; the memo itself is not changed.
 - Scenes: the person can redraw a scene but not reorder or trim it (timeline editing is deferred).
 - Captions: edits fix the text only; timing still comes from alignment.
+- Desktop (from about 1024px wide; design D on the canvas): the same steps and state in one responsive page. The steps become a vertical tab list on the left, which the arrow keys and 1–6 switch. The video is in the middle with the scene row always under it. The current step's choices are in a panel on the right.
 - Export: while rendering, the dial is locked and the person can leave. The finished video is private until the person makes a revocable link. Reference photos are never shared.
 
 ## Acceptance and release
