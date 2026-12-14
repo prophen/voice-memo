@@ -1,7 +1,16 @@
 import { TRPCError } from "@trpc/server";
 import { query } from "../db";
 
-export async function reserveModelOperation(ownerId: string) {
+import { runtimeEnv } from "../runtime";
+
+export function unlimitedImages(ownerId: string) {
+  const account = runtimeEnv("STORY_UNLIMITED_IMAGE_OWNER_ID")?.trim();
+  return !!account && account !== "*" && account === ownerId;
+}
+
+export async function reserveModelOperation(ownerId: string, kind?: "image") {
+  // Story request tables still record every image attempt.
+  if (kind === "image" && unlimitedImages(ownerId)) return;
   const rows = await query(
     `INSERT INTO model_usage (owner_id, day, operations) VALUES (?, date('now'), 1)
      ON CONFLICT(owner_id) DO UPDATE SET day = excluded.day,

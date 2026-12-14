@@ -1,7 +1,7 @@
 import nextVitals from "eslint-config-next/core-web-vitals";
 import tseslint from "typescript-eslint";
 export default tseslint.config(
-  { ignores: [".next/**", "node_modules/**", "next-env.d.ts", "edge-dist/**", ".edge-ui/**"] },
+  { ignores: [".next/**", "node_modules/**", "next-env.d.ts", "edge-dist/**", ".edge-ui/**", "renderer/.cloudflare/**", "renderer/cloudflare.config.ts"] },
   ...nextVitals,
   {
     files: ["**/*.ts", "**/*.tsx"],

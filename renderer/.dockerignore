@@ -1,0 +1,9 @@
+*
+!package*.json
+!server.mjs
+!audio.mjs
+!fixture.mjs
+!normalize.mjs
+!template.mjs
+!caption-style.mjs
+!size.mjs

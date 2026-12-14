@@ -9,16 +9,64 @@ db.exec('ALTER TABLE memos ADD COLUMN owner_id TEXT');
 db.exec(await readFile('migrations/002_accounts.sql', 'utf8'));
 db.exec(await readFile('migrations/003_delight.sql', 'utf8'));
 db.exec(await readFile('migrations/004_model_usage.sql', 'utf8'));
+db.exec(await readFile('migrations/005_story_videos.sql', 'utf8'));
+db.exec(await readFile('migrations/006_story_alignment.sql', 'utf8'));
+db.exec(await readFile('migrations/007_story_media.sql', 'utf8'));
+db.exec(await readFile('migrations/008_story_limits.sql', 'utf8'));
+db.exec(await readFile('migrations/009_story_dispatch.sql', 'utf8'));
+db.exec(await readFile("migrations/010_story_shares.sql", "utf8"));
+db.exec(await readFile("migrations/011_story_batches.sql", "utf8"));
+db.exec(await readFile("migrations/012_story_avatars.sql", "utf8"));
 const objects = new Map();
+const storyObjects=new Map();
 const emails = [];
 const authCalls = [];
 const transcript = 'Prepare the Harakumo demo next Tuesday morning.';
 const token = 'existing.account.token';
 let revoked = false;
 let completions = 0;
+let badPlan = false;
+let avatarCalls=0;
+let renderStatus;
+let imageCalls=0, imageActive=0, imagePeak=0, failImage=0;
 const json = (body, status = 200) => Response.json(body, { status });
 const outbound = async (request) => {
   const url = new URL(request.url);
+  if(url.hostname==='renderer.invalid' && request.method==='DELETE'){
+    for(const key of storyObjects.keys())if(key.startsWith(url.pathname))storyObjects.delete(key);
+    return new Response(null,{status:204});
+  }
+  if(url.hostname==='renderer.invalid' && /\/(reference|visual)\//.test(url.pathname)){
+    assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
+    if(request.method==='PUT'){
+      const bytes=await request.arrayBuffer();
+      storyObjects.set(url.pathname,bytes);
+      return json({width:640,height:480,bytes:bytes.byteLength,mime:'image/jpeg'});
+    }
+    return new Response(storyObjects.get(url.pathname),{headers:{'content-type':'image/jpeg'}});
+  }
+  if(url.hostname==='renderer.invalid' && url.pathname==='/private/scan')return json({keys:[],cursor:''});
+  if(url.hostname==='renderer.invalid' && url.pathname.includes('/render/')){
+    assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
+    const [, ,projectId,,id]=url.pathname.split('/');
+    if(request.method==='GET')return renderStatus?.id===id?json(renderStatus):json({},404);
+    const form=await request.formData();
+    assert.equal(await form.get('audio').text(),'0123456789');
+    const timeline=JSON.parse(form.get('timeline'));
+    assert.equal(timeline.captions[0].text,transcript);
+    assert.equal(timeline.style,'caption-story');
+    renderStatus={id,projectId,revision:Number(form.get('revision')),aspect:'portrait',durationMs:1000,state:'running',progress:42};
+    return json(renderStatus);
+  }
+  if(url.hostname==='renderer.invalid' && url.pathname.includes('/video/')){
+    assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
+    const partial=request.headers.get('range')==='bytes=2-5';
+    return new Response(partial?'2345':'0123456789',{status:partial?206:200,headers:{'content-type':'video/mp4','content-length':partial?'4':'10',...(partial?{'content-range':'bytes 2-5/10'}:{})}});
+  }
+  if(url.hostname==='renderer.invalid' && url.pathname==='/private/wake') {
+    assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
+    return json({},202);
+  }
   if (url.hostname === 'harakumo.com') {
     assert.equal(request.headers.get('authorization'), url.pathname.startsWith('/api/auth-pools/') ? 'Bearer synthetic-auth-secret' : 'Bearer synthetic-project-key');
     const body = await request.json();
@@ -49,6 +97,67 @@ const outbound = async (request) => {
   }
   if (url.hostname === 'api.openai.com') {
     assert.equal(request.headers.get('authorization'), 'Bearer synthetic-openai-key');
+    if(url.pathname==='/v1/images/generations'){
+      const options=await request.json();
+      assert.equal(options.n,1);
+      assert.equal(options.size,'1536x1024');
+      assert.equal(options.output_format,'jpeg');
+      assert.match(options.prompt,/turnaround sheet/);
+      assert.match(options.prompt,/four heads tall/);
+      assert.doesNotMatch(options.prompt,/Alex/);
+      assert.deepEqual(JSON.parse(options.prompt.split('\n').at(-1)),{description:'Silver hoops and a burgundy sweater'});
+      assert.equal(options.image,undefined);
+      avatarCalls++;
+      return json({data:[{b64_json:'AQID'}]});
+    }
+    if(url.pathname==='/v1/images/edits'){
+      const form=await request.formData();
+      const inputs=[...form.values()].filter(item=>typeof item!=='string');
+      assert.equal(inputs.length,1);
+      assert.equal(await inputs[0].text(),'synthetic-image');
+      assert.match(form.get('prompt'),/four heads tall/);
+      assert.match(form.get('prompt'),/one crisp cel shadow/);
+      if(form.get('prompt').includes('turnaround sheet')){
+        assert.doesNotMatch(form.get('prompt'),/single edge-to-edge scene/);
+        assert.equal(form.get('size'),'1536x1024');
+        assert.equal(form.get('n'),'1');
+        assert.doesNotMatch(form.get('prompt'),/Alex/);
+        avatarCalls++;
+        return json({data:[{b64_json:'AQID'}]});
+      }
+      assert.match(form.get('prompt'),/avoid stock shorthand/);
+      assert.match(form.get('prompt'),/to the bottom edge/);
+      assert.doesNotMatch(form.get('prompt'),/lower quarter.*for captions/i);
+      assert.match(form.get('prompt'),/ONE character/);
+      assert.doesNotMatch(form.get('prompt'),/gouache|Alex/);
+      const call=++imageCalls;
+      imagePeak=Math.max(imagePeak,++imageActive);
+      await new Promise(resolve=>setTimeout(resolve,100));
+      imageActive--;
+      if(call===failImage)return json({error:{message:'synthetic failure'}},503);
+      return json({data:[{b64_json:'AQID'}],usage:{input_tokens:1,output_tokens:1}});
+    }
+    if(url.pathname==='/v1/responses'){
+      const body=await request.json();
+      assert.equal(body.store,false);
+      assert.deepEqual(body.tools,[]);
+      const rewrite=body.text.format.name==='story_descriptions';
+      if(rewrite){
+        assert.match(body.instructions,/visual metaphors/);
+        assert.doesNotMatch(body.input,/Alex|referenceIds/);
+      }
+      const illustrated=body.text.format.schema.properties.scenes.items.properties.description;
+      assert.match(body.instructions,/compare neighboring scenes/);
+      if(illustrated){
+        assert.match(body.instructions,/avoid stock shorthand/);
+        assert.match(body.instructions,/Omit caption placement/);
+        assert.doesNotMatch(body.instructions,/lower quarter.*for captions/i);
+        assert.match(body.instructions,/2D character cartoon/);
+        assert.doesNotMatch(body.instructions,/gouache/);
+      }
+      const text=JSON.stringify({scenes:[rewrite?{index:0,description:'Sunlight over market stalls'}:{firstCaption:0,focusCaption:badPlan?99:0,shot:'Wide view',direction:{motion:'pull-back',transition:'cut'},...(illustrated?{description:'A quiet market at dawn'}:{})}]});
+      return json({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text,annotations:[]}]}],usage:{input_tokens:120,output_tokens:30}});
+    }
     if (url.pathname === '/v1/live/sessions') {
       const body = await request.json();
       assert.equal(body.session.model, 'gpt-live-1.1');
@@ -59,6 +168,7 @@ const outbound = async (request) => {
     }
     if (url.pathname === '/v1/audio/transcriptions') {
       const form = await request.formData(); assert(form.get('file').size > 0);
+      if(form.get('model')==='whisper-1')return json({text:transcript,duration:1,words:transcript.split(' ').map((word,i)=>({word,start:i/10,end:(i+1)/10})),segments:[{text:transcript,start:0,end:0.9,avg_logprob:-0.1,compression_ratio:1,no_speech_prob:0}]});
       return json({ text: transcript });
     }
     if (url.pathname === '/v1/audio/speech') return new Response('synthetic mp3', { headers: { 'content-type': 'audio/mpeg' } });
@@ -76,7 +186,8 @@ const outbound = async (request) => {
   }
   throw new Error(`Unexpected outbound request: ${request.method} ${url.origin}${url.pathname}`);
 };
-const mf = new Miniflare({ modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound });
+const packaged = { modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { STORY_VIDEOS_ENABLED:'1', STORY_VIDEO_OWNER_ID:'alice', STORY_JOB_SECRET:'synthetic-jobs', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound };
+const mf = new Miniflare(packaged);
 const base = 'https://voicememo.test';
 let cookie = `memo_account=${token}`;
 const dispatch = (path, init = {}) => mf.dispatchFetch(base + path, init);
@@ -121,6 +232,260 @@ try {
   const ready = await rpc('memos.confirmUpload', { memoId: id }, true);
   assert.equal(ready.status, 200, JSON.stringify(ready)); assert.equal(ready.data.status, 'ready'); assert.equal(ready.data.mood, 'hopeful');
   assert.equal((await rpc('memos.byId', { id })).data.transcript, transcript);
+  // Simulate a small spelling difference between the original memo and the timing pass.
+  db.prepare("UPDATE memos SET transcript=? WHERE id=?").run(transcript.replace('Harakumo','Harakuma'),id);
+  const requestId = randomUUID();
+  const creation = { memoId: id, style: 'caption-story', aspect: 'portrait', requestId };
+  assert.equal((await rpc('stories.create', creation, true, false)).status, 401);
+  assert.equal((await dispatch('/api/story/advance', {method:'POST'})).status, 404);
+  for(const audience of ['bob','']) {
+    await mf.setOptions({...packaged,bindings:{...packaged.bindings,STORY_VIDEO_OWNER_ID:audience}});
+    assert.equal((await rpc('stories.state',{memoId:id})).data,null);
+    assert.equal((await rpc('stories.create',creation,true)).status,404);
+  }
+  await mf.setOptions(packaged);
+  for(let attempt=0;attempt<2;attempt++) assert.equal((await rpc('stories.create', creation, true)).data, requestId);
+  const storyState = async () => (await rpc('stories.state', {memoId:id})).data;
+  const queued = await storyState();
+  assert.equal(queued.jobs.length,1);
+  assert.equal(queued.jobs[0].state,'queued');
+  assert.equal((await rpc('stories.cancel', queued.jobs[0].id,true)).status,200);
+  assert.equal((await storyState()).jobs[0].state,'cancelled');
+  const advance=async()=>assert.equal((await dispatch('/api/story/advance',{method:'POST',headers:{authorization:'Bearer synthetic-jobs'}})).status,204);
+  assert.equal((await rpc('stories.start',{projectId:requestId,revision:0,phase:'plan',requestId:randomUUID()},true)).status,200);
+  await advance();
+  const planned=await storyState();
+  assert.equal(planned.jobs[0].state,'succeeded',JSON.stringify(planned.jobs[0]));
+  assert.equal(planned.board.captions[0].text,transcript);
+  assert.equal(planned.board.reviewCaptions,true);
+  const sceneId=planned.board.scenes[0].id;
+  assert.deepEqual(planned.board.scenes[0].direction,{motion:"pull-back",transition:"cut"});
+  const change = {projectId:requestId,revision:1,change:{type:'scene',id:sceneId,description:'Alpine garden',personIds:[]}};
+  assert.equal((await rpc('stories.edit',change,true)).status,200);
+  assert.equal((await rpc('stories.edit',change,true)).status,409);
+  assert.equal((await storyState()).board.scenes[0].description,'Alpine garden');
+  assert.deepEqual((await storyState()).board.scenes[0].direction,planned.board.scenes[0].direction);
+  assert.equal((await rpc('stories.start',{projectId:requestId,revision:2,phase:'render',requestId:randomUUID()},true)).status,409);
+  assert.equal((await rpc('stories.start',{projectId:requestId,revision:2,phase:'render',reviewedCaptions:true,requestId:randomUUID()},true)).status,200);
+  assert.equal((await storyState()).jobs[0].phase,'render');
+  const renderJob=(await storyState()).jobs[0].id;
+  await advance();
+  assert.equal((await storyState()).progress,42);
+  const notify=async (id,token='synthetic-jobs')=>(await dispatch('/api/story/advance',{method:'POST',headers:{authorization:'Bearer '+token,'x-story-render':id}})).status;
+  assert.equal(await notify(renderJob,'wrong'),404);
+  assert.equal(await notify('bad'),400);
+  assert.equal(await notify(randomUUID()),204);
+  assert.equal((await storyState()).jobs[0].attempt,1);
+  renderStatus={...renderStatus,state:'succeeded',metrics:{bytes:10,renderMs:123}};
+  assert.equal(await notify(renderJob),204);
+  assert.equal(await notify(renderJob),204);
+  assert.equal((await storyState()).jobs[0].attempt,2);
+  assert.equal((await storyState()).jobs[0].state,'succeeded');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM story_paid_steps').get().n,2);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM story_usage').get().n,3);
+  const playback='/api/story/'+requestId+'/video/'+renderJob;
+  assert.equal((await dispatch(playback)).status,404);
+  assert.equal((await dispatch(playback+'?download',{headers:{cookie}})).status,200);
+  assert.equal((await storyState()).links.length,0);
+  const share=async()=>{
+    assert.equal((await rpc('stories.share',{job:renderJob,days:1,confirmed:true},true)).status,200);
+    return '/api/story/share/'+(await storyState()).links[0].token;
+  };
+  const link=await share();
+  const part=await dispatch(link,{headers:{range:'bytes=2-5'}});
+  assert.equal(part.status,206);
+  assert.equal(part.headers.get('content-range'),'bytes 2-5/10');
+  assert.equal(await part.text(),'2345');
+  assert.equal((await dispatch(link,{headers:{range:'bytes=12-16'}})).status,416);
+  await mf.setOptions({...packaged,bindings:{...packaged.bindings,STORY_VIDEOS_ENABLED:'0'}});
+  assert.equal((await storyState()).enabled,false);
+  assert.equal((await rpc('stories.create',{...creation,requestId:randomUUID()},true)).status,404);
+  assert.equal((await rpc('stories.start',{projectId:requestId,revision:2,phase:'render',requestId:randomUUID()},true)).status,404);
+  assert.equal(await (await dispatch(playback+'?download',{headers:{cookie}})).text(),'0123456789');
+  assert.equal((await rpc('stories.revoke',renderJob,true)).status,200);
+  await mf.setOptions(packaged);
+  assert.equal((await dispatch(link)).status,404);
+  const expired=await share();
+  db.prepare('UPDATE story_shares SET expires_ms=1 WHERE job_id=?').run(renderJob);
+  assert.equal((await dispatch(expired)).status,404);
+  const deleted=await share();
+  assert.equal((await rpc('stories.remove',requestId,true)).status,200);
+  assert.equal((await storyState()).video,null);
+  assert.equal((await dispatch(deleted)).status,404);
+  const recovery=randomUUID();
+  badPlan=true;
+  assert.equal((await rpc('stories.create',{...creation,requestId:recovery},true)).status,200);
+  assert.equal((await rpc('stories.draft',{projectId:recovery},true)).status,409);
+  await advance();
+  badPlan=false;
+  assert.equal((await storyState()).jobs[0].error,'invalid_output');
+  assert.equal((await storyState()).canDraft,true);
+  const ops=db.prepare("SELECT operations FROM model_usage WHERE owner_id='alice'").get().operations;
+  assert.equal((await rpc('stories.draft',{projectId:recovery},true,false)).status,401);
+  assert.equal((await rpc('stories.draft',{projectId:recovery},true)).status,200);
+  assert.equal((await rpc('stories.draft',{projectId:recovery},true)).status,409);
+  assert.equal((await storyState()).board.reviewCaptions,true);
+  assert.equal((await storyState()).board.scenes[0].description,transcript);
+  assert.equal(db.prepare("SELECT operations FROM model_usage WHERE owner_id='alice'").get().operations,ops);
+  assert.equal((await rpc('stories.remove',recovery,true)).status,200);
+  const illustrated=randomUUID();
+  const person=randomUUID();
+  assert.equal((await rpc('stories.create',{...creation,requestId:illustrated,style:'illustrated-memories',illustrationStyle:'cartoon'},true)).status,200);
+  await advance();
+  const firstScene=(await storyState()).board.scenes[0];
+  assert.equal(firstScene.description,'A quiet market at dawn');
+  const referencePath='/api/story/'+illustrated+'/reference/';
+  const photoUpload=(revision,extra={})=>dispatch(referencePath+person,{method:'POST',headers:{cookie,origin:base,'x-voice-memo':'1','x-revision':String(revision),'x-label':'Alex','content-type':'image/jpeg',...extra},body:'synthetic-image'});
+  assert.equal((await photoUpload(1)).status,404);
+  assert.equal((await photoUpload(1,{'x-permission':'yes',origin:'https://other.invalid'})).status,404);
+  assert.equal((await photoUpload(1,{'x-permission':'yes'})).status,204);
+  const reference=(await storyState()).board.people[0].referenceIds[0];
+  assert.equal((await dispatch(referencePath+reference)).status,404);
+  assert.equal((await dispatch(referencePath.replace('/reference/','/visual/')+reference,{headers:{cookie}})).status,404);
+  assert.equal((await rpc('stories.edit',{projectId:illustrated,revision:2,change:{type:'scene',id:firstScene.id,description:'At the market',personIds:[person]}},true)).status,200);
+  assert.equal((await rpc('stories.start',{projectId:illustrated,revision:3,phase:'generate',sceneId:firstScene.id,requestId:randomUUID()},true)).status,200);
+  await advance();
+  const generated=await storyState();
+  assert.equal(generated.jobs[0].state,'succeeded',JSON.stringify(generated.jobs[0]));
+  assert.equal(generated.board.scenes[0].assetIds.length,1);
+  const improve={projectId:illustrated,revision:4,mode:'poetic'};
+  assert.equal((await rpc('stories.improve',improve,true,false)).status,401);
+  assert.equal((await rpc('stories.improve',{...improve,revision:3},true)).status,409);
+  const suggestions=await rpc('stories.improve',improve,true);
+  assert.deepEqual(suggestions.data,[{id:firstScene.id,description:'Sunlight over market stalls'}]);
+  assert.deepEqual((await storyState()).board,generated.board);
+  const apply={projectId:illustrated,revision:4,change:{type:'descriptions',scenes:suggestions.data}};
+  assert.equal((await rpc('stories.edit',apply,true)).status,200);
+  assert.equal((await rpc('stories.edit',apply,true)).status,409);
+  generated.board.scenes[0].description=suggestions.data[0].description;
+  assert.deepEqual((await storyState()).board,generated.board);
+  // Seed a seven-scene board including one existing illustration.
+  const multi=structuredClone(generated.board);
+  multi.scenes=Array.from({length:7},(_,i)=>({
+    ...multi.scenes[0],personIds:i?[]:[person],id:i?randomUUID():firstScene.id,assetIds:i?[]:multi.scenes[0].assetIds,
+    startMs:i*140,endMs:i===6?1000:(i+1)*140,
+  }));
+  db.prepare('INSERT INTO story_revisions(project_id,revision,storyboard_json) VALUES(?,6,?)').run(illustrated,JSON.stringify(multi));
+  const assign={projectId:illustrated,revision:6,change:{type:'assignMissing',personId:person}};
+  assert.equal((await rpc('stories.edit',assign,true,false)).status,401);
+  assert.equal((await rpc('stories.edit',{...assign,change:{...assign.change,personId:randomUUID()}},true)).status,409);
+  assert.equal((await rpc('stories.edit',assign,true)).status,200);
+  const assigned=await storyState();
+  assert.equal(assigned.video.settings.illustrationStyle,'cartoon');
+  assert.deepEqual(assigned.board.scenes[0],multi.scenes[0]);
+  for(const scene of assigned.board.scenes)assert.deepEqual(scene.personIds,[person]);
+  assert.equal((await rpc('stories.edit',assign,true)).status,409);
+  const batch={projectId:illustrated,revision:7,phase:'generate',missingOnly:true,requestId:randomUUID()};
+  assert.equal((await rpc('stories.start',batch,true,false)).status,401);
+  assert.equal((await rpc('stories.start',{...batch,sceneId:firstScene.id},true)).status,409);
+  const queuedBatch=await rpc('stories.start',batch,true);
+  assert.equal(queuedBatch.status,200);
+  assert.equal((await rpc('stories.start',batch,true)).data,queuedBatch.data);
+  await advance();
+  const half=await storyState();
+  assert.equal(half.jobs[0].state,'queued',JSON.stringify(half.jobs[0]));
+  assert.equal(half.video.revision,8);
+  assert.equal(half.board.scenes.filter(s=>s.assetIds.length).length,4);
+  assert.deepEqual(half.board.scenes[0],multi.scenes[0]);
+  assert.equal(imagePeak,3);
+  assert.equal(imageCalls,4);
+  assert.equal((await rpc('stories.cancel',half.jobs[0].id,true)).status,200);
+  await advance();
+  assert.equal(imageCalls,4);
+  failImage=6;
+  assert.equal((await rpc('stories.start',{...batch,revision:8,requestId:randomUUID()},true)).status,200);
+  await advance();
+  const partial=await storyState();
+  assert.equal(partial.board.scenes.filter(s=>s.assetIds.length).length,6);
+  assert.equal(imageCalls,7);
+  assert.equal((await rpc('stories.start',{...batch,revision:9,requestId:randomUUID()},true)).status,200);
+  await advance();
+  const full=await storyState();
+  assert.equal(full.board.scenes.filter(s=>s.assetIds.length).length,7);
+  assert.equal(imageCalls,8);
+  assert.equal((await rpc('stories.start',{...batch,revision:10,requestId:randomUUID()},true)).status,409);
+  assert.equal((await photoUpload(10,{'x-permission':'yes','x-replace':reference})).status,204);
+  assert.equal((await dispatch(referencePath+reference,{headers:{cookie}})).status,404);
+  assert.deepEqual((await storyState()).board.scenes[0].assetIds,[]);
+  await advance();
+  assert.equal(storyObjects.has(referencePath.replace('/api/story/','/private/')+reference),false);
+  assert.equal((await rpc('stories.remove',illustrated,true)).status,200);
+  await advance();
+  assert.equal(storyObjects.size,0);
+  const avatarUrl='/api/story/avatars/';
+  const submitAvatar=(action,requestId,extra={},body='synthetic-image')=>dispatch(avatarUrl+action+'/'+requestId,{
+    method:'POST',headers:{cookie,origin:base,'x-voice-memo':'1','x-permission':'yes','x-label':'Alex','content-type':'image/jpeg',...extra},body,
+  });
+  const draftKey=randomUUID();
+  assert.equal((await submitAvatar('generate',draftKey,{'x-permission':'no'})).status,404);
+  assert.equal((await submitAvatar('generate',draftKey,{origin:'https://other.invalid'})).status,404);
+  assert.equal(avatarCalls,0);
+  const firstDraft=await submitAvatar('generate',draftKey);
+  assert.equal(firstDraft.status,200);
+  assert.equal(firstDraft.headers.get('cache-control'),'private, no-store');
+  assert.equal((await submitAvatar('generate',draftKey)).status,429);
+  assert.equal(avatarCalls,1);
+  const retry=await submitAvatar('generate',randomUUID());
+  assert.equal(retry.status,200);
+  assert.equal(storyObjects.size,0);
+  assert.deepEqual((await storyState()).avatars,[]);
+  assert.equal((await submitAvatar('save',randomUUID(),{},await retry.arrayBuffer())).status,204);
+  const [avatar]=(await storyState()).avatars;
+  assert.equal(avatar.label,'Alex');
+  const sheet=avatarUrl+'sheet/'+avatar.id;
+  assert.equal((await dispatch(sheet)).status,404);
+  assert.equal((await dispatch(sheet,{headers:{cookie}})).status,200);
+  db.prepare("UPDATE story_avatars SET owner_id='bob'").run();
+  assert.deepEqual((await storyState()).avatars,[]);
+  assert.equal((await dispatch(sheet,{headers:{cookie}})).status,404);
+  assert.equal((await submitAvatar('remove',avatar.id)).status,404);
+  db.prepare("UPDATE story_avatars SET owner_id='alice'").run();
+  const projects=[randomUUID(),randomUUID()];
+  for(const project of projects){
+    assert.equal((await rpc('stories.create',{...creation,requestId:project,style:'illustrated-memories',illustrationStyle:'cartoon'},true)).status,200);
+    await advance();
+    const attach=(id,revision)=>dispatch('/api/story/'+project+'/avatar/'+id,{method:'POST',headers:{cookie,origin:base,'x-voice-memo':'1','x-revision':String(revision)}});
+    assert.equal((await attach(draftKey,1)).status,404);
+    assert.equal((await attach(avatar.id,0)).status,404);
+    assert.equal((await attach(avatar.id,1)).status,204);
+    assert.equal((await attach(avatar.id,2)).status,404);
+    const state=(await rpc('stories.state',{memoId:id,projectId:project})).data;
+    assert.equal(state.board.people[0].label,'Alex');
+    assert.deepEqual(state.board.scenes[0].personIds,[]);
+  }
+  assert.equal((await rpc('stories.remove',projects[0],true)).status,200);
+  await advance();
+  assert.equal((await dispatch(sheet,{headers:{cookie}})).status,200);
+  assert.equal((await submitAvatar('remove',avatar.id)).status,204);
+  assert.equal((await dispatch(sheet,{headers:{cookie}})).status,404);
+  await advance();
+  const copy=(await storyState()).board.people[0].referenceIds[0];
+  assert.equal((await dispatch('/api/story/'+projects[1]+'/reference/'+copy,{headers:{cookie}})).status,200);
+  assert.equal((await rpc('stories.remove',projects[1],true)).status,200);
+  assert.equal((await submitAvatar('save',randomUUID())).status,204);
+  assert.equal(avatarCalls,2);
+  const promptKey=randomUUID(), promptHeaders={'content-type':'text/plain'};
+  const describe=(body,extra={})=>submitAvatar('describe',promptKey,{...promptHeaders,...extra},body);
+  assert.equal((await describe('hello',{'x-permission':'no'})).status,404);
+  assert.equal((await describe('hello',{'content-type':'image/jpeg'})).status,415);
+  assert.equal((await describe('   ')).status,400);
+  assert.equal((await describe('x'.repeat(1001))).status,400);
+  const promptDraft=await describe(' Silver hoops and a burgundy sweater ');
+  assert.equal(promptDraft.status,200);
+  assert.equal(promptDraft.headers.get('cache-control'),'private, no-store');
+  const promptSheet=await promptDraft.arrayBuffer();
+  assert.deepEqual([...new Uint8Array(promptSheet)],[1,2,3]);
+  assert.equal((await describe('Silver hoops and a burgundy sweater')).status,429);
+  assert.equal(avatarCalls,3);
+  assert.equal((await storyState()).avatars.length,1);
+  assert.equal((await submitAvatar('save',randomUUID(),{},promptSheet)).status,204);
+  assert.equal((await storyState()).avatars.length,2);
+  assert.equal((await submitAvatar('remove',(await storyState()).avatars[0].id)).status,204);
+  assert.equal((await submitAvatar('remove',(await storyState()).avatars[0].id)).status,204);
+  await advance();
+  assert.equal(storyObjects.size,0);
+  assert.equal((await rpc('memos.byId',{id})).data.transcript,transcript.replace('Harakumo','Harakuma'));
+  db.prepare("UPDATE memos SET transcript=? WHERE id=?").run(transcript,id);
   assert.equal((await rpc('memos.list', { search: 'Harakumo' })).data.memos.length, 1);
   const old = randomUUID();
   db.prepare('INSERT INTO memos (id,owner_id,created_at,updated_at,status,audio_key,audio_bytes,audio_content_type,duration_ms,transcript,title) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(old,'alice','2026-11-29T10:00:00.000Z','2026-11-29T10:00:00.000Z','ready','old/audio.webm',10,'audio/webm',47000,transcript,'Old memo'); objects.set('old/audio.webm', new TextEncoder().encode('abcdefghij'));
@@ -183,5 +548,5 @@ try {
   assert.equal((await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/logout', { method: 'POST', headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 401);
-  console.log('Packaged workerd integration passed: mobile login/upload/transcript/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
+  console.log('Packaged workerd integration passed: private avatar creation, reuse and deletion, story planning, reference permissions, generation, replacement, cancellation, export, byte ranges, expiry, revocation, rollback and cleanup, mobile login/upload/transcript/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
 } finally { await mf.dispose(); db.close(); }
