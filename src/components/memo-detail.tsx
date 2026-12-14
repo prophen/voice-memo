@@ -223,11 +223,13 @@ export function MemoDetail({ id }: { id: string }) {
               </div>
             )}
           </section>
-          {data.status === "ready" &&
-            data.durationMs > 0 &&
-            data.durationMs <= 180000 && (
-              <StoryVideo memoId={id} audioUrl={audioUrl} />
-            )}
+          {data.status === "ready" && data.durationMs > 0 && (
+            <StoryVideo
+              memoId={id}
+              audioUrl={audioUrl}
+              durationMs={data.durationMs}
+            />
+          )}
           {data.status !== "ready" && (
             <section className="processing" aria-live="polite">
               <h2>

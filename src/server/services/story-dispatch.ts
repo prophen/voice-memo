@@ -8,6 +8,7 @@ import { mediaRequest } from "./story-media";
 import { renderPollMs, storyVideos } from "./story-videos";
 import { getMemo } from "./memos";
 import { alignStory } from "./story-alignment";
+import { clipCaptions } from "~/lib/story-video";
 import { InvalidPlan, planStory } from "./story-agent";
 import { generateScene, illustrateMissing } from "./story-images";
 import { readAudio } from "./storage";
@@ -191,14 +192,18 @@ async function perform(ownerId: string, task: Job) {
     });
   if (task.phase === "align")
     return store.finish(task.id, task.attempt, { state: "succeeded" });
+  // Timing covers the whole memo. Plan only the part this video uses.
+  const part = project.settings.clip;
+  const timing = clipCaptions(aligned, part);
   await reserveStep(ownerId, task, "plan");
   const memo = await getMemo(project.memoId, ownerId);
   const started = Date.now();
   const result = await planStory(
     ownerId,
     project.settings,
-    { captions: aligned.captions, durationMs: aligned.durationMs, people: [] },
-    memo.summary ?? "",
+    { captions: timing.captions, durationMs: timing.durationMs, people: [] },
+    // The memo summary describes the whole recording, not the chosen part.
+    part ? "" : (memo.summary ?? ""),
   );
   await store.recordUsage(task.id, task.attempt, {
     version: 1,
@@ -210,7 +215,7 @@ async function perform(ownerId: string, task: Job) {
     costMicros: null,
     elapsedMs: Date.now() - started,
   });
-  if (aligned.reviewCaptions) result.board.reviewCaptions = true;
+  if (timing.reviewCaptions) result.board.reviewCaptions = true;
   return store.publish(task, result.board);
 }
 
@@ -246,15 +251,17 @@ export async function advanceStory(renderId?: string) {
           ? "budget_exceeded"
           : /refus|moderation/.test(message)
             ? "refused"
-            : message.startsWith("The transcript differs")
-              ? "caption_mismatch"
-              : /^(Invalid caption timing|Uncertain speech timing)/.test(
-                    message,
-                  )
-                ? "uncertain_timing"
-                : /timing|transcript|recording/i.test(message)
-                  ? "invalid_source"
-                  : "unavailable";
+            : message.startsWith("No speech is fully inside")
+              ? "empty_clip"
+              : message.startsWith("The transcript differs")
+                ? "caption_mismatch"
+                : /^(Invalid caption timing|Uncertain speech timing)/.test(
+                      message,
+                    )
+                  ? "uncertain_timing"
+                  : /timing|transcript|recording/i.test(message)
+                    ? "invalid_source"
+                    : "unavailable";
     if (task.phase === "render" && task.attempt < 3 && code === "unavailable")
       await store.defer(task, 5000 * task.attempt);
     else

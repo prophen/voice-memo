@@ -300,3 +300,30 @@ it("groups a zero-length onset forward without covering a pause or moving speech
     runCheck(chain.map((w, i) => (i === 4 ? { ...w, end: 9.1 } : w))),
   ).toThrow(/timing/);
 });
+
+it("times a whole memo longer than one video so a part can be chosen later", () => {
+  const long = {
+    duration: 250,
+    words: [
+      { word: "Early", start: 1, end: 1.5 },
+      { word: "late.", start: 240, end: 240.6 },
+    ],
+    segments: [
+      {
+        start: 1,
+        end: 240.6,
+        text: "Early late.",
+        avg_logprob: -0.2,
+        compression_ratio: 1.1,
+        no_speech_prob: 0.01,
+      },
+    ],
+  };
+  expect(checkedAlignment(long, "Early late.", 250000)).toMatchObject({
+    durationMs: 250000,
+    captions: [
+      { startMs: 1000, endMs: 1500, text: "Early" },
+      { startMs: 240000, endMs: 240600, text: "late." },
+    ],
+  });
+});

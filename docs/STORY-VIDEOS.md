@@ -53,18 +53,26 @@ Follow AGENTS.md and docs/EDGE-MIGRATION.md for release: validate, commit, push,
 Automatic highlights/audio cuts, synthetic narration or voice cloning, generated motion footage, arbitrary uploaded executable skills, full timeline editing, and native iOS video creation.
 
 
-## Creation UI redesign (proposed)
+## Stepped creation UI
 
-Status: design proposal, not built. The [design canvas](https://claude.ai/artifact/W7owxtbeGiRwnFKkwjcyfW) (sections C and D) splits today's single story panel into steps, using the Thoughtjar tokens in `src/styles/globals.css` in light and dark. It changes layout only: each step uses the existing `stories` routes and limits.
+Status: built in `src/components/story-video.tsx`. The [design canvas](https://claude.ai/artifact/W7owxtbeGiRwnFKkwjcyfW) (sections C and D) splits today's single story panel into steps, using the Thoughtjar tokens in `src/styles/globals.css` in light and dark. Apart from choosing a part of a longer memo (below), it changes layout only: each step uses the existing `stories` routes and limits.
 
-- Steps: Setup, People, Scenes, Illustrate, Captions, Export. On mobile, a horizontal dial of step names sits at the bottom and the preview fills the screen. From about 1024px wide, the steps become a vertical tab list (arrow keys or 1–6), the preview sits in the middle with the scene row under it, and the current step's settings are in a right-hand panel.
-- Setup: style, illustration look, creative direction and shape, then Plan scenes. These stay fixed for the video.
+- Steps: Setup, People, Scenes, Illustrate, Captions, Export. The panel opens on the first step still to do and remembers the chosen step per video while the page is open. Unsaved edits and running jobs lock the other steps. On mobile, a horizontal dial of step names sits at the bottom and the preview fills the screen. From about 1024px wide, the steps become a vertical tab list (arrow keys or 1–6), the preview sits in the middle with the scene row under it, and the current step's settings are in a right-hand panel.
+- Setup: for a memo over 3 minutes, the part to use; then style, illustration look, creative direction and shape, then Plan scenes. These stay fixed for the video.
 - People: the owner adds people from a photo or My Avatars, with permission. The planner still never names or assigns people.
 - Scenes: description, who is in the scene, crop, and Regenerate with tries left. Changing the description or people clears the picture, as `changedScenes` does now.
 - Illustrate: the explicit, confirmed batch, its progress, and Improve descriptions.
 - Captions: the timed-caption check. Caption story also chooses its font and palette here.
 - Export: preview, the caption and likeness checks, Export MP4, then versions, expiring links, revocation and Delete video.
-- Proposal only: choosing a 3-minute part of a longer memo. Recordings over 180 seconds are still rejected.
+
+### Part of a longer memo
+
+A memo over 3 minutes (up to the 15-minute recording limit) can make a video from one part of it. In Setup the owner chooses a start and end, from 5 seconds to 3 minutes apart, and can play that part first. The recording is never edited or shortened. The project pins the part as `settings.clip` in original milliseconds, and its `durationMs` is the part's length. Every storyboard time is measured from the part's start. A changed source retires the project as before.
+
+- Timing: the align step still transcribes the whole memo once and caches it for every project on that memo. A long memo costs one longer transcription. The cached timing may hold up to 6,000 caption lines, while a storyboard keeps its 1,500 limit.
+- Planning and the saved-caption draft use only captions spoken entirely inside the part, shifted to start at zero. A caption that crosses either edge is left out and the board asks for a caption check before export, because its words are only partly in the audio. A part with no complete caption fails with `empty_clip` before the planning request. The planner gets no memo summary for a part, since the summary describes the whole recording.
+- Export sends the whole original recording, as before (at most 15 MB). The timeline's `audioStartMs` tells the renderer where to start. It decodes from the beginning and drops samples before the part, so the cut is sample-accurate in every format. It stops at the part's length. The renderer's strict timeline schema rejects `audioStartMs` until it is updated. **Deploy the renderer before the app**, or exports of a part fail without producing a wrong video. Unclipped exports are unchanged.
+- The in-app preview plays the same part of the original audio and keeps playback inside it.
 
 ## Contract and persistence milestone (#18)
 

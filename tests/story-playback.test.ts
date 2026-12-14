@@ -37,3 +37,30 @@ it("resyncs a late preview and advances scenes even when animation frames stall"
   media.dispatchEvent(new Event("play"));
   expect(postMessage).not.toHaveBeenCalled();
 });
+
+it("keeps a part of a longer recording inside its bounds and times the frame from its start", () => {
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", () => undefined);
+  const pause = vi.fn();
+  const media = Object.assign(new EventTarget(), {
+    paused: false,
+    currentTime: 0,
+    pause,
+  });
+  const postMessage = vi.fn();
+  const preview = Object.assign(new EventTarget(), {
+    contentWindow: { postMessage } as unknown as Window,
+  });
+  const stop = syncStoryPreview(media, preview, { start: 40, end: 220 });
+  expect(media.currentTime).toBe(40);
+  expect(postMessage).toHaveBeenLastCalledWith(0, "*");
+  media.currentTime = 100;
+  media.dispatchEvent(new Event("timeupdate"));
+  expect(postMessage).toHaveBeenLastCalledWith(60, "*");
+  media.currentTime = 225;
+  media.dispatchEvent(new Event("timeupdate"));
+  expect(media.currentTime).toBe(220);
+  expect(pause).toHaveBeenCalled();
+  expect(postMessage).toHaveBeenLastCalledWith(180, "*");
+  stop();
+});

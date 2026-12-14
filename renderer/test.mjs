@@ -422,6 +422,41 @@ test("short recorder tails get only silence, with no time shift or stretching", 
   }
 });
 
+test("a part of a longer recording starts exactly at its chosen sample", async (t) => {
+  const { prepareAudio } = await import("./audio.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { execFileSync } = await import("node:child_process");
+  const dir = mkdtempSync(tmpdir() + "/story-clip-");
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const ff = (args) => execFileSync("ffmpeg", ["-v", "error", ...args]);
+  // A rising ramp makes every sample position identifiable.
+  ff([
+    "-f",
+    "lavfi",
+    "-i",
+    "aevalsrc=t/4:s=48000:d=4",
+    "-ac",
+    "2",
+    "-f",
+    "wav",
+    dir + "/source",
+  ]);
+  const pcm = (name) => ff(["-i", dir + "/" + name, "-f", "s16le", "pipe:1"]);
+  const input = pcm("source");
+  prepareAudio(dir, 1500, 2000);
+  const output = pcm("original.wav");
+  const frame = 4; // two 16-bit channels
+  assert.equal(output.length, 1500 * 48 * frame);
+  assert.deepEqual(
+    output,
+    input.subarray(2000 * 48 * frame, 3500 * 48 * frame),
+  );
+  rmSync(dir + "/original.wav");
+  // The part must still match the timeline length.
+  assert.throws(() => prepareAudio(dir, 2500, 2000), /Duration mismatch/);
+});
+
 test("large exports fit the upload limit without re-encoding audio", async (t) => {
   const { fitExport } = await import("./size.mjs");
   const { mkdtempSync, rmSync, statSync, readFileSync } =

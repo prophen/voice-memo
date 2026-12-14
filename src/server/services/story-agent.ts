@@ -23,11 +23,13 @@ export function storySettings(
   aspect: Settings["aspect"],
   creativeDirection: CreativeDirection = "cinematic",
   illustrationStyle?: Settings["illustrationStyle"],
+  clip?: Settings["clip"],
 ) {
   return settings.parse({
     version: 1,
     style,
     aspect,
+    ...(clip && { clip }),
     ...(style === "illustrated-memories" && {
       creativeDirection,
       illustrationStyle,

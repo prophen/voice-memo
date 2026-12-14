@@ -106,18 +106,28 @@ export function storyVideos(ownerId: string) {
         [ownerId, z.uuid().parse(memoId)],
       );
       if (!memo) return null;
+      // A longer recording needs a chosen part. The video's duration is the
+      // part's length; its timings start at the part's start.
+      const part = settings.clip;
+      const durationMs = part ? part.endMs - part.startMs : memo.duration_ms;
+      if (
+        part
+          ? part.endMs > memo.duration_ms
+          : memo.duration_ms > video.maxDurationMs
+      )
+        return null;
       const project = video.project.parse({
         version: 1,
         id: z.uuid().parse(requestId),
         memoId,
         sourceRevision: memo.updated_at,
-        durationMs: memo.duration_ms,
+        durationMs,
         revision: 0,
         settings,
       });
       const [saved] = await query(
         `INSERT INTO story_projects(id,owner_id,memo_id,source_revision,duration_ms,settings_json)
- SELECT ?,owner_id,id,updated_at,duration_ms,? FROM memos WHERE owner_id=? AND id=? AND status='ready'
+ SELECT ?,owner_id,id,updated_at,?,? FROM memos WHERE owner_id=? AND id=? AND status='ready'
  AND updated_at=? AND duration_ms=? AND transcript IS NOT NULL
  AND NOT EXISTS(SELECT 1 FROM story_jobs WHERE project_id=?)
  AND NOT EXISTS(SELECT 1 FROM story_cleanup WHERE project_id=?)
@@ -125,11 +135,12 @@ export function storyVideos(ownerId: string) {
  ON CONFLICT(id) DO NOTHING RETURNING id`,
         [
           project.id,
+          project.durationMs,
           JSON.stringify(settings),
           ownerId,
           memoId,
           project.sourceRevision,
-          project.durationMs,
+          memo.duration_ms,
           project.id,
           project.id,
           memoId,

@@ -173,6 +173,7 @@ export const storiesRouter = createTRPCRouter({
           aspect: true,
           creativeDirection: true,
           illustrationStyle: true,
+          clip: true,
         })
         .extend({ memoId: z.uuid(), requestId: z.uuid() }),
     )
@@ -185,11 +186,16 @@ export const storiesRouter = createTRPCRouter({
           input.aspect,
           input.creativeDirection,
           input.illustrationStyle,
+          input.clip,
         ),
         input.requestId,
       );
       if (!video)
-        conflict("Choose a ready recording up to three minutes long.");
+        conflict(
+          input.clip
+            ? "Choose a part inside this recording, up to three minutes long."
+            : "Choose a ready recording up to three minutes long, or a part of a longer one.",
+        );
       if (!video.revision) {
         const task = await store.enqueue(
           {
