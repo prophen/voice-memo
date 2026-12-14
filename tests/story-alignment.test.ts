@@ -100,11 +100,62 @@ it("rejects isolated, reversed and overlapping zero-length word timings", () => 
     ).toThrow(/timing/);
   }
 });
-it("blocks uncertain, overlapping, missing or out-of-media timestamps and changed words", () => {
+it.each([
+  { avg_logprob: -2 },
+  { compression_ratio: 3 },
+  { no_speech_prob: 0.9 },
+])(
+  "requires review for low confidence %j only with matching words",
+  (change) => {
+    const timing = {
+      ...raw,
+      segments: [{ ...segment, ...change }, raw.segments[1]],
+    };
+    expect(checkedAlignment(timing, "Olá, 世界", 5000)).toEqual({
+      ...checkedAlignment(raw, "Olá, 世界", 5000),
+      reviewCaptions: true,
+    });
+    expect(() => checkedAlignment(timing, "Different words", 5000)).toThrow();
+  },
+);
+it("keeps a word pinned to zero with speech starting at zero", () => {
+  const timing = {
+    duration: 5,
+    segments: [{ ...segment, start: 0, end: 1, text: "We talked." }],
+    words: [
+      { word: "We", start: 0, end: 0 },
+      { word: "talked", start: 0, end: 1 },
+    ],
+  };
+  expect(checkedAlignment(timing, "We talked.", 5000).captions).toEqual([
+    { text: "We talked.", startMs: 0, endMs: 1000 },
+  ]);
+  timing.words[1]!.start = 0.1;
+  expect(() => checkedAlignment(timing, "We talked.", 5000)).toThrow(/timing/);
+});
+it("trims only measured end drift and flags the draft for review", () => {
+  const timing = {
+    ...raw,
+    duration: 5.12,
+    segments: [segment, { ...raw.segments[1], end: 5.12 }],
+    words: [raw.words[0], { ...raw.words[1], end: 5.12 }],
+  };
+  const result = checkedAlignment(timing, "Olá 世界", 5000);
+  expect(result.reviewCaptions).toBe(true);
+  expect(result.captions.at(-1)).toEqual({
+    text: "世界",
+    startMs: 4500,
+    endMs: 5000,
+  });
+  for (const duration of [5.11, 5.251])
+    expect(() =>
+      checkedAlignment({ ...timing, duration }, "Olá 世界", 5000),
+    ).toThrow(/timing/);
+});
+it("blocks invalid confidence, overlapping, missing or out-of-media timestamps and changed words", () => {
   for (const change of [
-    { avg_logprob: -2 },
-    { compression_ratio: 3 },
-    { no_speech_prob: 0.9 },
+    { no_speech_prob: 1.1 },
+    { avg_logprob: undefined },
     { start: 0.1 },
     { end: 5.01 },
     { end: undefined },

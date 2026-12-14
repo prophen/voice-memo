@@ -695,9 +695,8 @@ export function StoryVideo({
               )}
               {board.reviewCaptions && (
                 <p role="status">
-                  The timed captions differ from your saved transcript. Review
-                  the wording in each scene before exporting. Your memo is
-                  unchanged.
+                  Check the caption wording and timing against the recording
+                  before exporting. Your saved memo is unchanged.
                 </p>
               )}
               {style === "caption-story" && (

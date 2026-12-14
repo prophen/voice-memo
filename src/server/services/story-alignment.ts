@@ -31,7 +31,7 @@ const provider = z.object({
       z.object({
         word: z.string().trim().min(1),
         start: z.number().nonnegative(),
-        end: z.number().positive(),
+        end: z.number().nonnegative(),
       }),
     )
     .min(1)
@@ -42,9 +42,9 @@ const provider = z.object({
         start: z.number().nonnegative(),
         end: z.number().positive(),
         text: z.string().trim().min(1),
-        avg_logprob: z.number().min(-1),
-        compression_ratio: z.number().max(2.4),
-        no_speech_prob: z.number().min(0).max(0.6),
+        avg_logprob: z.number(),
+        compression_ratio: z.number().nonnegative(),
+        no_speech_prob: z.number().min(0).max(1),
       }),
     )
     .min(1)
@@ -92,11 +92,22 @@ export function checkedAlignment(
       "Uncertain speech timing. Review the recording and retry alignment.",
     );
   const { words, segments } = parsed.data;
+  // The decoded audio can be slightly longer than the recorder clock.
+  // Only trim an end covered by that measured difference. Never shift starts.
+  const latestEndMs = Math.max(
+    durationMs,
+    Math.round(parsed.data.duration * 1000),
+  );
+  const lowConfidence = segments.some(
+    (s) =>
+      s.avg_logprob < -1 || s.compression_ratio > 2.4 || s.no_speech_prob > 0.6,
+  );
   if (
     segments.some(
       (s, i) =>
         s.end <= s.start ||
-        s.end * 1000 > durationMs + 0.5 ||
+        Math.round(s.start * 1000) >= durationMs ||
+        Math.round(s.end * 1000) > latestEndMs ||
         s.start < (segments[i - 1]?.end ?? 0),
     )
   )
@@ -116,17 +127,27 @@ export function checkedAlignment(
     .replace(/\s+/gu, " ");
   const a = compact(saved),
     b = compact(timed);
-  const reviewCaptions = a !== b;
-  if (!a || (reviewCaptions && !similarText(a, b))) throw mismatch();
+  const wordingChanged = a !== b;
+  if (lowConfidence && wordingChanged)
+    throw new Error("Uncertain speech timing. Retry alignment.");
+  let reviewCaptions =
+    lowConfidence ||
+    wordingChanged ||
+    segments.some((s) => Math.round(s.end * 1000) > durationMs);
+  if (!a || (wordingChanged && !similarText(a, b))) throw mismatch();
   // Use the timing pass's own wording when it differs. Each word must still
   // match the measured track exactly. The saved memo is never overwritten.
-  const original = reviewCaptions ? timed : saved;
+  const original = wordingChanged ? timed : saved;
   const captions: z.infer<typeof caption>[] = [];
   let cursor = 0;
   let pending = "";
   for (const [index, word] of words.entries()) {
-    const startMs = Math.round(word.start * 1000),
-      endMs = Math.round(word.end * 1000);
+    const startMs = Math.round(word.start * 1000);
+    const measuredEndMs = Math.round(word.end * 1000);
+    if (measuredEndMs > latestEndMs || startMs >= durationMs)
+      throw new Error("Invalid caption timing. Retry alignment.");
+    const endMs = Math.min(measuredEndMs, durationMs);
+    if (endMs !== measuredEndMs) reviewCaptions = true;
     const begin = cursor;
     const token = compact(word.word);
     if (!token) throw mismatch();
