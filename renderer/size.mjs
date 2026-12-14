@@ -6,11 +6,15 @@ export const maxBytes = 64 * 1024 * 1024;
 
 // Keep normal renders untouched. Reserve 10% for rate-control variance and
 // muxing overhead, plus 256 kb/s for the original AAC track.
-export async function fitExport(file, durationMs, limit = maxBytes) {
-  if (statSync(file).size <= limit) return;
+export function videoBudget(durationMs, limit = maxBytes) {
   const kbps = Math.floor((limit * 8 * 0.9) / durationMs - 256);
   if (!Number.isSafeInteger(kbps) || kbps <= 0)
     throw Error("Invalid video budget");
+  return kbps;
+}
+export async function fitExport(file, durationMs, limit = maxBytes) {
+  if (statSync(file).size <= limit) return;
+  const kbps = videoBudget(durationMs, limit);
   const smaller = file + ".compact.mp4";
   try {
     await promisify(execFile)(

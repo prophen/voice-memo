@@ -5,7 +5,7 @@ import { projectTimeline } from "../../../renderer/template.mjs";
 import { query } from "../db";
 import { runtimeEnv } from "../runtime";
 import { mediaRequest } from "./story-media";
-import { storyVideos } from "./story-videos";
+import { renderPollMs, storyVideos } from "./story-videos";
 import { getMemo } from "./memos";
 import { alignStory } from "./story-alignment";
 import { InvalidPlan, planStory } from "./story-agent";
@@ -42,6 +42,7 @@ const remote = z.object({
   aspect: z.enum(["portrait", "landscape"]),
   durationMs: z.int(),
   state: z.enum(["queued", "running", "failed", "cancelled", "succeeded"]),
+  progress: z.int().min(0).max(99).optional(),
   metrics: z
     .object({
       bytes: z.int().positive(),
@@ -49,6 +50,27 @@ const remote = z.object({
     })
     .optional(),
 });
+// Called only for an authenticated owner's active export. Progress is optional
+// and a renderer outage must not hide the storyboard or cancellation controls.
+export async function renderProgress(task: Job) {
+  try {
+    const res = await mediaRequest(
+      "/private/" + task.projectId + "/render/" + task.id,
+      { signal: AbortSignal.timeout(1800) },
+    );
+    if (!res.ok) return null;
+    const data = remote.parse(await res.json());
+    if (
+      data.id !== task.id ||
+      data.projectId !== task.projectId ||
+      data.revision !== task.revision
+    )
+      return null;
+    return data.state === "succeeded" ? 99 : (data.progress ?? null);
+  } catch {
+    return null;
+  }
+}
 async function exportVideo(ownerId: string, task: Job) {
   const store = storyVideos(ownerId);
   const project = await store.get(task.projectId);
@@ -93,7 +115,7 @@ async function exportVideo(ownerId: string, task: Job) {
   )
     throw Error("Invalid renderer response");
   if (state.state === "queued" || state.state === "running")
-    return store.defer(task, 15000);
+    return store.defer(task, renderPollMs);
   if (state.state !== "succeeded" || !state.metrics)
     throw Error("Render failed");
   if (state.metrics.renderMs !== undefined)
@@ -192,17 +214,19 @@ async function perform(ownerId: string, task: Job) {
   return store.publish(task, result.board);
 }
 
-export async function advanceStory() {
+export async function advanceStory(renderId?: string) {
   const audience = storyAudience();
   if (!audience) return;
   // Internal scheduler only. The job supplies owner identity for every subsequent operation.
   const [row] = await query<{ id: string; owner_id: string }>(
-    `SELECT id,owner_id FROM story_jobs WHERE (state='queued' OR (state='running' AND lease_until_ms<=?)) AND (?='*' OR owner_id=?) ORDER BY created_at,rowid LIMIT 1`,
-    [Date.now(), audience, audience],
+    renderId
+      ? "SELECT id,owner_id FROM story_jobs WHERE id=? AND phase='render' AND state='running' AND (?='*' OR owner_id=?)"
+      : `SELECT id,owner_id FROM story_jobs WHERE (state='queued' OR (state='running' AND lease_until_ms<=?)) AND (?='*' OR owner_id=?) ORDER BY created_at,rowid LIMIT 1`,
+    [renderId ?? Date.now(), audience, audience],
   );
   if (!row) return;
   const store = storyVideos(row.owner_id);
-  const task = await store.claim(row.id, 240000);
+  const task = await store.claim(row.id, 240000, !!renderId);
   if (!task) return;
   try {
     if (task.attempt > (task.phase === "render" ? 24 : 3)) {

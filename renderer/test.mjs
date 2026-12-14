@@ -459,3 +459,90 @@ test("large exports fit the upload limit without re-encoding audio", async (t) =
   assert.ok(statSync(file).size <= 250000);
   assert.deepEqual(audio(), track);
 });
+
+test("story completion notifies the app only after the private output is ready", async (t) => {
+  const r = runner();
+  const job = { ...input, projectId: crypto.randomUUID(), revision: 2 };
+  await r.submit(job);
+  const saved = await r.status(job.id);
+  saved.state = "running";
+  const notices = [];
+  r.ctx.waitUntil = (promise) => notices.push(promise);
+  const put = mock.fn();
+  r.env = {
+    APP_ORIGIN: "https://app.invalid",
+    APP_JOB_SECRET: "synthetic",
+    OUTPUT: { put, delete: async () => {} },
+  };
+  let ready = false;
+  r.containerFetch = async (url) =>
+    url.endsWith("output")
+      ? new Response(new Uint8Array(4), {
+          headers: { "content-type": "video/mp4" },
+        })
+      : Response.json({
+          ...job,
+          state: ready ? "succeeded" : "running",
+          progress: 52,
+          metrics: { bytes: 4 },
+        });
+  const notify = t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(null, { status: 204 }),
+  );
+  await r.tick(job.id);
+  assert.equal((await r.status(job.id)).progress, 52);
+  assert.equal(notify.mock.callCount(), 0);
+  ready = true;
+  await r.tick(job.id);
+  await Promise.all(notices);
+  assert.equal(put.mock.callCount(), 1);
+  assert.equal((await r.status(job.id)).state, "succeeded");
+  assert.equal(notify.mock.callCount(), 1);
+  const [url, options] = notify.mock.calls[0].arguments;
+  assert.equal(url, "https://app.invalid/api/story/advance");
+  assert.equal(options.headers.authorization, "Bearer synthetic");
+  assert.equal(options.headers["x-story-render"], job.id);
+});
+test("private scene reads are concurrent, bounded and deduplicated", async () => {
+  const { prepareStory } = await import("./dispatch.mjs");
+  const images = Array.from({ length: 4 }, () => crypto.randomUUID());
+  const track = {
+    style: "illustrated-memories",
+    aspect: "portrait",
+    version: "1",
+    skillVersion: "1",
+    durationMs: 5000,
+    captions: [{ startMs: 0, endMs: 1000, text: "Hello" }],
+    scenes: [...images, images[0]].map((image, i) => ({
+      image,
+      id: crypto.randomUUID(),
+      startMs: i * 1000,
+      endMs: (i + 1) * 1000,
+      x: 50,
+      y: 50,
+    })),
+  };
+  let active = 0,
+    peak = 0,
+    reads = 0;
+  const form = await prepareStory(
+    {
+      get: async (key) => {
+        if (key.endsWith(".json")) return Response.json(track);
+        if (key.includes("/visual/")) {
+          reads++;
+          peak = Math.max(peak, ++active);
+          await new Promise((resolve) => setImmediate(resolve));
+          active--;
+        }
+        return new Blob(["synthetic"]);
+      },
+    },
+    { ...input, projectId: crypto.randomUUID(), durationMs: 5000 },
+  );
+  assert.equal(peak, 3);
+  assert.equal(reads, 4);
+  for (const id of images) assert.equal(await form.get(id).text(), "synthetic");
+});

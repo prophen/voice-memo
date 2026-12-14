@@ -70,17 +70,21 @@ export async function prepareStory(bucket, job) {
   form.set("timeline", JSON.stringify(track));
   form.set("audio", new Blob([await audio.arrayBuffer()]), "original");
   let bytes = audio.size;
-  for (const scene of track.scenes) {
-    if (!scene.image || form.has(scene.image)) continue;
-    const visual = await bucket.get(
-      "story-videos/" + job.projectId + "/visual/" + scene.image,
-    );
-    if (!visual || (bytes += visual.size) > 32 * 1024 * 1024)
-      throw Error("Unavailable visual");
-    form.set(
-      scene.image,
-      new Blob([await visual.arrayBuffer()], { type: "image/jpeg" }),
-      scene.image + ".jpg",
+  const images = [...new Set(track.scenes.map((s) => s.image).filter(Boolean))];
+  for (let i = 0; i < images.length; i += 3) {
+    await Promise.all(
+      images.slice(i, i + 3).map(async (image) => {
+        const visual = await bucket.get(
+          "story-videos/" + job.projectId + "/visual/" + image,
+        );
+        if (!visual || (bytes += visual.size) > 32 * 1024 * 1024)
+          throw Error("Unavailable visual");
+        form.set(
+          image,
+          new Blob([await visual.arrayBuffer()], { type: "image/jpeg" }),
+          image + ".jpg",
+        );
+      }),
     );
   }
   return form;

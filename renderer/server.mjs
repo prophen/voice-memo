@@ -1,4 +1,4 @@
-import { fitExport, maxBytes } from "./size.mjs";
+import { fitExport, maxBytes, videoBudget } from "./size.mjs";
 import { prepareAudio } from "./audio.mjs";
 import { timeline, template } from "./template.mjs";
 import { z } from "zod";
@@ -85,8 +85,12 @@ async function render(job, media) {
       quality: "standard",
       format: "mp4",
       workers: 2,
+      // Limit peaks while encoding so long exports usually need only one pass.
+      ...(media ? { maxBitrate: videoBudget(job.durationMs) + "k" } : {}),
     });
-    await executeRenderJob(task, dir, file);
+    await executeRenderJob(task, dir, file, ({ progress }) => {
+      job.progress = Math.min(99, progress);
+    });
     await fitExport(file, job.durationMs);
     const { streams, format } = JSON.parse(
       execFileSync("ffprobe", [

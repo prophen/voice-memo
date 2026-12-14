@@ -4,14 +4,17 @@ import { privateMedia } from "./private.mjs";
 import { manifest } from "./fixture.mjs";
 const key = (id) => "benchmarks/" + id + ".mp4";
 const missing = () => new Response(null, { status: 404 });
-async function advance(env) {
+async function advance(env, renderId) {
   if (!env.APP_JOB_SECRET || !env.APP_ORIGIN) return;
   const origin = new URL(env.APP_ORIGIN);
   if (origin.protocol !== "https:") throw Error("Invalid app origin");
   const result = await fetch(origin.origin + "/api/story/advance", {
     method: "POST",
     redirect: "manual",
-    headers: { authorization: "Bearer " + env.APP_JOB_SECRET },
+    headers: {
+      authorization: "Bearer " + env.APP_JOB_SECRET,
+      ...(renderId ? { "x-story-render": renderId } : {}),
+    },
   });
   if (!result.ok) throw Error("Story dispatcher unavailable");
 }
@@ -215,6 +218,12 @@ export class Renderer extends Container {
         job.state = "succeeded";
       } else {
         job.state = "running";
+        if (
+          Number.isInteger(current.progress) &&
+          current.progress >= 0 &&
+          current.progress <= 99
+        )
+          job.progress = current.progress;
         job.consecutiveErrors = 0;
         job.startupMs ??= Date.now() - job.started;
       }
@@ -239,6 +248,14 @@ export class Renderer extends Container {
       await this.destroy().catch(() => {});
       await this.ctx.storage.put("job:" + id, job);
       await this.ctx.storage.delete("active");
+      // Notify only after the result is readable. The scheduled check recovers
+      // lost notifications. Do not block this object on the app reading it.
+      if (
+        job.projectId &&
+        job.state !== "cancelled" &&
+        this.env?.APP_JOB_SECRET
+      )
+        this.ctx.waitUntil(advance(this.env, id).catch(() => {}));
     } else {
       await this.ctx.storage.put("job:" + id, job);
       await this.schedule(5, "tick", id);

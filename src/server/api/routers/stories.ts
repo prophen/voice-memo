@@ -15,6 +15,7 @@ import {
 import { selectedReferences } from "~/lib/story-people";
 import { storyVideos } from "~/server/services/story-videos";
 import {
+  renderProgress,
   storiesEnabled,
   wake,
   stopRender,
@@ -97,8 +98,12 @@ export const storiesRouter = createTRPCRouter({
           : ids[0];
       const video = id ? await store.get(id) : null;
       const jobs = video ? await store.jobs(video.id) : [];
+      const rendering = jobs.find(
+        (j) => j.phase === "render" && j.state === "running",
+      );
       return {
         enabled: storiesEnabled(ctx.user.id),
+        progress: rendering ? await renderProgress(rendering) : null,
         canDraft: !!(
           video &&
           video.revision === 0 &&

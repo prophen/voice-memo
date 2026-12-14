@@ -374,6 +374,19 @@ export function StoryVideo({
                     varies by scene.
                   </p>
                 </>
+              ) : active.phase === "render" && state.data.progress != null ? (
+                <>
+                  <p>
+                    {state.data.progress === 99
+                      ? "Finishing MP4"
+                      : "Exporting MP4 · " + state.data.progress + "%"}
+                  </p>
+                  <progress
+                    aria-label="MP4 export"
+                    value={state.data.progress}
+                    max={100}
+                  />
+                </>
               ) : (
                 <>{phases[active.phase]}… </>
               )}

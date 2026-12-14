@@ -25,6 +25,7 @@ const token = 'existing.account.token';
 let revoked = false;
 let completions = 0;
 let badPlan = false;
+let renderStatus;
 let imageCalls=0, imageActive=0, imagePeak=0, failImage=0;
 const json = (body, status = 200) => Response.json(body, { status });
 const outbound = async (request) => {
@@ -46,13 +47,14 @@ const outbound = async (request) => {
   if(url.hostname==='renderer.invalid' && url.pathname.includes('/render/')){
     assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
     const [, ,projectId,,id]=url.pathname.split('/');
-    if(request.method==='GET')return json({},404);
+    if(request.method==='GET')return renderStatus?.id===id?json(renderStatus):json({},404);
     const form=await request.formData();
     assert.equal(await form.get('audio').text(),'0123456789');
     const timeline=JSON.parse(form.get('timeline'));
     assert.equal(timeline.captions[0].text,transcript);
     assert.equal(timeline.style,'caption-story');
-    return json({id,projectId,revision:Number(form.get('revision')),aspect:'portrait',durationMs:1000,state:'succeeded',metrics:{bytes:10,renderMs:123}});
+    renderStatus={id,projectId,revision:Number(form.get('revision')),aspect:'portrait',durationMs:1000,state:'running',progress:42};
+    return json(renderStatus);
   }
   if(url.hostname==='renderer.invalid' && url.pathname.includes('/video/')){
     assert.equal(request.headers.get('authorization'),'Bearer synthetic-media');
@@ -230,6 +232,16 @@ try {
   assert.equal((await storyState()).jobs[0].phase,'render');
   const renderJob=(await storyState()).jobs[0].id;
   await advance();
+  assert.equal((await storyState()).progress,42);
+  const notify=async (id,token='synthetic-jobs')=>(await dispatch('/api/story/advance',{method:'POST',headers:{authorization:'Bearer '+token,'x-story-render':id}})).status;
+  assert.equal(await notify(renderJob,'wrong'),404);
+  assert.equal(await notify('bad'),400);
+  assert.equal(await notify(randomUUID()),204);
+  assert.equal((await storyState()).jobs[0].attempt,1);
+  renderStatus={...renderStatus,state:'succeeded',metrics:{bytes:10,renderMs:123}};
+  assert.equal(await notify(renderJob),204);
+  assert.equal(await notify(renderJob),204);
+  assert.equal((await storyState()).jobs[0].attempt,2);
   assert.equal((await storyState()).jobs[0].state,'succeeded');
   assert.equal(db.prepare('SELECT count(*) AS n FROM story_paid_steps').get().n,2);
   assert.equal(db.prepare('SELECT count(*) AS n FROM story_usage').get().n,3);

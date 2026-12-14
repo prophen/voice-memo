@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as video from "~/lib/story-video";
-import { storyVideos } from "~/server/services/story-videos";
+import { renderPollMs, storyVideos } from "~/server/services/story-videos";
 
 let db: DatabaseSync;
 vi.mock("~/server/db", () => ({
@@ -566,4 +566,24 @@ it("shares image allowances across single and batch jobs, including failed attem
     await alice.cancel(job.id);
     expect(await reserveImage("alice", job, crypto.randomUUID())).toBe(false);
   }
+});
+
+it("only a deferred render can be claimed early by the completion callback", async () => {
+  const projectId = await draft();
+  await alice.save(projectId, 0, board);
+  const job = await alice.enqueue({
+    version: 1,
+    projectId,
+    revision: 1,
+    phase: "render",
+    idempotencyKey: crypto.randomUUID(),
+  });
+  const id = job!.id;
+  expect(await alice.claim(id, 240000, true)).toBeNull();
+  const running = await alice.claim(id, 240000);
+  expect(await alice.claim(id, 240000, true)).toBeNull();
+  await alice.defer(running!, renderPollMs);
+  expect(await bob.claim(id, 240000, true)).toBeNull();
+  expect(await alice.claim(id, 240000, true)).toMatchObject({ attempt: 2 });
+  expect(await alice.claim(id, 240000, true)).toBeNull();
 });

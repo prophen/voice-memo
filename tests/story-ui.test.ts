@@ -80,6 +80,12 @@ it("shows private review, pending work and previous exports without offering an 
   };
   expect(render()).toContain("Exporting video");
   expect(render()).toContain("Cancel");
+  state.data = {
+    ...data,
+    progress: 42,
+    jobs: [{ phase: "render", state: "running", revision: 2 }],
+  };
+  expect(render()).toContain("Exporting MP4 · 42%");
 });
 
 it("offers font and color controls only on Caption Story boards", () => {

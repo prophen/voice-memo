@@ -20,6 +20,9 @@ const currentJob = `owner_id = ? AND id = ? AND EXISTS (
  SELECT 1 FROM story_projects p WHERE p.id=story_jobs.project_id
  AND p.owner_id=story_jobs.owner_id AND p.revision=story_jobs.revision AND p.stale=0)`;
 const leaseMs = 60_000;
+// A completion notification can interrupt the render polling delay only.
+// It must never steal the lease of a dispatcher already handling this job.
+export const renderPollMs = 15_000;
 const attemptNumber = z.int().positive();
 const outcome = z.discriminatedUnion("state", [
   z.strictObject({ state: z.literal("failed"), error: video.failure }),
@@ -290,12 +293,12 @@ export function storyVideos(ownerId: string) {
         [now, now + ms, ownerId, task.id, task.attempt, now],
       );
     },
-    async claim(id: string, lease = leaseMs) {
+    async claim(id: string, lease = leaseMs, completedRender = false) {
       const now = Date.now();
       const [row] = await query<JobRow>(
         `UPDATE story_jobs SET state='running',attempt=attempt+1,heartbeat_ms=?,lease_until_ms=?
- WHERE ${currentJob} AND (state='queued' OR (state='running' AND lease_until_ms<=?)) RETURNING ${jobFields}`,
-        [now, now + lease, ownerId, id, now],
+ WHERE ${currentJob} AND ${completedRender ? "phase='render' AND state='running' AND lease_until_ms=heartbeat_ms+?" : "(state='queued' OR (state='running' AND lease_until_ms<=?))"} RETURNING ${jobFields}`,
+        [now, now + lease, ownerId, id, completedRender ? renderPollMs : now],
       );
       return readJob(row);
     },

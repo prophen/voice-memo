@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { cleanupStories } from "../services/story-cleanup";
 import { timingSafeEqual } from "node:crypto";
 import { runtimeEnv } from "../runtime";
@@ -14,6 +15,13 @@ export async function advance(request: Request) {
     !timingSafeEqual(actual, expected)
   )
     return new Response(null, { status: 404 });
+  const target = request.headers.get("x-story-render");
+  if (target !== null) {
+    if (!z.uuid().safeParse(target).success)
+      return new Response(null, { status: 400 });
+    await advanceStory(target);
+    return new Response(null, { status: 204 });
+  }
   const results = await Promise.allSettled([advanceStory(), cleanupStories()]);
   if (results.some((r) => r.status === "rejected"))
     return new Response(null, { status: 503 });

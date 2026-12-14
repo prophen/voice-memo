@@ -127,3 +127,9 @@ The preview and renderer derive the same motion endpoints from that saved revisi
 ### Batch illustration
 
 Apply migration 011 before releasing the batch controls. The new ledger counts batch and single-scene requests together, including failed calls. Illustrated Memories offers a confirmed action for missing images only. Each job issues at most three concurrent image requests, using only the references assigned to each scene. A database trigger publishes each completed group and queues its successor in one transaction. The scheduler wakes immediately and retains its periodic fallback. A partial failure saves successes and stops the chain. Retrying skips filled scenes. Cancellation keeps published groups and cannot recall requests already sent. The estimate uses 15 seconds per remaining group and excludes queue delays.
+
+### Export progress and delivery
+
+The renderer fetches up to three distinct scene images concurrently. It limits peak bitrate in the first encoding pass using the duration and 64 MiB upload budget. Oversized outputs still get a second pass. The owner sees renderer progress during export, capped at 99% until the private MP4 is stored and the application confirms completion.
+
+Deploy the app before the updated renderer. On completion the renderer sends the job ID to the authenticated dispatcher, which rechecks the private result. Only the matching deferred render can be claimed early. Scheduled checks recover dropped callbacks. Progress reads never start jobs.
