@@ -141,3 +141,11 @@ For a new Illustrated Memories project, choose **Cartoon · expressive 2D** unde
 In **People and character sheets**, upload a private sheet with multiple angles and expressions of one character. Use one person entry per character. Assign it to individual scenes or include it in all unillustrated scenes, then deselect any scenes where the character should stay off screen. The assignment alone does not generate images. Try a single scene before using the batch action.
 
 The planner and description editor use the cartoon skill without receiving the sheet. Each assigned image request includes the same normalized references grouped by character, with instructions to draw each character once. Independent generations can vary. Check facial features, clothing and accessories before export. Reference files stay out of previews, exports and share links.
+
+### My Avatars
+
+Apply migration 012 before enabling the library. In Story videos, open **My Avatars**. Start with a photo to request one landscape cartoon character sheet, or select an existing sheet for local review. JPEG, PNG and WebP files up to 8 MB are accepted. Approve and save stores the private sheet in the signed-in owner's library (up to 20). Choosing an existing sheet and saving it uses no AI generation.
+
+Each generation or regeneration uses the original photo, with a new request ID and a reservation against the shared 30-image daily limit and the account's AI allowance. Retries with the same ID cannot issue another model call. Normalization strips image metadata. The temporary private photo object is deleted after reading, with inventory cleanup as a fallback. The original file and unsaved draft stay in browser memory for review and regeneration until discarded, saved or the page closes. The app never adds an unapproved draft to a video.
+
+In an Illustrated Memories video with Cartoon selected, add a saved avatar under **People and character sheets**, then select its scenes. This copies the sheet to an independent project reference. Removing the avatar from the library revokes library access immediately and queues storage cleanup. It leaves existing video copies and exported artwork intact. Remove each project reference separately to retire those copies. Deleting a project leaves the library and other videos intact.

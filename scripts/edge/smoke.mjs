@@ -16,6 +16,7 @@ db.exec(await readFile('migrations/008_story_limits.sql', 'utf8'));
 db.exec(await readFile('migrations/009_story_dispatch.sql', 'utf8'));
 db.exec(await readFile("migrations/010_story_shares.sql", "utf8"));
 db.exec(await readFile("migrations/011_story_batches.sql", "utf8"));
+db.exec(await readFile("migrations/012_story_avatars.sql", "utf8"));
 const objects = new Map();
 const storyObjects=new Map();
 const emails = [];
@@ -25,6 +26,7 @@ const token = 'existing.account.token';
 let revoked = false;
 let completions = 0;
 let badPlan = false;
+let avatarCalls=0;
 let renderStatus;
 let imageCalls=0, imageActive=0, imagePeak=0, failImage=0;
 const json = (body, status = 200) => Response.json(body, { status });
@@ -100,6 +102,13 @@ const outbound = async (request) => {
       const inputs=[...form.values()].filter(item=>typeof item!=='string');
       assert.equal(inputs.length,1);
       assert.equal(await inputs[0].text(),'synthetic-image');
+      if(form.get('prompt').includes('turnaround sheet')){
+        assert.equal(form.get('size'),'1536x1024');
+        assert.equal(form.get('n'),'1');
+        assert.doesNotMatch(form.get('prompt'),/Alex/);
+        avatarCalls++;
+        return json({data:[{b64_json:'AQID'}]});
+      }
       assert.match(form.get('prompt'),/ONE character/);
       assert.doesNotMatch(form.get('prompt'),/gouache|Alex/);
       const call=++imageCalls;
@@ -380,6 +389,61 @@ try {
   assert.equal((await rpc('stories.remove',illustrated,true)).status,200);
   await advance();
   assert.equal(storyObjects.size,0);
+  const avatarUrl='/api/story/avatars/';
+  const submitAvatar=(action,requestId,extra={},body='synthetic-image')=>dispatch(avatarUrl+action+'/'+requestId,{
+    method:'POST',headers:{cookie,origin:base,'x-voice-memo':'1','x-permission':'yes','x-label':'Alex','content-type':'image/jpeg',...extra},body,
+  });
+  const draftKey=randomUUID();
+  assert.equal((await submitAvatar('generate',draftKey,{'x-permission':'no'})).status,404);
+  assert.equal((await submitAvatar('generate',draftKey,{origin:'https://other.invalid'})).status,404);
+  assert.equal(avatarCalls,0);
+  const firstDraft=await submitAvatar('generate',draftKey);
+  assert.equal(firstDraft.status,200);
+  assert.equal(firstDraft.headers.get('cache-control'),'private, no-store');
+  assert.equal((await submitAvatar('generate',draftKey)).status,429);
+  assert.equal(avatarCalls,1);
+  const retry=await submitAvatar('generate',randomUUID());
+  assert.equal(retry.status,200);
+  assert.equal(storyObjects.size,0);
+  assert.deepEqual((await storyState()).avatars,[]);
+  assert.equal((await submitAvatar('save',randomUUID(),{},await retry.arrayBuffer())).status,204);
+  const [avatar]=(await storyState()).avatars;
+  assert.equal(avatar.label,'Alex');
+  const sheet=avatarUrl+'sheet/'+avatar.id;
+  assert.equal((await dispatch(sheet)).status,404);
+  assert.equal((await dispatch(sheet,{headers:{cookie}})).status,200);
+  db.prepare("UPDATE story_avatars SET owner_id='bob'").run();
+  assert.deepEqual((await storyState()).avatars,[]);
+  assert.equal((await dispatch(sheet,{headers:{cookie}})).status,404);
+  assert.equal((await submitAvatar('remove',avatar.id)).status,404);
+  db.prepare("UPDATE story_avatars SET owner_id='alice'").run();
+  const projects=[randomUUID(),randomUUID()];
+  for(const project of projects){
+    assert.equal((await rpc('stories.create',{...creation,requestId:project,style:'illustrated-memories',illustrationStyle:'cartoon'},true)).status,200);
+    await advance();
+    const attach=(id,revision)=>dispatch('/api/story/'+project+'/avatar/'+id,{method:'POST',headers:{cookie,origin:base,'x-voice-memo':'1','x-revision':String(revision)}});
+    assert.equal((await attach(draftKey,1)).status,404);
+    assert.equal((await attach(avatar.id,0)).status,404);
+    assert.equal((await attach(avatar.id,1)).status,204);
+    assert.equal((await attach(avatar.id,2)).status,404);
+    const state=(await rpc('stories.state',{memoId:id,projectId:project})).data;
+    assert.equal(state.board.people[0].label,'Alex');
+    assert.deepEqual(state.board.scenes[0].personIds,[]);
+  }
+  assert.equal((await rpc('stories.remove',projects[0],true)).status,200);
+  await advance();
+  assert.equal((await dispatch(sheet,{headers:{cookie}})).status,200);
+  assert.equal((await submitAvatar('remove',avatar.id)).status,204);
+  assert.equal((await dispatch(sheet,{headers:{cookie}})).status,404);
+  await advance();
+  const copy=(await storyState()).board.people[0].referenceIds[0];
+  assert.equal((await dispatch('/api/story/'+projects[1]+'/reference/'+copy,{headers:{cookie}})).status,200);
+  assert.equal((await rpc('stories.remove',projects[1],true)).status,200);
+  assert.equal((await submitAvatar('save',randomUUID())).status,204);
+  assert.equal(avatarCalls,2);
+  assert.equal((await submitAvatar('remove',(await storyState()).avatars[0].id)).status,204);
+  await advance();
+  assert.equal(storyObjects.size,0);
   assert.equal((await rpc('memos.byId',{id})).data.transcript,transcript.replace('Harakumo','Harakuma'));
   db.prepare("UPDATE memos SET transcript=? WHERE id=?").run(transcript,id);
   assert.equal((await rpc('memos.list', { search: 'Harakumo' })).data.memos.length, 1);
@@ -444,5 +508,5 @@ try {
   assert.equal((await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/logout', { method: 'POST', headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 401);
-  console.log('Packaged workerd integration passed: story planning, reference permissions, generation, replacement, cancellation, export, byte ranges, expiry, revocation, rollback and cleanup, mobile login/upload/transcript/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
+  console.log('Packaged workerd integration passed: private avatar creation, reuse and deletion, story planning, reference permissions, generation, replacement, cancellation, export, byte ranges, expiry, revocation, rollback and cleanup, mobile login/upload/transcript/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
 } finally { await mf.dispose(); db.close(); }

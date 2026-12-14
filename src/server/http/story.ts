@@ -1,3 +1,5 @@
+import { avatarRequest } from "./story-avatars";
+import { getAvatar } from "../services/story-avatars";
 import { sharedVideo } from "../services/story-shares";
 import { z } from "zod";
 import { audioRange } from "~/lib/audio-range";
@@ -70,6 +72,8 @@ export async function story(request: Request) {
     }
     const user = await routeUser(request);
     if (!user || parts.length !== 6) return missing();
+    if (p === "avatars" && kind)
+      return await avatarRequest(request, user.id, kind, z.uuid().parse(asset));
     const projectId = z.uuid().parse(p),
       id = z.uuid().parse(asset);
     const store = storyVideos(user.id),
@@ -115,7 +119,30 @@ export async function story(request: Request) {
         mime,
         await boundedBody(request, 8 * 1024 * 1024),
       );
-    if (kind === "photo" && video.settings.style === "scrapbook") {
+    if (
+      kind === "avatar" &&
+      video.settings.illustrationStyle === "cartoon" &&
+      video.settings.style === "illustrated-memories"
+    ) {
+      if (board.people.length >= 10 || board.people.some((p) => p.id === id))
+        return missing();
+      const avatar = await getAvatar(user.id, id);
+      if (!avatar) return missing();
+      const ref = await storeImage(
+        user.id,
+        projectId,
+        video.revision,
+        { kind: "reference", personId: id, permissionConfirmed: true },
+        "image/jpeg",
+        avatar.bytes,
+      );
+      board.people.push({
+        id,
+        label: avatar.label,
+        permissionConfirmed: true,
+        referenceIds: [ref.id],
+      });
+    } else if (kind === "photo" && video.settings.style === "scrapbook") {
       const scene = board.scenes.find((s) => s.id === id);
       if (!scene) return missing();
       scene.assetIds = [(await upload({ kind: "photo" })).id];

@@ -11,6 +11,7 @@ import { useState } from "react";
 import { api } from "~/trpc/react";
 import { DirectionChoice, StoryDescriptions } from "./story-descriptions";
 import type { CreativeDirection } from "~/lib/story-video";
+import { AvatarLibrary } from "./story-avatars";
 import { StoryPreview } from "./story-preview";
 import type { Board } from "~/lib/story-people";
 
@@ -275,6 +276,13 @@ export function StoryVideo({
     <section className="panel story-studio" aria-label="Story videos">
       <h2>Story videos</h2>
       {enabled && (
+        <AvatarLibrary
+          avatars={state.data.avatars ?? []}
+          disabled={busy || !!dirty || !!active}
+          refresh={() => utils.stories.state.invalidate({ memoId })}
+        />
+      )}
+      {enabled && (
         <details open={!video}>
           <summary>Create video</summary>
           <p className="note">
@@ -499,6 +507,37 @@ export function StoryVideo({
                     likeness before export.
                   </p>
                   <fieldset disabled={!!dirty}>
+                    {video.settings.illustrationStyle === "cartoon" &&
+                      (state.data.avatars ?? [])
+                        .filter((a) => !board.people.some((p) => p.id === a.id))
+                        .map((a) => (
+                          <button
+                            className="btn"
+                            key={a.id}
+                            type="button"
+                            disabled={board.people.length >= 10}
+                            onClick={() =>
+                              void run(async () => {
+                                const res = await fetch(
+                                  base + "avatar/" + a.id,
+                                  {
+                                    method: "POST",
+                                    headers: {
+                                      "x-voice-memo": "1",
+                                      "x-revision": String(video.revision),
+                                    },
+                                  },
+                                );
+                                if (!res.ok)
+                                  throw Error(
+                                    "Could not add that avatar. Refresh the video and try again.",
+                                  );
+                              })
+                            }
+                          >
+                            Add {a.label} from My Avatars
+                          </button>
+                        ))}
                     {board.people.map((p) => (
                       <details key={p.id}>
                         <summary>{p.label}</summary>

@@ -50,7 +50,7 @@ const source = z.discriminatedUnion("kind", [
     promptVersion: z.string().min(1),
   }),
 ]);
-const normalized = z.strictObject({
+export const normalized = z.strictObject({
   width: z.int().positive().max(1600),
   height: z.int().positive().max(1600),
   bytes: z

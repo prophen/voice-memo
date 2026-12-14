@@ -1,3 +1,4 @@
+import { listAvatars } from "~/server/services/story-avatars";
 import {
   shareVideo,
   revokeVideo,
@@ -104,6 +105,9 @@ export const storiesRouter = createTRPCRouter({
       );
       return {
         enabled: storiesEnabled(ctx.user.id),
+        avatars: storiesEnabled(ctx.user.id)
+          ? await listAvatars(ctx.user.id)
+          : [],
         progress: rendering ? await renderProgress(rendering) : null,
         canDraft: !!(
           video &&

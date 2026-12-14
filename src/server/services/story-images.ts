@@ -25,7 +25,7 @@ export async function reserveImage(
  AND p.owner_id=j.owner_id AND p.stale=0 AND p.revision=j.revision
  AND (SELECT count(*) FROM story_all_requests WHERE project_id=j.project_id AND scene_id=?)<4
  AND (SELECT count(*) FROM story_all_requests WHERE project_id=j.project_id)<24
- AND (SELECT count(*) FROM story_all_requests WHERE owner_id=j.owner_id AND day=date('now'))<30
+ AND (SELECT count(*) FROM story_daily_images WHERE owner_id=j.owner_id AND day=date('now'))<30
  ON CONFLICT DO NOTHING RETURNING job_id`,
     [sceneId, ownerId, task.id, task.attempt, Date.now(), sceneId],
   );

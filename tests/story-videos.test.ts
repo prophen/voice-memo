@@ -91,6 +91,7 @@ beforeEach(() => {
   db.exec(migration("009_story_dispatch"));
   db.exec(migration("010_story_shares"));
   db.exec(migration("011_story_batches"));
+  db.exec(migration("012_story_avatars"));
 });
 afterEach(() => {
   db.close();
@@ -586,4 +587,69 @@ it("only a deferred render can be claimed early by the completion callback", asy
   expect(await bob.claim(id, 240000, true)).toBeNull();
   expect(await alice.claim(id, 240000, true)).toMatchObject({ attempt: 2 });
   expect(await alice.claim(id, 240000, true)).toBeNull();
+});
+
+it("shares the daily image cap with avatar drafts and isolates owners", async () => {
+  const { reserveImage } = await import("~/server/services/story-images");
+  const projectId = await draft();
+  await alice.save(projectId, 0, board);
+  const request = await alice.enqueue({
+    version: 1,
+    projectId,
+    revision: 1,
+    phase: "generate",
+    idempotencyKey: "batch.2.synthetic",
+  });
+  const job = await alice.claim(request!.id);
+  const add = db.prepare(
+    "INSERT INTO story_avatar_requests VALUES(?,?,date('now'))",
+  );
+  for (let i = 0; i < 29; i++) add.run("alice", crypto.randomUUID());
+  add.run("bob", crypto.randomUUID());
+  expect(await reserveImage("alice", job!, scene.id)).toBe(true);
+  expect(await reserveImage("alice", job!, crypto.randomUUID())).toBe(false);
+});
+
+it("preserves library sheets during inventory sweeps and queues retired sheets for cleanup", async () => {
+  const { cleanupStories } = await import("~/server/services/story-cleanup");
+  const { withRuntimeEnv } = await import("~/server/runtime");
+  const folder = crypto.randomUUID(),
+    id = crypto.randomUUID(),
+    abandoned = crypto.randomUUID();
+  db.prepare(
+    "INSERT INTO story_avatars(id,owner_id,folder,label,bytes) VALUES(?,'alice',?,'Alex',3)",
+  ).run(id, folder);
+  const erased: string[] = [];
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input) => {
+      const path = new URL(
+        input instanceof Request ? input.url : input.toString(),
+      ).pathname;
+      if (path === "/private/scan")
+        return Response.json({
+          cursor: "",
+          keys: [id, abandoned].map(
+            (key) => "story-videos/" + folder + "/reference/" + key,
+          ),
+        });
+      erased.push(path);
+      return new Response(null, { status: 204 });
+    });
+  try {
+    await withRuntimeEnv(
+      {
+        STORY_MEDIA_ORIGIN: "https://example.invalid",
+        STORY_MEDIA_SECRET: "dummy",
+      },
+      cleanupStories,
+    );
+    expect(erased).toEqual(["/private/" + folder + "/reference/" + abandoned]);
+    db.prepare("DELETE FROM story_avatars WHERE id=?").run(id);
+    expect(
+      db.prepare("SELECT asset_id FROM story_asset_cleanup").get()?.asset_id,
+    ).toBe(id);
+  } finally {
+    fetcher.mockRestore();
+  }
 });

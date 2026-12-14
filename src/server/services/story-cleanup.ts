@@ -59,8 +59,9 @@ async function reconcile() {
       // Retry abandoned uploads and superseded images after the inventory grace period.
       const [live] = await query(
         `SELECT 1 FROM story_projects p JOIN story_revisions r ON r.project_id=p.id AND r.revision=p.revision
- WHERE p.id=? AND p.stale=0 AND instr(r.storyboard_json,?)>0`,
-        [project, id],
+ WHERE p.id=? AND p.stale=0 AND instr(r.storyboard_json,?)>0
+ UNION ALL SELECT 1 FROM story_avatars WHERE folder=? AND id=? AND ?='reference'`,
+        [project, id, project, id, kind],
       );
       if (live) continue;
       await erase(mediaPath(project, kind, id));
