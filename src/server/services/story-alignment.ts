@@ -2,19 +2,28 @@ import "server-only";
 import { z } from "zod";
 import { audioExtension, audioTypes, MAX_AUDIO_BYTES } from "~/lib/memo";
 import { singleFlight } from "~/lib/single-flight";
-import { caption, duration } from "~/lib/story-video";
+import { caption, recordingDuration } from "~/lib/story-video";
+
 import { query } from "../db";
 import { reserveModelOperation } from "./model-usage";
 import { readAudio } from "./storage";
 import { transcribeTiming } from "../openai";
 
+const maxTimed = 6000;
+// Timing covers the whole memo, which can run past one video's 3 minutes.
+const timedCaption = z.strictObject({
+  startMs: z.int().nonnegative(),
+  endMs: recordingDuration,
+  text: caption.shape.text,
+});
 export const alignment = z
   .strictObject({
     version: z.literal(1),
     model: z.literal("whisper-1"),
-    durationMs: duration,
+    durationMs: recordingDuration,
     reviewCaptions: z.literal(true).optional(),
-    captions: z.array(caption).min(1).max(1500),
+    // A whole memo can be up to 15 minutes. A video still uses at most 1,500.
+    captions: z.array(timedCaption).min(1).max(maxTimed),
   })
   .refine(({ captions, durationMs }) =>
     captions.every(
@@ -35,7 +44,7 @@ const provider = z.object({
       }),
     )
     .min(1)
-    .max(1500),
+    .max(maxTimed),
   segments: z
     .array(
       z.object({
@@ -48,7 +57,7 @@ const provider = z.object({
       }),
     )
     .min(1)
-    .max(1500),
+    .max(maxTimed),
 });
 const normalize = (s: string) =>
   s
@@ -138,7 +147,7 @@ export function checkedAlignment(
   // Use the timing pass's own wording when it differs. Each word must still
   // match the measured track exactly. The saved memo is never overwritten.
   const original = wordingChanged ? timed : saved;
-  const captions: z.infer<typeof caption>[] = [];
+  const captions: z.infer<typeof timedCaption>[] = [];
   let cursor = 0;
   let pending = "";
   for (const [index, word] of words.entries()) {
@@ -218,7 +227,7 @@ const source = z.object({
   audio_bytes: z.int().positive().max(MAX_AUDIO_BYTES),
   audio_content_type: z.enum(audioTypes),
   transcript: z.string().min(1),
-  duration_ms: duration,
+  duration_ms: recordingDuration,
   alignment_json: z.string().nullable(),
 });
 export async function alignStory(

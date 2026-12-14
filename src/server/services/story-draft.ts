@@ -1,5 +1,5 @@
 import "server-only";
-import { storyboard } from "~/lib/story-video";
+import { clipCaptions, settings, storyboard } from "~/lib/story-video";
 import type { Board } from "~/lib/story-people";
 import { query } from "../db";
 import { alignment } from "./story-alignment";
@@ -72,15 +72,26 @@ export function draftFromCaptions(
 }
 
 export async function recoverableTiming(owner: string, project: string) {
-  const [row] = await query<{ alignment_json: string }>(
-    `SELECT a.alignment_json FROM story_projects p
+  const [row] = await query<{ alignment_json: string; settings_json: string }>(
+    `SELECT a.alignment_json,p.settings_json FROM story_projects p
  JOIN story_alignments a ON a.memo_id=p.memo_id AND a.owner_id=p.owner_id AND a.source_revision=p.source_revision
  WHERE p.id=? AND p.owner_id=? AND p.revision=0 AND p.stale=0 AND json_extract(p.settings_json,'$.templateVersion')='2'
  AND (SELECT error_code FROM story_jobs WHERE project_id=p.id AND owner_id=p.owner_id AND phase='plan' ORDER BY rowid DESC LIMIT 1) IN ('unavailable','invalid_output','timeout')
  AND NOT EXISTS(SELECT 1 FROM story_jobs WHERE project_id=p.id AND state IN ('running','queued'))`,
     [project, owner],
   );
-  return row ? alignment.parse(JSON.parse(row.alignment_json)) : null;
+  if (!row) return null;
+  const timing = alignment.parse(JSON.parse(row.alignment_json));
+  const part = settings.parse(JSON.parse(row.settings_json)).clip;
+  // No draft when no caption lies fully inside the chosen part.
+  if (
+    part &&
+    !timing.captions.some(
+      (c) => c.startMs >= part.startMs && c.endMs <= part.endMs,
+    )
+  )
+    return null;
+  return clipCaptions(timing, part);
 }
 
 export async function saveCaptionDraft(owner: string, project: string) {

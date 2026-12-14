@@ -18,6 +18,12 @@ export const timeline = z
       .optional(),
     aspect: z.enum(["portrait", "landscape"]),
     durationMs: z.int().positive().max(180000),
+    // Where this video starts in a longer original recording.
+    audioStartMs: z
+      .int()
+      .positive()
+      .max(15 * 60 * 1000)
+      .optional(),
     scenes: z
       .array(
         z.strictObject({
@@ -88,6 +94,7 @@ export function projectTimeline(settings, board) {
     aspect: settings.aspect,
     ...(board.appearance && { appearance: board.appearance }),
     durationMs: board.durationMs,
+    ...(settings.clip?.startMs && { audioStartMs: settings.clip.startMs }),
     captions: board.captions,
     scenes: board.scenes.map((s) => ({
       startMs: s.startMs,

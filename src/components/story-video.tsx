@@ -51,6 +51,7 @@ const steps = [
 type Step = (typeof steps)[number][0];
 const accept = "image/jpeg,image/png,image/webp";
 const maxMs = 180000;
+const minPartMs = 5000;
 const wideQuery = "(min-width: 1024px)";
 type Person = Board["people"][number];
 type Appearance = NonNullable<Board["appearance"]>;
@@ -126,6 +127,119 @@ function Choices<T extends string>({
       </div>
       <input type="hidden" name={name} value={value} />
     </div>
+  );
+}
+
+type Part = { startMs: number; endMs: number };
+/** Choose up to three minutes of a longer recording. The recording stays whole. */
+function PartPicker({
+  durationMs,
+  audioUrl,
+  value,
+  onChange,
+}: {
+  durationMs: number;
+  audioUrl: string | null;
+  value: Part;
+  onChange: (part: Part) => void;
+}) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const last = Math.ceil(durationMs / 1000);
+  const ms = (s: number) => Math.min(durationMs, s * 1000);
+  function setStart(startMs: number) {
+    const endMs = Math.min(
+      durationMs,
+      Math.max(value.endMs, startMs + minPartMs),
+      startMs + maxMs,
+    );
+    onChange({ startMs: Math.min(startMs, endMs - minPartMs), endMs });
+  }
+  function setEnd(endMs: number) {
+    const startMs = Math.max(
+      0,
+      Math.min(value.startMs, endMs - minPartMs),
+      endMs - maxMs,
+    );
+    onChange({ startMs, endMs: Math.max(endMs, startMs + minPartMs) });
+  }
+  const label = (t: number) => durationLabel(t);
+  return (
+    <fieldset className="story-part">
+      <legend>Choose a part · up to 3:00</legend>
+      <p className="note">
+        This memo is {label(durationMs)}. A video can use up to 3:00 of it. Your
+        recording stays whole; the video uses only this part, with captions
+        timed from the same recording.
+      </p>
+      <div className="story-part-bar" aria-hidden="true">
+        <span
+          style={{
+            left: (value.startMs / durationMs) * 100 + "%",
+            width: ((value.endMs - value.startMs) / durationMs) * 100 + "%",
+          }}
+        />
+      </div>
+      <p className="story-part-range" aria-live="polite">
+        {label(value.startMs)}–{label(value.endMs)} ·{" "}
+        {label(value.endMs - value.startMs)}
+      </p>
+      <label>
+        Start
+        <input
+          type="range"
+          min={0}
+          max={last}
+          step={1}
+          value={Math.round(value.startMs / 1000)}
+          aria-valuetext={label(value.startMs)}
+          onChange={(e) => setStart(ms(Number(e.target.value)))}
+        />
+      </label>
+      <label>
+        End
+        <input
+          type="range"
+          min={0}
+          max={last}
+          step={1}
+          value={Math.ceil(value.endMs / 1000)}
+          aria-valuetext={label(value.endMs)}
+          onChange={(e) => setEnd(ms(Number(e.target.value)))}
+        />
+      </label>
+      {audioUrl && (
+        <>
+          <button
+            type="button"
+            className="btn"
+            aria-pressed={playing}
+            onClick={() => {
+              const media = audio.current;
+              if (!media) return;
+              if (playing) return media.pause();
+              media.currentTime = value.startMs / 1000;
+              void media.play().catch(() => setPlaying(false));
+            }}
+          >
+            {playing ? "Stop" : "Play this part"}
+          </button>
+          <audio
+            ref={audio}
+            preload="none"
+            src={audioUrl}
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onTimeUpdate={(e) => {
+              if (e.currentTarget.currentTime * 1000 >= value.endMs)
+                e.currentTarget.pause();
+            }}
+          />
+        </>
+      )}
+      <input type="hidden" name="clipStart" value={value.startMs} />
+      <input type="hidden" name="clipEnd" value={value.endMs} />
+    </fieldset>
   );
 }
 
@@ -228,6 +342,8 @@ export function StoryVideo({
     "gouache",
   );
   const [aspect, setAspect] = useState<"portrait" | "landscape">("portrait");
+  const long = durationMs !== undefined && durationMs > maxMs;
+  const [part, setPart] = useState<Part>({ startMs: 0, endMs: maxMs });
   const [projectId, select] = useState<string>();
   const [imageTarget, setImageTarget] = useState<string>();
   const [error, report] = useState("");
@@ -280,16 +396,6 @@ export function StoryVideo({
       </button>
     ) : null;
   const { enabled, unlimitedImages, video, board, jobs, ids } = state.data;
-  if (durationMs != null && durationMs > maxMs && !video)
-    return enabled ? (
-      <section className="panel story-studio" aria-label="Story videos">
-        <h2>Story videos</h2>
-        <p className="error-text" role="status">
-          This memo is {durationLabel(durationMs)}. Story videos can be up to
-          3:00, and Thoughtjar never shortens a recording on its own.
-        </p>
-      </section>
-    ) : null;
   const active = jobs.find(
     (j) => j.state === "queued" || j.state === "running",
   );
@@ -624,6 +730,12 @@ export function StoryVideo({
                 (data.get("creativeDirection") as CreativeDirection | null) ??
                 undefined,
               aspect: data.get("aspect") as "portrait" | "landscape",
+              clip: data.has("clipStart")
+                ? {
+                    startMs: Number(data.get("clipStart")),
+                    endMs: Number(data.get("clipEnd")),
+                  }
+                : undefined,
             }),
           ),
         );
@@ -638,6 +750,14 @@ export function StoryVideo({
           : "Up to 4 images per scene, 24 per video and 30 per day."}{" "}
         Up to 5 exports per day.
       </p>
+      {long && (
+        <PartPicker
+          durationMs={durationMs}
+          audioUrl={audioUrl}
+          value={part}
+          onChange={setPart}
+        />
+      )}
       <Choices
         label="Style"
         name="style"
@@ -921,17 +1041,19 @@ export function StoryVideo({
                           ? "reached the generation limit."
                           : last.error === "refused"
                             ? "could not be completed. Review the scene description and reference photos before retrying."
-                            : last.error === "caption_mismatch"
-                              ? "stopped because the timed words differ substantially from your transcript. Check the transcript against the recording before retrying."
-                              : last.error === "uncertain_timing"
-                                ? "stopped because the speech timestamps were unreliable. Your recording is unchanged."
-                                : last.error === "invalid_source"
-                                  ? "failed because captions could not be matched to this recording."
-                                  : last.phase === "plan"
-                                    ? last.error === "invalid_output"
-                                      ? "returned an unusable scene plan."
-                                      : "could not finish. Your recording is unchanged."
-                                    : "failed. Check the scene or try again."}
+                            : last.error === "empty_clip"
+                              ? "stopped because no speech is fully inside the chosen part. Make a new video with a different part."
+                              : last.error === "caption_mismatch"
+                                ? "stopped because the timed words differ substantially from your transcript. Check the transcript against the recording before retrying."
+                                : last.error === "uncertain_timing"
+                                  ? "stopped because the speech timestamps were unreliable. Your recording is unchanged."
+                                  : last.error === "invalid_source"
+                                    ? "failed because captions could not be matched to this recording."
+                                    : last.phase === "plan"
+                                      ? last.error === "invalid_output"
+                                        ? "returned an unusable scene plan."
+                                        : "could not finish. Your recording is unchanged."
+                                      : "failed. Check the scene or try again."}
                     </>
                   )}
                 </p>
@@ -955,7 +1077,23 @@ export function StoryVideo({
                       <>
                         <dt>Direction</dt>
                         <dd>
-                          {video.settings.creativeDirection ?? "cinematic"}
+                          {
+                            {
+                              cinematic: "Cinematic",
+                              literal: "Literal",
+                              poetic: "Poetic",
+                            }[video.settings.creativeDirection ?? "cinematic"]
+                          }
+                        </dd>
+                      </>
+                    )}
+                    {video.settings.clip && (
+                      <>
+                        <dt>Part</dt>
+                        <dd>
+                          {durationLabel(video.settings.clip.startMs)}–
+                          {durationLabel(video.settings.clip.endMs)} of the
+                          recording
                         </dd>
                       </>
                     )}

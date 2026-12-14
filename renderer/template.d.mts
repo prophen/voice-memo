@@ -8,6 +8,8 @@ export type Timeline = {
   style: z.infer<typeof settings>["style"];
   appearance?: Board["appearance"];
   durationMs: number;
+  /** Start of this video in a longer original recording. */
+  audioStartMs?: number;
   captions: Board["captions"];
   scenes: {
     id: string;

@@ -309,6 +309,20 @@ it("splits creation into six steps and opens the first one still to do", () => {
   expect(shown(html, "export")).toBe(true);
   expect(tab(html, "illustrate")).toContain("disabled");
 
+  Object.assign(data.video.settings, {
+    clip: { startMs: 40000, endMs: 220000 },
+  });
+  expect(render()).toContain("0:40–3:40 of the recording");
+  data.jobs = [
+    {
+      id: "x",
+      phase: "plan",
+      state: "failed",
+      revision: 1,
+      error: "empty_clip",
+    },
+  ];
+  expect(render()).toContain("no speech is fully inside the chosen part");
   data.video.settings.style = "scrapbook";
   data.jobs = [];
   data.board.scenes = [scene("a", [])];
@@ -319,7 +333,7 @@ it("splits creation into six steps and opens the first one still to do", () => {
   state.data = null;
 });
 
-it("sets up a new video with labelled choices and keeps the three-minute limit", () => {
+it("sets up a new video with labelled choices and a part picker for longer memos", () => {
   state.data = {
     enabled: true,
     ids: [],
@@ -347,6 +361,13 @@ it("sets up a new video with labelled choices and keeps the three-minute limit",
     }),
   );
   expect(long).toContain("This memo is 4:10");
-  expect(long).not.toContain("Plan scenes");
+  expect(long).toContain("Choose a part · up to 3:00");
+  expect(long).toContain("0:00–3:00 · 3:00");
+  expect(long).toContain('name="clipStart" value="0"');
+  expect(long).toContain('name="clipEnd" value="180000"');
+  expect(long).toContain('aria-valuetext="3:00"');
+  expect(long).toContain("Play this part");
+  expect(long).toContain("Plan scenes");
+  expect(html).not.toContain("Choose a part");
   state.data = null;
 });

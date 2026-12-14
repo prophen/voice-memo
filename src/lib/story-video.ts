@@ -1,12 +1,28 @@
 import { fontNames, paletteNames } from "../../renderer/caption-style.mjs";
 import { z } from "zod";
+import { MAX_DURATION_MS } from "./memo";
 
 export const maxDurationMs = 180_000;
+export const minClipMs = 5_000;
 export const maxAssets = 100;
 export const duration = z
   .int()
   .positive()
   .max(maxDurationMs, "Recordings longer than three minutes are unsupported.");
+/** A whole recording, which can be longer than one video. */
+export const recordingDuration = z.int().positive().max(MAX_DURATION_MS);
+/** The part of a longer recording one video uses, in original milliseconds. */
+export const clip = z
+  .strictObject({
+    startMs: z.int().nonnegative().max(MAX_DURATION_MS),
+    endMs: recordingDuration,
+  })
+  .refine(
+    (c) =>
+      c.endMs - c.startMs >= minClipMs && c.endMs - c.startMs <= maxDurationMs,
+    "Choose a part from 5 seconds to 3 minutes long.",
+  );
+export type Clip = z.infer<typeof clip>;
 const key = z.string().regex(/^[a-zA-Z0-9_.-]{1,128}$/);
 const version = z.literal(1);
 const count = z.int().nonnegative();
@@ -22,6 +38,7 @@ export const settings = z.strictObject({
   aspect: z.enum(["portrait", "landscape"]),
   creativeDirection: creativeDirection.optional(),
   illustrationStyle: z.literal("cartoon").optional(),
+  clip: clip.optional(),
   skillVersion: key,
   templateVersion: key,
   plannerModel: key,
@@ -164,6 +181,7 @@ export const jobRequest = z
   .refine((r) => r.revision > 0 || r.phase === "align" || r.phase === "plan");
 export const failure = z.enum([
   "invalid_source",
+  "empty_clip",
   "caption_mismatch",
   "uncertain_timing",
   "refused",
@@ -203,3 +221,37 @@ export const usage = z.strictObject({
   elapsedMs: count,
   costMicros: count.nullable(),
 });
+
+type Cue = { startMs: number; endMs: number; text: string };
+/**
+ * Keep the captions spoken entirely inside a clip, timed from the clip start.
+ * A caption crossing either edge is left out and the result asks for review,
+ * because its words are only partly in the audio.
+ */
+export function clipCaptions<T extends { captions: Cue[]; durationMs: number }>(
+  timing: T & { reviewCaptions?: true },
+  part?: Clip,
+) {
+  if (!part) return timing;
+  const inside = timing.captions.filter(
+    (c) => c.startMs >= part.startMs && c.endMs <= part.endMs,
+  );
+  const cut = timing.captions.some(
+    (c) =>
+      c.startMs < part.endMs &&
+      c.endMs > part.startMs &&
+      (c.startMs < part.startMs || c.endMs > part.endMs),
+  );
+  if (!inside.length)
+    throw Error("No speech is fully inside the chosen part of the recording.");
+  return {
+    ...timing,
+    durationMs: part.endMs - part.startMs,
+    captions: inside.map((c) => ({
+      ...c,
+      startMs: c.startMs - part.startMs,
+      endMs: c.endMs - part.startMs,
+    })),
+    ...((timing.reviewCaptions || cut) && { reviewCaptions: true as const }),
+  };
+}

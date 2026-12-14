@@ -3,6 +3,10 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as video from "~/lib/story-video";
 import { renderPollMs, storyVideos } from "~/server/services/story-videos";
+import {
+  recoverableTiming,
+  saveCaptionDraft,
+} from "~/server/services/story-draft";
 
 let db: DatabaseSync;
 vi.mock("~/server/db", () => ({
@@ -125,13 +129,86 @@ it("leaves existing recordings intact and rejects unknown or excessive durations
   expect(db.prepare("SELECT audio_key FROM memos").get()?.audio_key).toBe(
     "original",
   );
-  for (const ms of [null, 0, 180001]) {
+  for (const ms of [null, 0]) {
     db.prepare("UPDATE memos SET duration_ms=?").run(ms);
     await expect(alice.create(memoId, settings)).rejects.toThrow();
   }
+  // A longer recording needs a chosen part.
+  db.exec("UPDATE memos SET duration_ms=180001");
+  expect(await alice.create(memoId, settings)).toBeNull();
   db.exec("UPDATE memos SET duration_ms=180000");
   expect(await alice.create(memoId, settings)).toMatchObject({
     durationMs: 180000,
+  });
+});
+it("makes a video from up to three minutes of a longer recording", async () => {
+  db.exec("UPDATE memos SET duration_ms=250000");
+  const part = (startMs: number, endMs: number) => ({
+    ...settings,
+    clip: { startMs, endMs },
+  });
+  for (const [start, end] of [
+    [0, 180001],
+    [1000, 5999],
+  ] as const)
+    await expect(alice.create(memoId, part(start, end))).rejects.toThrow();
+  // A part past the end of the recording is refused.
+  expect(await alice.create(memoId, part(100000, 250001))).toBeNull();
+  const project = await alice.create(memoId, part(40000, 220000));
+  expect(project).toMatchObject({
+    durationMs: 180000,
+    settings: { clip: { startMs: 40000, endMs: 220000 } },
+  });
+  expect(await alice.get(project!.id)).toMatchObject({
+    durationMs: 180000,
+    settings: { clip: { startMs: 40000, endMs: 220000 } },
+  });
+  // A changed source still retires the project.
+  db.exec("UPDATE memos SET duration_ms=240000");
+  expect(await alice.get(project!.id)).toBeNull();
+});
+it("builds the saved-caption draft from the chosen part only", async () => {
+  db.exec(migration("006_story_alignment"));
+  db.exec("UPDATE memos SET duration_ms=250000");
+  const project = await alice.create(memoId, {
+    ...settings,
+    clip: { startMs: 40000, endMs: 220000 },
+  });
+  db.prepare(
+    `INSERT INTO story_alignments(memo_id,owner_id,source_revision,alignment_json) VALUES(?,'alice','v1',?)`,
+  ).run(
+    memoId,
+    JSON.stringify({
+      version: 1,
+      model: "whisper-1",
+      durationMs: 250000,
+      captions: [
+        { startMs: 1000, endMs: 4000, text: "Before." },
+        { startMs: 42000, endMs: 45000, text: "Inside." },
+        { startMs: 230000, endMs: 233000, text: "After." },
+      ],
+    }),
+  );
+  const job = await alice.enqueue({
+    version: 1,
+    projectId: project!.id,
+    revision: 0,
+    phase: "plan",
+    idempotencyKey: "plan-1",
+  });
+  const claimed = await alice.claim(job!.id);
+  await alice.finish(job!.id, claimed!.attempt, {
+    state: "failed",
+    error: "unavailable",
+  });
+  expect(await recoverableTiming("alice", project!.id)).toMatchObject({
+    durationMs: 180000,
+    captions: [{ startMs: 2000, endMs: 5000, text: "Inside." }],
+  });
+  expect(await saveCaptionDraft("alice", project!.id)).toBe(1);
+  expect(await alice.load(project!.id, 1)).toMatchObject({
+    durationMs: 180000,
+    captions: [{ startMs: 2000, endMs: 5000, text: "Inside." }],
   });
 });
 it("rejects invalid timelines, versions, references and excessive manifests", () => {

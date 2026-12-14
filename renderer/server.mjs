@@ -67,7 +67,7 @@ async function render(job, media) {
         input,
         new Uint8Array(await media.get("audio").arrayBuffer()),
       );
-      prepareAudio(dir, track.durationMs);
+      prepareAudio(dir, track.durationMs, track.audioStartMs);
     } else await writeFile(dir + "/index.html", composition(job.aspect));
     await copyFile("node_modules/gsap/dist/gsap.min.js", dir + "/gsap.min.js");
     if (!media)
