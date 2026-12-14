@@ -44,10 +44,11 @@ Ship Illustrated Memories first, followed by Caption Story and Scrapbook. Offer 
 
 ## Mobile creation UI
 
-Chosen direction (2026-12-14): a mode dial (design C in the [design canvas](https://claude.ai/artifact/W7owxtbeGiRwnFKkwjcyfW)). The preview fills most of the screen. One horizontal dial of words along the bottom switches the step (Memo, Scenes, Style, People, Captions, Export), and one carousel above it holds that step's choices. Use the Thoughtjar tokens in `src/styles/globals.css`, in light and dark.
+Chosen direction (2026-12-14): a mode dial (design C in the [design canvas](https://claude.ai/artifact/W7owxtbeGiRwnFKkwjcyfW)). The preview fills most of the screen. One horizontal dial of words along the bottom switches the step (Memo, Style, People, Scenes, Captions, Export), and one carousel above it holds that step's choices. Use the Thoughtjar tokens in `src/styles/globals.css`, in light and dark.
 
 - Memo: show a one-time hint to swipe the dial. For a memo over the limit, the person picks the part to use; the memo itself is not changed.
-- Scenes: the person can redraw a scene but not reorder or trim it (timeline editing is deferred).
+- People comes before Scenes, because scenes are drawn from who is in them. It lists the people found in the memo, with the scenes each is in and whether they have a reference photo (optional, with permission). The person can add someone who was missed.
+- Scenes: each scene shows who is in it, and the person can add or remove people; that list is part of what the scene is drawn from, and changing it redraws the scene. The person can also redraw a scene, but not reorder or trim it (timeline editing is deferred).
 - Captions: edits fix the text only; timing still comes from alignment.
 - Desktop (from about 1024px wide; design D on the canvas): the same steps and state in one responsive page. The steps become a vertical tab list on the left, which the arrow keys and 1–6 switch. The video is in the middle with the scene row always under it. The current step's choices are in a panel on the right.
 - Export: while rendering, the dial is locked and the person can leave. The finished video is private until the person makes a revocable link. Reference photos are never shared.
