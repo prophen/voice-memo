@@ -131,7 +131,7 @@ it("offers font and color controls only on Caption Story boards", () => {
   state.data = null;
 });
 
-it("offers both avatar creation paths and only lists unused sheets for cartoon projects", () => {
+it("offers all three avatar creation paths and only lists unused sheets for cartoon projects", () => {
   const data = {
     enabled: true,
     video: {
@@ -159,6 +159,7 @@ it("offers both avatar creation paths and only lists unused sheets for cartoon p
   state.data = data;
   const markup = render();
   expect(markup).toContain("Generate cartoon sheet");
+  expect(markup).toContain("Text description");
   expect(markup).toContain("Existing character sheet");
   expect(markup).toContain("Add Jo from My Avatars");
   expect(markup).not.toContain("Add Alex from My Avatars");

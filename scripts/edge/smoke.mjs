@@ -97,6 +97,19 @@ const outbound = async (request) => {
   }
   if (url.hostname === 'api.openai.com') {
     assert.equal(request.headers.get('authorization'), 'Bearer synthetic-openai-key');
+    if(url.pathname==='/v1/images/generations'){
+      const options=await request.json();
+      assert.equal(options.n,1);
+      assert.equal(options.size,'1536x1024');
+      assert.equal(options.output_format,'jpeg');
+      assert.match(options.prompt,/turnaround sheet/);
+      assert.match(options.prompt,/four heads tall/);
+      assert.doesNotMatch(options.prompt,/Alex/);
+      assert.deepEqual(JSON.parse(options.prompt.split('\n').at(-1)),{description:'Silver hoops and a burgundy sweater'});
+      assert.equal(options.image,undefined);
+      avatarCalls++;
+      return json({data:[{b64_json:'AQID'}]});
+    }
     if(url.pathname==='/v1/images/edits'){
       const form=await request.formData();
       const inputs=[...form.values()].filter(item=>typeof item!=='string');
@@ -451,6 +464,23 @@ try {
   assert.equal((await rpc('stories.remove',projects[1],true)).status,200);
   assert.equal((await submitAvatar('save',randomUUID())).status,204);
   assert.equal(avatarCalls,2);
+  const promptKey=randomUUID(), promptHeaders={'content-type':'text/plain'};
+  const describe=(body,extra={})=>submitAvatar('describe',promptKey,{...promptHeaders,...extra},body);
+  assert.equal((await describe('hello',{'x-permission':'no'})).status,404);
+  assert.equal((await describe('hello',{'content-type':'image/jpeg'})).status,415);
+  assert.equal((await describe('   ')).status,400);
+  assert.equal((await describe('x'.repeat(1001))).status,400);
+  const promptDraft=await describe(' Silver hoops and a burgundy sweater ');
+  assert.equal(promptDraft.status,200);
+  assert.equal(promptDraft.headers.get('cache-control'),'private, no-store');
+  const promptSheet=await promptDraft.arrayBuffer();
+  assert.deepEqual([...new Uint8Array(promptSheet)],[1,2,3]);
+  assert.equal((await describe('Silver hoops and a burgundy sweater')).status,429);
+  assert.equal(avatarCalls,3);
+  assert.equal((await storyState()).avatars.length,1);
+  assert.equal((await submitAvatar('save',randomUUID(),{},promptSheet)).status,204);
+  assert.equal((await storyState()).avatars.length,2);
+  assert.equal((await submitAvatar('remove',(await storyState()).avatars[0].id)).status,204);
   assert.equal((await submitAvatar('remove',(await storyState()).avatars[0].id)).status,204);
   await advance();
   assert.equal(storyObjects.size,0);

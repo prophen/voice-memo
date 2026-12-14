@@ -17,7 +17,24 @@ export function AvatarLibrary({
   disabled: boolean;
   refresh: () => Promise<unknown>;
 }) {
-  const [generate, setGenerate] = useState(true);
+  const [mode, setMode] = useState("photo");
+  const [description, setDescription] = useState("");
+  const generate = mode !== "sheet";
+  const prompt = mode === "prompt";
+  const promptField = (
+    <label>
+      Describe your character
+      <textarea
+        name="description"
+        required
+        maxLength={1000}
+        rows={4}
+        placeholder="A woman in her forties with close-cropped curls, silver hoops, a burgundy sweater and dark jeans."
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+      />
+    </label>
+  );
   const [draft, setDraft] = useState<Draft>();
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
@@ -35,7 +52,7 @@ export function AvatarLibrary({
     }
   }
   async function send(
-    action: "generate" | "save" | "remove",
+    action: "describe" | "generate" | "save" | "remove",
     file?: Blob,
     label = "",
     id: string = crypto.randomUUID(),
@@ -64,11 +81,22 @@ export function AvatarLibrary({
       throw Error("Your library is full. Remove an avatar to save another.");
     if (!res.ok)
       throw Error(
-        action === "generate"
-          ? "Could not create a sheet. Check the photo and try again."
-          : "Could not update My Avatars. Please try again.",
+        action === "describe"
+          ? "Could not create a sheet. Review your description and try again."
+          : action === "generate"
+            ? "Could not create a sheet. Check the photo and try again."
+            : "Could not update My Avatars. Please try again.",
       );
     return res;
+  }
+  async function describe(label: string) {
+    const text = description.trim();
+    if (!text || !label) throw Error("Enter an avatar name and description.");
+    const res = await send(
+      "describe",
+      new Blob([text], { type: "text/plain" }),
+    );
+    setDraft({ sheet: await res.blob(), label });
   }
   async function create(photo: File, label: string) {
     const res = await send("generate", photo);
@@ -110,6 +138,7 @@ export function AvatarLibrary({
                 void run("Saving avatar…", async () => {
                   await send("save", draft.sheet, draft.label);
                   setDraft(undefined);
+                  setDescription("");
                   setNotice("Avatar saved. Choose it in a cartoon video.");
                   await refresh();
                 })
@@ -117,6 +146,25 @@ export function AvatarLibrary({
             >
               Approve and save
             </button>{" "}
+            {prompt && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void run("Creating another sheet…", () =>
+                    describe(draft.label),
+                  );
+                }}
+              >
+                {promptField}
+                <p className="note">
+                  Edit the description and generate again to replace this draft.
+                  Approve and save keeps the image shown above.
+                </p>
+                <button className="btn">
+                  Regenerate from description · 1 image
+                </button>
+              </form>
+            )}
             {draft.photo && (
               <button
                 type="button"
@@ -137,6 +185,7 @@ export function AvatarLibrary({
               className="btn"
               onClick={() => {
                 setDraft(undefined);
+                setDescription("");
                 setError("");
               }}
             >
@@ -153,6 +202,10 @@ export function AvatarLibrary({
               const file = form.get("file"),
                 rawLabel = form.get("label"),
                 label = typeof rawLabel === "string" ? rawLabel.trim() : "";
+              if (prompt) {
+                void run("Creating your cartoon sheet…", () => describe(label));
+                return;
+              }
               if (
                 !label ||
                 !(file instanceof File) ||
@@ -178,44 +231,59 @@ export function AvatarLibrary({
             <label>
               Start with{" "}
               <select
-                value={generate ? "photo" : "sheet"}
+                value={mode}
                 onChange={(e) => {
-                  setGenerate(e.target.value === "photo");
+                  setMode(e.target.value);
                   setError("");
                 }}
               >
                 <option value="photo">Photo → cartoon character sheet</option>
+                <option value="prompt">Text description</option>
                 <option value="sheet">Existing character sheet</option>
               </select>
             </label>
             <label>
               Avatar name <input name="label" required maxLength={80} />
             </label>
-            <label>
-              {generate ? "Clear photo of one person" : "Character sheet"}{" "}
-              <input
-                key={String(generate)}
-                type="file"
-                name="file"
-                accept={accept}
-                required
-              />
-            </label>
+            {prompt ? (
+              promptField
+            ) : (
+              <label>
+                {generate ? "Clear photo of one person" : "Character sheet"}{" "}
+                <input
+                  key={mode}
+                  type="file"
+                  name="file"
+                  accept={accept}
+                  required
+                />
+              </label>
+            )}
             <p className="note">
-              JPEG, PNG or WebP up to 8 MB.{" "}
+              {prompt
+                ? "Include the features, colors and clothing you want to keep across scenes. "
+                : "JPEG, PNG or WebP up to 8 MB. "}
               {generate
                 ? (unlimitedImages
                     ? "OpenAI charges apply."
                     : "Each generation uses one of your 30 daily images.") +
-                  " Your source photo is temporary. Only approved sheets enter the library."
+                  (prompt
+                    ? " Thoughtjar saves only the approved sheet and name."
+                    : " Your source photo is temporary. Only approved sheets enter the library.")
                 : "Review your sheet here without an AI request."}
             </p>
             <label>
-              <input key={String(generate)} type="checkbox" required /> I have
-              permission to use this image
-              {generate
-                ? " and send the photo to OpenAI to create a cartoon sheet"
-                : ""}
+              <input key={mode} type="checkbox" required />{" "}
+              {prompt ? (
+                "Send my description to OpenAI to create a cartoon sheet"
+              ) : (
+                <>
+                  I have permission to use this image
+                  {generate
+                    ? " and send the photo to OpenAI to create a cartoon sheet"
+                    : ""}
+                </>
+              )}
               . When I illustrate assigned scenes, the sheet goes to OpenAI.
             </label>
             <button className="btn primary">

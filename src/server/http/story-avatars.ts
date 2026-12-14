@@ -34,9 +34,18 @@ export async function avatarRequest(
   if (
     !storiesEnabled(owner) ||
     request.headers.get("x-permission") !== "yes" ||
-    !["generate", "save"].includes(action)
+    !["generate", "describe", "save"].includes(action)
   )
     return reply(404);
+  if (action === "describe") {
+    if (request.headers.get("content-type") !== "text/plain") return reply(415);
+    const description = new TextDecoder()
+      .decode(await boundedBody(request, 4000))
+      .trim();
+    if (!description || description.length > 1000) return reply(400);
+    const sheet = await avatarDraft(owner, id, { description });
+    return sheet ? reply(200, sheet) : reply(429);
+  }
   const mime = z
     .enum(["image/jpeg", "image/png", "image/webp"])
     .parse(request.headers.get("content-type"));
@@ -51,6 +60,6 @@ export async function avatarRequest(
       .parse(decodeURIComponent(request.headers.get("x-label") ?? ""));
     return reply((await saveAvatar(owner, label, mime, bytes)) ? 204 : 409);
   }
-  const sheet = await avatarDraft(owner, id, mime, bytes);
+  const sheet = await avatarDraft(owner, id, { mime, bytes });
   return sheet ? reply(200, sheet) : reply(429);
 }
