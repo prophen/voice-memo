@@ -90,6 +90,7 @@ beforeEach(() => {
   db.exec(migration("008_story_limits"));
   db.exec(migration("009_story_dispatch"));
   db.exec(migration("010_story_shares"));
+  db.exec(migration("011_story_batches"));
 });
 afterEach(() => {
   db.close();
@@ -539,4 +540,30 @@ it("keeps caption choices on their own revision and rejects unrecognized styles"
     video.captionAppearance.safeParse({ ...appearance, font: "url(unsafe)" })
       .success,
   ).toBe(false);
+});
+
+it("shares image allowances across single and batch jobs, including failed attempts", async () => {
+  const { reserveImage } = await import("~/server/services/story-images");
+  const projectId = await draft();
+  await alice.save(projectId, 0, board);
+  for (const [i, key] of [
+    "batch.3.a",
+    scene.id + ".b",
+    "batch.3.c",
+    "batch.3.d",
+    scene.id + ".e",
+  ].entries()) {
+    const task = await alice.enqueue({
+      version: 1,
+      projectId,
+      revision: 1,
+      phase: "generate",
+      idempotencyKey: key,
+    });
+    const job = (await alice.claim(task!.id))!;
+    expect(await reserveImage("alice", job, scene.id)).toBe(i < 4);
+    expect(await reserveImage("alice", job, scene.id)).toBe(false);
+    await alice.cancel(job.id);
+    expect(await reserveImage("alice", job, crypto.randomUUID())).toBe(false);
+  }
 });

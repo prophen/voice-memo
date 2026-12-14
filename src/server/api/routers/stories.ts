@@ -187,6 +187,7 @@ export const storiesRouter = createTRPCRouter({
     .input(
       target.extend({
         phase: z.enum(["generate", "plan", "render"]),
+        missingOnly: z.literal(true).optional(),
         reviewedCaptions: z.literal(true).optional(),
         sceneId: z.uuid().optional(),
         requestId: z.uuid(),
@@ -197,11 +198,23 @@ export const storiesRouter = createTRPCRouter({
         video = await store.get(input.projectId);
       if (!video || video.revision !== input.revision) conflict();
       const { phase, requestId, sceneId } = input;
+      let batchSize = 0;
+      if (input.missingOnly && (phase !== "generate" || sceneId)) conflict();
       if (phase === "plan" && video.revision !== 0) conflict();
       if (phase !== "plan") {
         const board = await store.load(video.id, video.revision);
         if (!board) conflict();
-        if (
+        if (input.missingOnly) {
+          const missing = board.scenes.filter((s) => !s.assetIds.length);
+          if (
+            video.settings.style !== "illustrated-memories" ||
+            !missing.length ||
+            missing.length > 12 ||
+            missing.some((s) => selectedReferences(board, s.id).length > 5)
+          )
+            conflict("Choose up to five reference photos per missing scene.");
+          batchSize = missing.length;
+        } else if (
           phase === "generate" &&
           (!sceneId ||
             video.settings.style !== "illustrated-memories" ||
@@ -225,8 +238,11 @@ export const storiesRouter = createTRPCRouter({
           projectId: video.id,
           revision: video.revision,
           phase,
-          idempotencyKey:
-            phase === "generate" ? sceneId + "." + requestId : requestId,
+          idempotencyKey: batchSize
+            ? "batch." + batchSize + "." + requestId
+            : phase === "generate"
+              ? sceneId + "." + requestId
+              : requestId,
         },
         true,
       );

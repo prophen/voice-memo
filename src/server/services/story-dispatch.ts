@@ -9,7 +9,7 @@ import { storyVideos } from "./story-videos";
 import { getMemo } from "./memos";
 import { alignStory } from "./story-alignment";
 import { InvalidPlan, planStory } from "./story-agent";
-import { generateScene } from "./story-images";
+import { generateScene, illustrateMissing } from "./story-images";
 import { readAudio } from "./storage";
 
 type Job = z.infer<typeof job>;
@@ -140,6 +140,10 @@ async function perform(ownerId: string, task: Job) {
   const project = await store.get(task.projectId);
   if (!project || project.revision !== task.revision) return;
   if (task.phase === "render") return exportVideo(ownerId, task);
+  if (task.phase === "generate" && task.idempotencyKey.startsWith("batch.")) {
+    if (await illustrateMissing(ownerId, task)) await wake();
+    return;
+  }
   if (task.phase === "generate")
     return store.publish(task, await generateScene(ownerId, task));
   let alignmentStarted = 0;

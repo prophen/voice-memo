@@ -235,7 +235,7 @@ export function storyVideos(ownerId: string) {
  AND (?=0 OR EXISTS(SELECT 1 FROM story_jobs j WHERE j.project_id=story_projects.id AND j.revision=story_projects.revision AND j.phase=? AND j.idempotency_key=?) OR (
  NOT EXISTS(SELECT 1 FROM story_jobs j WHERE j.project_id=story_projects.id AND j.state IN ('queued','running'))
  AND (SELECT COUNT(*) FROM story_jobs j WHERE j.owner_id=story_projects.owner_id AND j.state IN ('queued','running'))<2
- AND (SELECT COUNT(*) FROM story_jobs j WHERE j.owner_id=story_projects.owner_id AND j.created_at>=date('now') AND j.phase=?) < ?))
+ AND (SELECT COUNT(DISTINCT CASE WHEN j.idempotency_key LIKE 'batch.%' THEN j.project_id||j.idempotency_key ELSE j.id END) FROM story_jobs j WHERE j.owner_id=story_projects.owner_id AND j.created_at>=date('now') AND j.phase=?) < ?))
  ON CONFLICT(project_id,revision,phase,idempotency_key) DO UPDATE SET id=id
  RETURNING ${jobFields}`,
         [
@@ -257,14 +257,21 @@ export function storyVideos(ownerId: string) {
     async publish(
       task: z.infer<typeof video.job>,
       board: z.infer<typeof video.storyboard>,
+      continueBatch = false,
     ) {
+      if (
+        continueBatch &&
+        (task.phase !== "generate" || !task.idempotencyKey.startsWith("batch."))
+      )
+        return false;
       const valid = video.storyboard.parse(board);
       const rows = await query(
-        `INSERT INTO story_publications(job_id,board) SELECT id,? FROM story_jobs WHERE ${currentJob}
+        `INSERT INTO ${continueBatch ? "story_continuations(job_id,board,next_id)" : "story_publications(job_id,board)"} SELECT id,?${continueBatch ? ",?" : ""} FROM story_jobs WHERE ${currentJob}
       AND project_id=? AND revision=? AND state='running' AND phase IN ('plan','generate') AND attempt=? AND lease_until_ms>?
       AND EXISTS(SELECT 1 FROM story_projects p WHERE p.id=story_jobs.project_id AND p.duration_ms=?) RETURNING job_id`,
         [
           JSON.stringify(valid),
+          ...(continueBatch ? [crypto.randomUUID()] : []),
           ownerId,
           task.id,
           task.projectId,

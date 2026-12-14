@@ -162,6 +162,11 @@ export function StoryVideo({
     board.scenes.every(
       (s) => style === "caption-story" || s.assetIds.length === 1,
     );
+  const missing = board?.scenes.filter((s) => !s.assetIds.length).length ?? 0;
+  const batch =
+    active?.phase === "generate" && active.idempotencyKey?.startsWith("batch.")
+      ? Number(active.idempotencyKey.split(".")[1])
+      : 0;
   const switchTo = (id?: string) => {
     select(id);
     setPreview(false);
@@ -192,6 +197,7 @@ export function StoryVideo({
         ...target,
         phase,
         sceneId,
+        missingOnly: phase === "generate" && !sceneId ? true : undefined,
         reviewedCaptions,
         requestId: crypto.randomUUID(),
       }),
@@ -353,7 +359,25 @@ export function StoryVideo({
           </h3>
           {active ? (
             <div role="status">
-              {phases[active.phase]}… You can leave and return here.{" "}
+              {batch ? (
+                <>
+                  <p>
+                    Illustrating scenes · {batch - missing} of {batch} saved
+                  </p>
+                  <progress
+                    aria-label="Illustrations saved"
+                    value={batch - missing}
+                    max={batch}
+                  />
+                  <p>
+                    About {Math.ceil(missing / 3) * 15} seconds remaining. Time
+                    varies by scene.
+                  </p>
+                </>
+              ) : (
+                <>{phases[active.phase]}… </>
+              )}
+              You can leave and return here.{" "}
               <button
                 className="btn"
                 disabled={busy}
@@ -420,6 +444,46 @@ export function StoryVideo({
               key={video.id + video.revision}
               disabled={busy || !!active}
             >
+              {style === "illustrated-memories" && missing > 0 && !active && (
+                <div>
+                  {jobs[0]?.idempotencyKey?.startsWith("batch.") &&
+                    jobs[0].state === "succeeded" &&
+                    jobs[0].revision + 1 === video.revision && (
+                      <p role="status">
+                        Some illustrations could not be generated. Finished
+                        scenes are saved. Check the remaining scenes and your
+                        limits before retrying.
+                      </p>
+                    )}
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={!!dirty}
+                    onClick={() => {
+                      if (
+                        confirm(
+                          "Generate " +
+                            missing +
+                            " missing " +
+                            (missing === 1 ? "illustration" : "illustrations") +
+                            " with OpenAI? Each uses one image request and sends that scene’s description and assigned reference photos. Existing images stay unchanged.",
+                        )
+                      )
+                        void begin("generate");
+                    }}
+                  >
+                    {missing === board.scenes.length
+                      ? "Illustrate all scenes"
+                      : "Illustrate missing scenes"}{" "}
+                    ({missing})
+                  </button>
+                  <p className="note">
+                    Up to three at a time. Each group is saved together.
+                    Cancelling stops future groups. Requests already sent may
+                    still count toward your limits.
+                  </p>
+                </div>
+              )}
               {style === "illustrated-memories" && (
                 <StoryDescriptions
                   board={board}

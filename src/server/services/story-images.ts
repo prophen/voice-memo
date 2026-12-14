@@ -19,13 +19,13 @@ export async function reserveImage(
   sceneId: string,
 ) {
   const row = await query(
-    `INSERT INTO story_image_requests(job_id,project_id,scene_id,owner_id,day)
+    `INSERT INTO ${task.idempotencyKey.startsWith("batch.") ? "story_batch_requests" : "story_image_requests"}(job_id,project_id,scene_id,owner_id,day)
  SELECT j.id,j.project_id,?,j.owner_id,date('now') FROM story_jobs j JOIN story_projects p ON p.id=j.project_id
  WHERE j.owner_id=? AND j.id=? AND j.phase='generate' AND j.state='running' AND j.attempt=? AND j.lease_until_ms>?
  AND p.owner_id=j.owner_id AND p.stale=0 AND p.revision=j.revision
- AND (SELECT count(*) FROM story_image_requests WHERE project_id=j.project_id AND scene_id=?)<4
- AND (SELECT count(*) FROM story_image_requests WHERE project_id=j.project_id)<24
- AND (SELECT count(*) FROM story_image_requests WHERE owner_id=j.owner_id AND day=date('now'))<30
+ AND (SELECT count(*) FROM story_all_requests WHERE project_id=j.project_id AND scene_id=?)<4
+ AND (SELECT count(*) FROM story_all_requests WHERE project_id=j.project_id)<24
+ AND (SELECT count(*) FROM story_all_requests WHERE owner_id=j.owner_id AND day=date('now'))<30
  ON CONFLICT DO NOTHING RETURNING job_id`,
     [sceneId, ownerId, task.id, task.attempt, Date.now(), sceneId],
   );
@@ -80,8 +80,11 @@ export async function paintScene(
   };
 }
 
-export async function generateScene(ownerId: string, task: Job) {
-  const sceneId = z.uuid().parse(task.idempotencyKey.split(".")[0]);
+export async function generateScene(
+  ownerId: string,
+  task: Job,
+  sceneId = z.uuid().parse(task.idempotencyKey.split(".")[0]),
+) {
   const store = storyVideos(ownerId);
   const project = await store.get(task.projectId);
   if (
@@ -94,7 +97,12 @@ export async function generateScene(ownerId: string, task: Job) {
     throw Error("Invalid illustration project");
   const board = await store.load(project.id, task.revision);
   const scene = board?.scenes.find((s) => s.id === sceneId);
-  if (!board || !scene) throw Error("Scene has changed");
+  if (
+    !board ||
+    !scene ||
+    (task.idempotencyKey.startsWith("batch.") && scene.assetIds.length)
+  )
+    throw Error("Scene has changed");
   const existing = (await store.assets(project.id)).find(
     (a) =>
       a.kind === "illustration" && a.jobId === task.id && a.sceneId === sceneId,
@@ -121,7 +129,7 @@ export async function generateScene(ownerId: string, task: Job) {
   if (
     !(await store.recordUsage(task.id, task.attempt, {
       version: 1,
-      eventId: task.id,
+      eventId: sceneId,
       model: result.model,
       elapsedMs: Date.now() - start,
       inputTokens: result.inputTokens,
@@ -148,4 +156,26 @@ export async function generateScene(ownerId: string, task: Job) {
   );
   scene.assetIds = [image.id];
   return board;
+}
+
+// Only one job owns a revision. Each group merges successes before one
+// publication, even if another request failed or ran out of allowance.
+export async function illustrateMissing(ownerId: string, task: Job) {
+  const store = storyVideos(ownerId);
+  const board = await store.load(task.projectId, task.revision);
+  if (!board) throw Error("Scene has changed");
+  const missing = board.scenes.filter((s) => !s.assetIds.length);
+  if (!missing.length || missing.length > 12) throw Error("Invalid batch");
+  const group = missing.slice(0, 3);
+  const results = await Promise.allSettled(
+    group.map(async (scene) => {
+      const result = await generateScene(ownerId, task, scene.id);
+      scene.assetIds = result.scenes.find((s) => s.id === scene.id)!.assetIds;
+    }),
+  );
+  const failed = results.find((r) => r.status === "rejected");
+  if (group.every((s) => !s.assetIds.length))
+    throw failed?.reason ?? Error("No images");
+  const more = !failed && missing.length > group.length;
+  return (await store.publish(task, board, more)) && more;
 }

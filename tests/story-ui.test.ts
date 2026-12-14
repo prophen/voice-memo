@@ -56,7 +56,23 @@ it("shows private review, pending work and previous exports without offering an 
   expect(render()).toContain("Cinematic");
   expect(render()).not.toContain("Export MP4");
   expect(render()).toContain("I have permission");
+  expect(render()).toContain("Illustrate all scenes");
+  state.data = {
+    ...data,
+    jobs: [
+      {
+        phase: "generate",
+        state: "running",
+        revision: 2,
+        idempotencyKey: "batch.4.synthetic",
+      },
+    ],
+  };
+  expect(render()).toContain("3 of 4 saved");
+  expect(render()).not.toContain("Illustrate all scenes");
+  state.data = data;
   scene.assetIds.push("photo");
+  expect(render()).not.toContain("Illustrate all scenes");
   expect(render()).toContain("Export MP4");
   state.data = {
     ...data,

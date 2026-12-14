@@ -25,6 +25,7 @@ async function migrate() {
     [8, "008_story_limits"],
     [9, "009_story_dispatch"],
     [10, "010_story_shares"],
+    [11, "011_story_batches"],
   ] as const) {
     const applied = await hk.databases.query(
       id,

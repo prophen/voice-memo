@@ -15,6 +15,7 @@ db.exec(await readFile('migrations/007_story_media.sql', 'utf8'));
 db.exec(await readFile('migrations/008_story_limits.sql', 'utf8'));
 db.exec(await readFile('migrations/009_story_dispatch.sql', 'utf8'));
 db.exec(await readFile("migrations/010_story_shares.sql", "utf8"));
+db.exec(await readFile("migrations/011_story_batches.sql", "utf8"));
 const objects = new Map();
 const storyObjects=new Map();
 const emails = [];
@@ -24,6 +25,7 @@ const token = 'existing.account.token';
 let revoked = false;
 let completions = 0;
 let badPlan = false;
+let imageCalls=0, imageActive=0, imagePeak=0, failImage=0;
 const json = (body, status = 200) => Response.json(body, { status });
 const outbound = async (request) => {
   const url = new URL(request.url);
@@ -96,6 +98,11 @@ const outbound = async (request) => {
       const inputs=[...form.values()].filter(item=>typeof item!=='string');
       assert.equal(inputs.length,1);
       assert.equal(await inputs[0].text(),'synthetic-image');
+      const call=++imageCalls;
+      imagePeak=Math.max(imagePeak,++imageActive);
+      await new Promise(resolve=>setTimeout(resolve,100));
+      imageActive--;
+      if(call===failImage)return json({error:{message:'synthetic failure'}},503);
       return json({data:[{b64_json:'AQID'}],usage:{input_tokens:1,output_tokens:1}});
     }
     if(url.pathname==='/v1/responses'){
@@ -302,7 +309,43 @@ try {
   assert.equal((await rpc('stories.edit',apply,true)).status,409);
   generated.board.scenes[0].description=suggestions.data[0].description;
   assert.deepEqual((await storyState()).board,generated.board);
-  assert.equal((await photoUpload(5,{'x-permission':'yes','x-replace':reference})).status,204);
+  // Seed a seven-scene board including one existing illustration.
+  const multi=structuredClone(generated.board);
+  multi.scenes=Array.from({length:7},(_,i)=>({
+    ...multi.scenes[0],id:i?randomUUID():firstScene.id,assetIds:i?[]:multi.scenes[0].assetIds,
+    startMs:i*140,endMs:i===6?1000:(i+1)*140,
+  }));
+  db.prepare('INSERT INTO story_revisions(project_id,revision,storyboard_json) VALUES(?,6,?)').run(illustrated,JSON.stringify(multi));
+  const batch={projectId:illustrated,revision:6,phase:'generate',missingOnly:true,requestId:randomUUID()};
+  assert.equal((await rpc('stories.start',batch,true,false)).status,401);
+  assert.equal((await rpc('stories.start',{...batch,sceneId:firstScene.id},true)).status,409);
+  const queuedBatch=await rpc('stories.start',batch,true);
+  assert.equal(queuedBatch.status,200);
+  assert.equal((await rpc('stories.start',batch,true)).data,queuedBatch.data);
+  await advance();
+  const half=await storyState();
+  assert.equal(half.jobs[0].state,'queued',JSON.stringify(half.jobs[0]));
+  assert.equal(half.video.revision,7);
+  assert.equal(half.board.scenes.filter(s=>s.assetIds.length).length,4);
+  assert.deepEqual(half.board.scenes[0],multi.scenes[0]);
+  assert.equal(imagePeak,3);
+  assert.equal(imageCalls,4);
+  assert.equal((await rpc('stories.cancel',half.jobs[0].id,true)).status,200);
+  await advance();
+  assert.equal(imageCalls,4);
+  failImage=6;
+  assert.equal((await rpc('stories.start',{...batch,revision:7,requestId:randomUUID()},true)).status,200);
+  await advance();
+  const partial=await storyState();
+  assert.equal(partial.board.scenes.filter(s=>s.assetIds.length).length,6);
+  assert.equal(imageCalls,7);
+  assert.equal((await rpc('stories.start',{...batch,revision:8,requestId:randomUUID()},true)).status,200);
+  await advance();
+  const full=await storyState();
+  assert.equal(full.board.scenes.filter(s=>s.assetIds.length).length,7);
+  assert.equal(imageCalls,8);
+  assert.equal((await rpc('stories.start',{...batch,revision:9,requestId:randomUUID()},true)).status,409);
+  assert.equal((await photoUpload(9,{'x-permission':'yes','x-replace':reference})).status,204);
   assert.equal((await dispatch(referencePath+reference,{headers:{cookie}})).status,404);
   assert.deepEqual((await storyState()).board.scenes[0].assetIds,[]);
   await advance();
