@@ -7,8 +7,17 @@ import {
   palettes,
   paletteNames,
 } from "../../renderer/caption-style.mjs";
-import { useState } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { api } from "~/trpc/react";
+import { durationLabel } from "~/lib/memo";
 import { DirectionChoice, StoryDescriptions } from "./story-descriptions";
 import type { CreativeDirection } from "~/lib/story-video";
 import { AvatarLibrary } from "./story-avatars";
@@ -20,15 +29,106 @@ const styles = {
   "caption-story": "Caption story",
   scrapbook: "Scrapbook",
 };
+const styleNotes = {
+  "illustrated-memories": "Pictures drawn from your story",
+  "caption-story": "Large captions on calm colour",
+  scrapbook: "Your own photos, one per scene",
+};
 const phases = {
   plan: "Planning scenes",
   align: "Timing captions",
   generate: "Illustrating a scene",
   render: "Exporting video",
 };
+const steps = [
+  ["setup", "Setup"],
+  ["people", "People"],
+  ["scenes", "Scenes"],
+  ["illustrate", "Illustrate"],
+  ["captions", "Captions"],
+  ["export", "Export"],
+] as const;
+type Step = (typeof steps)[number][0];
 const accept = "image/jpeg,image/png,image/webp";
+const maxMs = 180000;
+const wideQuery = "(min-width: 1024px)";
 type Person = Board["people"][number];
 type Appearance = NonNullable<Board["appearance"]>;
+
+/** True from the desktop breakpoint; false during server rendering. */
+function useWide() {
+  return useSyncExternalStore(
+    (changed) => {
+      const query = window.matchMedia(wideQuery);
+      query.addEventListener("change", changed);
+      return () => query.removeEventListener("change", changed);
+    },
+    () => window.matchMedia(wideQuery).matches,
+    () => false,
+  );
+}
+
+/** A single-choice group of buttons that submits its value through a hidden field. */
+function Choices<T extends string>({
+  label,
+  name,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  name: string;
+  value: T;
+  options: [T, ReactNode][];
+  onChange: (value: T) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="story-field">
+      <span id={id} className="story-label">
+        {label}
+      </span>
+      <div
+        role="radiogroup"
+        aria-labelledby={id}
+        className="story-choices"
+        onKeyDown={(e) => {
+          const move =
+            e.key === "ArrowRight" || e.key === "ArrowDown"
+              ? 1
+              : e.key === "ArrowLeft" || e.key === "ArrowUp"
+                ? -1
+                : 0;
+          if (!move) return;
+          e.preventDefault();
+          const i =
+            (options.findIndex(([v]) => v === value) + move + options.length) %
+            options.length;
+          onChange(options[i]![0]);
+          e.currentTarget
+            .querySelectorAll<HTMLButtonElement>('[role="radio"]')
+            [i]?.focus();
+        }}
+      >
+        {options.map(([v, content]) => (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={v === value}
+            tabIndex={v === value ? 0 : -1}
+            className="story-choice"
+            key={v}
+            onClick={() => onChange(v)}
+          >
+            {content}
+          </button>
+        ))}
+      </div>
+      <input type="hidden" name={name} value={value} />
+    </div>
+  );
+}
+
 function CaptionChoices({
   board,
   onDirty,
@@ -110,20 +210,48 @@ function CaptionChoices({
   );
 }
 
+const seconds = (ms: number) => (ms / 1000).toFixed(1);
+
 export function StoryVideo({
   memoId,
   audioUrl,
+  durationMs,
 }: {
   memoId: string;
   audioUrl: string | null;
+  durationMs?: number;
 }) {
-  const [creationStyle, setCreationStyle] = useState("illustrated-memories");
+  const [creationStyle, setCreationStyle] = useState<keyof typeof styles>(
+    "illustrated-memories",
+  );
+  const [illustration, setIllustration] = useState<"gouache" | "cartoon">(
+    "gouache",
+  );
+  const [aspect, setAspect] = useState<"portrait" | "landscape">("portrait");
   const [projectId, select] = useState<string>();
   const [imageTarget, setImageTarget] = useState<string>();
   const [error, report] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
   const [dirty, setDirty] = useState<string>();
+  // Remembered per video: the chosen step, the chosen scene and the caption check.
+  const [chosen, choose] = useState<Record<string, Step>>({});
+  const [picked, pick] = useState<Record<string, string>>({});
+  const [reviewed, setReviewed] = useState<string>();
+  const wide = useWide();
+  const uid = useId();
+  const tabs = useRef<HTMLDivElement>(null);
+  const centred = useRef("");
+  useEffect(() => {
+    // Keep the current step in the middle of the mobile step row.
+    const list = tabs.current;
+    const tab = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!list || !tab || centred.current === tab.id) return;
+    centred.current = tab.id;
+    if (list.scrollWidth > list.clientWidth)
+      list.scrollLeft =
+        tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
+  });
   const state = api.stories.state.useQuery(
     { memoId, projectId },
     {
@@ -152,6 +280,16 @@ export function StoryVideo({
       </button>
     ) : null;
   const { enabled, unlimitedImages, video, board, jobs, ids } = state.data;
+  if (durationMs != null && durationMs > maxMs && !video)
+    return enabled ? (
+      <section className="panel story-studio" aria-label="Story videos">
+        <h2>Story videos</h2>
+        <p className="error-text" role="status">
+          This memo is {durationLabel(durationMs)}. Story videos can be up to
+          3:00, and Thoughtjar never shortens a recording on its own.
+        </p>
+      </section>
+    ) : null;
   const active = jobs.find(
     (j) => j.state === "queued" || j.state === "running",
   );
@@ -180,6 +318,7 @@ export function StoryVideo({
   const target = { projectId: video?.id ?? "", revision: video?.revision ?? 0 };
   const base = "/api/story/" + target.projectId + "/";
   const style = video?.settings.style;
+  const illustrated = style === "illustrated-memories";
   const complete =
     board &&
     board.scenes.every(
@@ -190,6 +329,135 @@ export function StoryVideo({
     active?.phase === "generate" && active.idempotencyKey?.startsWith("batch.")
       ? Number(active.idempotencyKey.split(".")[1])
       : 0;
+  const key = video?.id ?? "";
+  const checkKey = video ? video.id + ":" + video.revision : "";
+  const captionsChecked = !!video && reviewed === checkKey;
+  const exported = jobs.find((j) => j.output && j.revision === video?.revision);
+
+  // Steps: which exist for this video, which one needs doing next, and the lock.
+  const available = (s: Step) =>
+    s === "setup" ||
+    (s === "export"
+      ? !!video
+      : s === "people"
+        ? enabled
+        : enabled && !!board && (s !== "illustrate" || illustrated));
+  const next: Step =
+    !video || (enabled && !board)
+      ? "setup"
+      : !enabled
+        ? "export"
+        : illustrated && missing
+          ? "illustrate"
+          : style === "scrapbook" && missing
+            ? "scenes"
+            : board?.reviewCaptions && !captionsChecked
+              ? "captions"
+              : "export";
+  const lock: Step | undefined = active
+    ? active.phase === "render"
+      ? "export"
+      : active.phase === "generate"
+        ? batch
+          ? "illustrate"
+          : "scenes"
+        : "setup"
+    : undefined;
+  const remembered = chosen[key];
+  const step: Step =
+    lock ?? (remembered && available(remembered) ? remembered : next);
+  const canGo = (s: Step) => s === step || (!lock && !dirty && available(s));
+  const order = steps.map(([s]) => s).filter(canGo);
+  const after = (s: Step) =>
+    steps
+      .map(([id]) => id)
+      .slice(steps.findIndex(([id]) => id === s) + 1)
+      .find(canGo);
+  const tabId = (s: Step) => uid + "tab-" + s;
+  const panelId = (s: Step) => uid + "panel-" + s;
+  function go(s: Step, focus: "tab" | "panel" = "panel") {
+    if (!canGo(s)) return;
+    choose((m) => ({ ...m, [key]: s }));
+    setPreview(false);
+    requestAnimationFrame(() =>
+      document.getElementById(focus === "tab" ? tabId(s) : panelId(s))?.focus(),
+    );
+  }
+  function onTabKey(e: KeyboardEvent<HTMLElement>) {
+    const i = order.indexOf(step);
+    const s =
+      e.key === "ArrowDown" || e.key === "ArrowRight"
+        ? order[(i + 1) % order.length]
+        : e.key === "ArrowUp" || e.key === "ArrowLeft"
+          ? order[(i - 1 + order.length) % order.length]
+          : e.key === "Home"
+            ? order[0]
+            : e.key === "End"
+              ? order[order.length - 1]
+              : undefined;
+    if (!s) return;
+    e.preventDefault();
+    go(s, "tab");
+  }
+  const activeScene =
+    active?.phase === "generate"
+      ? board?.scenes.find((s) => active.idempotencyKey?.startsWith(s.id + "."))
+      : undefined;
+  const dirtyScene = board?.scenes.find((s) => s.id === dirty);
+  const scene =
+    activeScene ??
+    dirtyScene ??
+    board?.scenes.find((s) => s.id === picked[key]) ??
+    board?.scenes.find((s) => !s.assetIds.length) ??
+    board?.scenes[0];
+  const sceneNumber = scene ? board!.scenes.indexOf(scene) + 1 : 0;
+  const sceneText = (s: { startMs: number; endMs: number }) =>
+    board?.captions
+      .filter((c) => c.startMs >= s.startMs && c.startMs < s.endMs)
+      .map((c) => c.text)
+      .join(" ") ?? "";
+  const styleName =
+    video?.settings.illustrationStyle === "cartoon"
+      ? "Cartoon"
+      : video && styles[video.settings.style];
+  const count = board?.scenes.length ?? 0;
+  const values: Record<Step, string> = {
+    setup: video
+      ? styleName +
+        " · " +
+        (video.settings.aspect === "portrait" ? "Portrait" : "Landscape")
+      : "Choose a style",
+    people: board?.people.length
+      ? board.people.map((p) => p.label).join(", ")
+      : style && !illustrated
+        ? "Not used in this style"
+        : "Optional",
+    scenes: board
+      ? count + (count === 1 ? " scene" : " scenes")
+      : "After planning",
+    illustrate:
+      style && !illustrated
+        ? "Not used in this style"
+        : board
+          ? count - missing + " of " + count + " illustrated"
+          : "After planning",
+    captions: board
+      ? board.reviewCaptions
+        ? captionsChecked
+          ? "Checked"
+          : "Needs a check"
+        : board.captions.length + " lines"
+      : "After planning",
+    export:
+      active?.phase === "render"
+        ? "Exporting…"
+        : exported
+          ? "Version " + exported.revision + " ready"
+          : video
+            ? "Version " + video.revision
+            : "After planning",
+  };
+
   const switchTo = (id?: string) => {
     select(id);
     setPreview(false);
@@ -297,232 +565,477 @@ export function StoryVideo({
       </form>
     );
   }
-  return (
-    <section className="panel story-studio" aria-label="Story videos">
-      <h2>Story videos</h2>
-      {enabled && (
-        <AvatarLibrary
-          unlimitedImages={unlimitedImages}
-          avatars={state.data.avatars ?? []}
-          disabled={busy || !!dirty || !!active}
-          refresh={() => utils.stories.state.invalidate({ memoId })}
-        />
-      )}
-      {enabled && (
-        <details open={!video}>
-          <summary>Create video</summary>
-          <p className="note">
-            Use your original recording and timed captions, up to 3 minutes.
-            OpenAI processes the recording and transcript to plan scenes. Choose
-            when to generate images and export.{" "}
-            {unlimitedImages
-              ? "Unlimited image generations for your account. OpenAI charges apply."
-              : "Up to 4 images per scene, 24 per video and 30 per day."}{" "}
-            Up to 5 exports per day.
-          </p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const data = new FormData(e.currentTarget);
-              void run(async () =>
-                switchTo(
-                  await create.mutateAsync({
-                    memoId,
-                    requestId: crypto.randomUUID(),
-                    style: data.get("style") as keyof typeof styles,
-                    illustrationStyle:
-                      data.get("illustrationStyle") === "cartoon"
-                        ? "cartoon"
-                        : undefined,
-                    creativeDirection:
-                      (data.get(
-                        "creativeDirection",
-                      ) as CreativeDirection | null) ?? undefined,
-                    aspect: data.get("aspect") as "portrait" | "landscape",
-                  }),
-                ),
-              );
-            }}
-          >
-            <label>
-              Style{" "}
-              <select
-                name="style"
-                value={creationStyle}
-                onChange={(e) => setCreationStyle(e.target.value)}
-              >
-                {Object.entries(styles).map(([value, title]) => (
-                  <option value={value} key={value}>
-                    {title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {creationStyle === "illustrated-memories" && (
-              <>
-                <label>
-                  Illustration style{" "}
-                  <select name="illustrationStyle">
-                    <option value="gouache">Painted gouache</option>
-                    <option value="cartoon">Cartoon · expressive 2D</option>
-                  </select>
-                </label>
-                <DirectionChoice />
-              </>
-            )}
-            <label>
-              Format{" "}
-              <select name="aspect">
-                <option value="portrait">Portrait · 9:16</option>
-                <option value="landscape">Landscape · 16:9</option>
-              </select>
-            </label>
-            <button
-              disabled={busy || !!dirty || ids.length >= 20}
-              className="btn primary"
-            >
-              Plan scenes
-            </button>
-          </form>
-        </details>
-      )}
-      {error && <p role="alert">{error}</p>}
-      {video && (
+  const nextButton = (s: Step) => {
+    const to = after(s);
+    return (
+      to && (
+        <button type="button" className="btn" onClick={() => go(to)}>
+          Next: {steps.find(([id]) => id === to)![1]}
+        </button>
+      )
+    );
+  };
+  const captionCheck = (required: boolean) => (
+    <label>
+      <input
+        name={required ? "reviewedCaptions" : undefined}
+        type="checkbox"
+        required={required}
+        checked={captionsChecked}
+        onChange={(e) => setReviewed(e.target.checked ? checkKey : undefined)}
+      />{" "}
+      I checked the timed captions against the recording.
+    </label>
+  );
+  const panel = (s: Step, title: string, children: ReactNode) => (
+    <div
+      role="tabpanel"
+      id={panelId(s)}
+      aria-labelledby={tabId(s)}
+      tabIndex={-1}
+      hidden={s !== step}
+      className="story-panel"
+      key={s}
+    >
+      <h3>{title}</h3>
+      {children}
+    </div>
+  );
+  const aspectNow = video?.settings.aspect ?? aspect;
+  const appearance = board?.appearance ?? defaultAppearance;
+  const palette = palettes[appearance.palette];
+
+  const createForm = (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        void run(async () =>
+          switchTo(
+            await create.mutateAsync({
+              memoId,
+              requestId: crypto.randomUUID(),
+              style: data.get("style") as keyof typeof styles,
+              illustrationStyle:
+                data.get("illustrationStyle") === "cartoon"
+                  ? "cartoon"
+                  : undefined,
+              creativeDirection:
+                (data.get("creativeDirection") as CreativeDirection | null) ??
+                undefined,
+              aspect: data.get("aspect") as "portrait" | "landscape",
+            }),
+          ),
+        );
+      }}
+    >
+      <p className="note">
+        Use your original recording and timed captions, up to 3 minutes. OpenAI
+        processes the recording and transcript to plan scenes. Choose when to
+        generate images and export.{" "}
+        {unlimitedImages
+          ? "Unlimited image generations for your account. OpenAI charges apply."
+          : "Up to 4 images per scene, 24 per video and 30 per day."}{" "}
+        Up to 5 exports per day.
+      </p>
+      <Choices
+        label="Style"
+        name="style"
+        value={creationStyle}
+        onChange={setCreationStyle}
+        options={Object.entries(styles).map(([value, title]) => [
+          value as keyof typeof styles,
+          <>
+            <strong>{title}</strong>
+            <span className="note">
+              {styleNotes[value as keyof typeof styles]}
+            </span>
+          </>,
+        ])}
+      />
+      {creationStyle === "illustrated-memories" && (
         <>
-          {ids.length > 1 && (
-            <label>
-              Open video{" "}
-              <select
-                disabled={busy || !!dirty}
-                value={video.id}
-                onChange={(e) => switchTo(e.target.value)}
+          <Choices
+            label="Illustration style"
+            name="illustrationStyle"
+            value={illustration}
+            onChange={setIllustration}
+            options={[
+              ["gouache", "Painted gouache"],
+              ["cartoon", "Cartoon · expressive 2D"],
+            ]}
+          />
+          <DirectionChoice />
+        </>
+      )}
+      <Choices
+        label="Format · can’t change later"
+        name="aspect"
+        value={aspect}
+        onChange={setAspect}
+        options={[
+          ["portrait", "Portrait · 9:16"],
+          ["landscape", "Landscape · 16:9"],
+        ]}
+      />
+      <button
+        disabled={busy || !!dirty || ids.length >= 20}
+        className="btn primary story-main"
+      >
+        Plan scenes
+      </button>
+    </form>
+  );
+
+  return (
+    <section
+      className="panel story-studio"
+      aria-label="Story videos"
+      onKeyDown={(e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey || !/^[1-6]$/.test(e.key))
+          return;
+        if (
+          (e.target as HTMLElement).closest(
+            "input,textarea,select,[contenteditable]",
+          )
+        )
+          return;
+        const s = steps[Number(e.key) - 1]![0];
+        if (!canGo(s)) return;
+        e.preventDefault();
+        go(s);
+      }}
+    >
+      <header className="story-head">
+        <h2>Story videos</h2>
+        {video && ids.length > 1 && (
+          <label>
+            Open video{" "}
+            <select
+              disabled={busy || !!dirty || !!active}
+              value={video.id}
+              onChange={(e) => switchTo(e.target.value)}
+            >
+              {ids.map((id, i) => (
+                <option value={id} key={id}>
+                  Video {ids.length - i}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {video && (
+          <p className="note">
+            {styleName} · {video.settings.aspect} · Version {video.revision}
+          </p>
+        )}
+      </header>
+      <div className="story-layout">
+        <nav className="story-steps" aria-label="Video steps">
+          <div
+            ref={tabs}
+            role="tablist"
+            aria-orientation={wide ? "vertical" : "horizontal"}
+            aria-label="Steps"
+            className="story-tabs"
+            onKeyDown={onTabKey}
+          >
+            {steps.map(([s, name], i) => (
+              <button
+                type="button"
+                role="tab"
+                key={s}
+                id={tabId(s)}
+                aria-selected={s === step}
+                aria-controls={panelId(s)}
+                tabIndex={s === step ? 0 : -1}
+                disabled={!canGo(s)}
+                className="story-tab"
+                onClick={() => go(s)}
               >
-                {ids.map((id, i) => (
-                  <option value={id} key={id}>
-                    Video {ids.length - i}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <span className="story-tab-num" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <span className="story-tab-text">
+                  <span className="story-tab-name">{name}</span>
+                  <span className="story-tab-value">{values[s]}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          {lock ? (
+            <p className="note story-hint">
+              Other steps open when this job finishes.
+            </p>
+          ) : dirty ? (
+            <p className="note story-hint">
+              Save or discard your edits to switch steps.
+            </p>
+          ) : (
+            <p className="note story-hint story-keys">
+              Press <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>1</kbd>–<kbd>6</kbd> to
+              switch steps
+            </p>
           )}
-          <h3>
-            {video.settings.illustrationStyle === "cartoon"
-              ? "Cartoon"
-              : styles[video.settings.style]}{" "}
-            · {video.settings.aspect} · Version {video.revision}
-          </h3>
-          {active ? (
-            <div role="status">
-              {batch ? (
+        </nav>
+        <div className="story-stage">
+          {step === "export" && preview && audioUrl && video && board ? (
+            <StoryPreview video={video} board={board} audioUrl={audioUrl} />
+          ) : (
+            <div
+              className={"story-frame " + aspectNow + (board ? "" : " idle")}
+            >
+              {scene && board ? (
                 <>
-                  <p>
-                    Illustrating scenes · {batch - missing} of {batch} saved
-                  </p>
-                  <progress
-                    aria-label="Illustrations saved"
-                    value={batch - missing}
-                    max={batch}
-                  />
-                  <p>
-                    About {Math.ceil(missing / 3) * 15} seconds remaining. Time
-                    varies by scene.
-                  </p>
-                </>
-              ) : active.phase === "render" && state.data.progress != null ? (
-                <>
-                  <p>
-                    {state.data.progress === 99
-                      ? "Finishing MP4"
-                      : "Exporting MP4 · " + state.data.progress + "%"}
-                  </p>
-                  <progress
-                    aria-label="MP4 export"
-                    value={state.data.progress}
-                    max={100}
-                  />
+                  {scene.assetIds[0] ? (
+                    <img
+                      src={base + "visual/" + scene.assetIds[0]}
+                      alt={scene.description}
+                      style={{
+                        objectPosition:
+                          (scene.crop?.x ?? 50) +
+                          "% " +
+                          (scene.crop?.y ?? 50) +
+                          "%",
+                      }}
+                    />
+                  ) : style === "caption-story" ? (
+                    <div
+                      className="story-frame-captions"
+                      dir="auto"
+                      style={{
+                        fontFamily: fonts[appearance.font],
+                        color: palette.text,
+                        background: `radial-gradient(ellipse at 20% 110%,${palette.glow},transparent 67%),${palette.base}`,
+                      }}
+                    >
+                      {sceneText(scene)}
+                    </div>
+                  ) : (
+                    <div className="story-frame-empty">
+                      {style === "scrapbook"
+                        ? "No photo yet"
+                        : "Not illustrated yet"}
+                    </div>
+                  )}
+                  <span className="story-frame-tag">
+                    Scene {sceneNumber} · {seconds(scene.startMs)}–
+                    {seconds(scene.endMs)} s
+                  </span>
                 </>
               ) : (
-                <>{phases[active.phase]}… </>
+                <div className="story-frame-empty">
+                  {active
+                    ? phases[active.phase] + "…"
+                    : "Your scenes appear here after planning."}
+                </div>
               )}
-              You can leave and return here.{" "}
-              <button
-                className="btn"
-                disabled={busy}
-                onClick={() => void run(() => cancel.mutateAsync(active.id))}
-              >
-                Cancel
-              </button>
             </div>
-          ) : (
-            <>
-              {last &&
-                (last.state === "failed" || last.state === "cancelled") && (
-                  <p role="status">
-                    {imageFailure ?? (
-                      <>
-                        {phases[last.phase]}{" "}
-                        {last.state === "cancelled"
-                          ? "was cancelled."
-                          : last.error === "budget_exceeded"
-                            ? "reached the generation limit."
-                            : last.error === "refused"
-                              ? "could not be completed. Review the scene description and reference photos before retrying."
-                              : last.error === "caption_mismatch"
-                                ? "stopped because the timed words differ substantially from your transcript. Check the transcript against the recording before retrying."
-                                : last.error === "uncertain_timing"
-                                  ? "stopped because the speech timestamps were unreliable. Your recording is unchanged."
-                                  : last.error === "invalid_source"
-                                    ? "failed because captions could not be matched to this recording."
-                                    : last.phase === "plan"
-                                      ? last.error === "invalid_output"
-                                        ? "returned an unusable scene plan."
-                                        : "could not finish. Your recording is unchanged."
-                                      : "failed. Check the scene or try again."}
-                      </>
-                    )}
-                  </p>
+          )}
+          {board && (
+            <div className="story-scenes" role="group" aria-label="Scenes">
+              {board.scenes.map((s, i) => (
+                <button
+                  type="button"
+                  key={s.id}
+                  className={"story-thumb " + aspectNow}
+                  aria-pressed={s.id === scene?.id}
+                  aria-label={
+                    "Scene " +
+                    (i + 1) +
+                    (style !== "caption-story" && !s.assetIds.length
+                      ? ", no picture yet"
+                      : "")
+                  }
+                  disabled={!!dirty && s.id !== scene?.id}
+                  onClick={() => pick((m) => ({ ...m, [key]: s.id }))}
+                >
+                  {s.assetIds[0] ? (
+                    <img src={base + "visual/" + s.assetIds[0]} alt="" />
+                  ) : (
+                    <span
+                      className={style === "caption-story" ? "filled" : "empty"}
+                    />
+                  )}
+                  <span className="story-thumb-n">{i + 1}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="story-side">
+          {error && <p role="alert">{error}</p>}
+          {video &&
+            (active ? (
+              <div role="status" className="story-job">
+                {batch ? (
+                  <>
+                    <p>
+                      Illustrating scenes · {batch - missing} of {batch} saved
+                    </p>
+                    <progress
+                      aria-label="Illustrations saved"
+                      value={batch - missing}
+                      max={batch}
+                    />
+                    <p>
+                      About {Math.ceil(missing / 3) * 15} seconds remaining.
+                      Time varies by scene.
+                    </p>
+                  </>
+                ) : active.phase === "render" && state.data.progress != null ? (
+                  <>
+                    <p>
+                      {state.data.progress === 99
+                        ? "Finishing MP4"
+                        : "Exporting MP4 · " + state.data.progress + "%"}
+                    </p>
+                    <progress
+                      aria-label="MP4 export"
+                      value={state.data.progress}
+                      max={100}
+                    />
+                  </>
+                ) : (
+                  <>{phases[active.phase]}… </>
                 )}
-              {enabled && !board && state.data.canDraft && (
-                <>
-                  <p>
-                    Your timed captions are saved. Build an editable draft from
-                    them without another AI request, or retry AI planning.
-                  </p>
-                  <button
-                    className="btn primary"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(() => draft.mutateAsync({ projectId: video.id }))
-                    }
-                  >
-                    Use saved captions
-                  </button>
-                </>
-              )}
-              {enabled && !board && (
+                You can leave and return here.{" "}
                 <button
                   className="btn"
                   disabled={busy}
-                  onClick={() => void begin("plan")}
+                  onClick={() => void run(() => cancel.mutateAsync(active.id))}
                 >
-                  Retry planning
+                  Cancel
                 </button>
+              </div>
+            ) : (
+              last &&
+              (last.state === "failed" || last.state === "cancelled") && (
+                <p role="status">
+                  {imageFailure ?? (
+                    <>
+                      {phases[last.phase]}{" "}
+                      {last.state === "cancelled"
+                        ? "was cancelled."
+                        : last.error === "budget_exceeded"
+                          ? "reached the generation limit."
+                          : last.error === "refused"
+                            ? "could not be completed. Review the scene description and reference photos before retrying."
+                            : last.error === "caption_mismatch"
+                              ? "stopped because the timed words differ substantially from your transcript. Check the transcript against the recording before retrying."
+                              : last.error === "uncertain_timing"
+                                ? "stopped because the speech timestamps were unreliable. Your recording is unchanged."
+                                : last.error === "invalid_source"
+                                  ? "failed because captions could not be matched to this recording."
+                                  : last.phase === "plan"
+                                    ? last.error === "invalid_output"
+                                      ? "returned an unusable scene plan."
+                                      : "could not finish. Your recording is unchanged."
+                                    : "failed. Check the scene or try again."}
+                    </>
+                  )}
+                </p>
+              )
+            ))}
+
+          {panel(
+            "setup",
+            video ? "Video settings" : "Set up the video",
+            <>
+              {video && (
+                <>
+                  <p className="note">
+                    These are fixed for this video. To change them, make a new
+                    video.
+                  </p>
+                  <dl className="story-summary">
+                    <dt>Style</dt>
+                    <dd>{styleName}</dd>
+                    {illustrated && (
+                      <>
+                        <dt>Direction</dt>
+                        <dd>
+                          {video.settings.creativeDirection ?? "cinematic"}
+                        </dd>
+                      </>
+                    )}
+                    <dt>Format</dt>
+                    <dd>
+                      {video.settings.aspect === "portrait"
+                        ? "Portrait · 9:16"
+                        : "Landscape · 16:9"}
+                    </dd>
+                    <dt>Version</dt>
+                    <dd>{video.revision}</dd>
+                  </dl>
+                </>
               )}
-            </>
+              {video && enabled && !board && !active && (
+                <>
+                  {state.data.canDraft && (
+                    <>
+                      <p>
+                        Your timed captions are saved. Build an editable draft
+                        from them without another AI request, or retry AI
+                        planning.
+                      </p>
+                      <button
+                        className="btn primary"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(() =>
+                            draft.mutateAsync({ projectId: video.id }),
+                          )
+                        }
+                      >
+                        Use saved captions
+                      </button>
+                    </>
+                  )}
+                  <button
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => void begin("plan")}
+                  >
+                    Retry planning
+                  </button>
+                </>
+              )}
+              {enabled &&
+                (video ? (
+                  <details>
+                    <summary>New video</summary>
+                    {createForm}
+                  </details>
+                ) : (
+                  createForm
+                ))}
+            </>,
           )}
-          {board && enabled && (
-            <fieldset
-              key={video.id + video.revision}
-              disabled={busy || !!active}
-            >
-              {style === "illustrated-memories" && (
-                <details
-                  open={
-                    video.settings.illustrationStyle === "cartoon" && !!missing
-                  }
+
+          {panel(
+            "people",
+            "People",
+            <>
+              <p className="note">
+                Add the people you want drawn. Thoughtjar never names or guesses
+                who is in your memo. Choose who appears in each scene on the
+                Scenes step.
+              </p>
+              {enabled && (
+                <AvatarLibrary
+                  unlimitedImages={unlimitedImages}
+                  avatars={state.data.avatars ?? []}
+                  disabled={busy || !!dirty || !!active}
+                  refresh={() => utils.stories.state.invalidate({ memoId })}
+                />
+              )}
+              {board && enabled && illustrated ? (
+                <fieldset
+                  key={video!.id + video!.revision}
+                  disabled={busy || !!active}
                 >
-                  <summary>People and character sheets · optional</summary>
-                  {video.settings.illustrationStyle === "cartoon" && (
+                  {video!.settings.illustrationStyle === "cartoon" && (
                     <p>
                       For a consistent avatar, reuse one sheet with front, side
                       and three-quarter views. Include it wherever the character
@@ -540,7 +1053,7 @@ export function StoryVideo({
                     likeness before export.
                   </p>
                   <fieldset disabled={!!dirty}>
-                    {video.settings.illustrationStyle === "cartoon" &&
+                    {video!.settings.illustrationStyle === "cartoon" &&
                       (state.data.avatars ?? [])
                         .filter((a) => !board.people.some((p) => p.id === a.id))
                         .map((a) => (
@@ -557,7 +1070,7 @@ export function StoryVideo({
                                     method: "POST",
                                     headers: {
                                       "x-voice-memo": "1",
-                                      "x-revision": String(video.revision),
+                                      "x-revision": String(video!.revision),
                                     },
                                   },
                                 );
@@ -631,54 +1144,212 @@ export function StoryVideo({
                     ))}
                     {board.people.length < 10 && reference()}
                   </fieldset>
-                </details>
-              )}
-              {style === "illustrated-memories" && missing > 0 && !active && (
-                <div>
-                  {jobs[0]?.idempotencyKey?.startsWith("batch.") &&
-                    jobs[0].state === "succeeded" &&
-                    jobs[0].revision + 1 === video.revision && (
-                      <p role="status">
-                        Some illustrations could not be generated. Finished
-                        scenes are saved. Check the remaining scenes before
-                        retrying.
-                      </p>
-                    )}
-                  <button
-                    type="button"
-                    className="btn primary"
-                    disabled={!!dirty}
-                    onClick={() => {
-                      if (
-                        confirm(
-                          "Generate " +
-                            missing +
-                            " missing " +
-                            (missing === 1 ? "illustration" : "illustrations") +
-                            " with OpenAI? Each uses one image request and sends that scene’s description and assigned reference images. Existing images stay unchanged.",
-                        )
-                      )
-                        void begin("generate");
-                    }}
-                  >
-                    {missing === board.scenes.length
-                      ? "Illustrate all scenes"
-                      : "Illustrate missing scenes"}{" "}
-                    ({missing})
-                  </button>
-                  {imageStatus("batch")}
+                </fieldset>
+              ) : (
+                style &&
+                !illustrated && (
                   <p className="note">
-                    Up to three at a time. Each group is saved together.
-                    Cancelling stops future groups. OpenAI may charge for
-                    requests already sent.
+                    People are drawn only in Illustrated memories videos.
                   </p>
-                </div>
+                )
               )}
-              {style === "illustrated-memories" && (
+              {nextButton("people")}
+            </>,
+          )}
+
+          {board &&
+            enabled &&
+            panel(
+              "scenes",
+              scene
+                ? "Scene " +
+                    sceneNumber +
+                    " · " +
+                    seconds(scene.startMs) +
+                    "–" +
+                    seconds(scene.endMs) +
+                    " s"
+                : "Scenes",
+              <>
+                <p className="note">
+                  Choose a scene under the preview to look at it.
+                </p>
+                <fieldset
+                  key={video!.id + video!.revision}
+                  disabled={busy || !!active}
+                >
+                  {board.scenes.map((s, i) => (
+                    <fieldset
+                      key={s.id}
+                      hidden={s.id !== scene?.id}
+                      disabled={!!dirty && dirty !== s.id}
+                    >
+                      <legend>
+                        Scene {i + 1} · {seconds(s.startMs)}–{seconds(s.endMs)}{" "}
+                        s
+                      </legend>
+                      {s.direction && (
+                        <p className="note">
+                          {s.direction.motion.replace("-", " ")} ·{" "}
+                          {s.direction.transition === "fade"
+                            ? "Fade in"
+                            : "Cut"}
+                        </p>
+                      )}
+                      <p className="note">{sceneText(s)}</p>
+                      <form
+                        onChange={() => setDirty(s.id)}
+                        onReset={() => setDirty(undefined)}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const fields = new FormData(e.currentTarget);
+                          void run(() =>
+                            edit.mutateAsync({
+                              ...target,
+                              change: {
+                                type: "scene",
+                                id: s.id,
+                                description: fields.get(
+                                  "description",
+                                ) as string,
+                                personIds: fields.getAll("people").map(String),
+                                crop: fields.has("x")
+                                  ? {
+                                      x: Number(fields.get("x")),
+                                      y: Number(fields.get("y")),
+                                    }
+                                  : undefined,
+                              },
+                            }),
+                          );
+                        }}
+                      >
+                        <label>
+                          Scene description
+                          <textarea
+                            required
+                            maxLength={2000}
+                            name="description"
+                            defaultValue={s.description}
+                          />
+                        </label>
+                        {board.people.map((p) => (
+                          <label key={p.id}>
+                            <input
+                              type="checkbox"
+                              name="people"
+                              value={p.id}
+                              defaultChecked={s.personIds.includes(p.id)}
+                            />{" "}
+                            Include {p.label}
+                          </label>
+                        ))}
+                        {((style === "scrapbook" &&
+                          video!.settings.aspect === "portrait") ||
+                          (illustrated &&
+                            video!.settings.templateVersion === "2")) &&
+                          s.assetIds.length > 0 &&
+                          (["x", "y"] as const).map((axis) => (
+                            <label key={axis}>
+                              {axis === "x" ? "Horizontal" : "Vertical"} crop{" "}
+                              <input
+                                type="range"
+                                min="0"
+                                max="100"
+                                name={axis}
+                                defaultValue={s.crop?.[axis] ?? 50}
+                              />
+                            </label>
+                          ))}
+                        {illustrated && s.assetIds.length > 0 && (
+                          <p className="note">
+                            Changing the description or people clears this
+                            picture until you illustrate it again.
+                          </p>
+                        )}
+                        {dirty === s.id && (
+                          <>
+                            <button className="btn">Save scene</button>
+                            <button type="reset" className="btn">
+                              Discard edits
+                            </button>
+                          </>
+                        )}
+                      </form>
+                      {illustrated && (
+                        <button
+                          className="btn"
+                          disabled={!!dirty}
+                          onClick={() => void begin("generate", s.id)}
+                        >
+                          {s.assetIds.length ? "Regenerate" : "Illustrate"}{" "}
+                          scene {i + 1}
+                        </button>
+                      )}
+                      {imageStatus(s.id)}
+                      {illustrated && !unlimitedImages && (
+                        <p className="note">Up to 4 tries per scene.</p>
+                      )}
+                      {style === "scrapbook" && (
+                        <>
+                          <label>
+                            Scene photo{" "}
+                            <input
+                              type="file"
+                              accept={accept}
+                              disabled={!!dirty}
+                              onChange={(e) =>
+                                upload(e.target.files?.[0], "photo", s.id)
+                              }
+                            />
+                          </label>
+                          {i > 0 && (
+                            <button
+                              className="btn"
+                              disabled={!!dirty}
+                              onClick={() =>
+                                void run(() =>
+                                  edit.mutateAsync({
+                                    ...target,
+                                    change: {
+                                      type: "swap",
+                                      id: s.id,
+                                      other: board.scenes[i - 1]!.id,
+                                    },
+                                  }),
+                                )
+                              }
+                            >
+                              Swap with previous photo
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </fieldset>
+                  ))}
+                </fieldset>
+                {nextButton("scenes")}
+              </>,
+            )}
+
+          {board &&
+            enabled &&
+            illustrated &&
+            panel(
+              "illustrate",
+              "Illustrate",
+              <fieldset
+                key={video!.id + video!.revision}
+                disabled={busy || !!active}
+              >
+                <p className="note">
+                  Nothing is drawn until you choose. {count - missing} of{" "}
+                  {count} scenes have a picture.
+                </p>
                 <StoryDescriptions
                   board={board}
                   target={target}
-                  initial={video.settings.creativeDirection}
+                  initial={video!.settings.creativeDirection}
                   disabled={!!dirty}
                   onReview={(review) =>
                     setDirty(review ? "descriptions" : undefined)
@@ -692,351 +1363,299 @@ export function StoryVideo({
                     )
                   }
                 />
-              )}
-              {board.reviewCaptions && (
-                <p role="status">
-                  Check the caption wording and timing against the recording
-                  before exporting. Your saved memo is unchanged.
-                </p>
-              )}
-              {style === "caption-story" && (
-                <fieldset disabled={!!dirty && dirty !== "appearance"}>
-                  <legend>Caption appearance</legend>
-                  <CaptionChoices
-                    board={board}
-                    onDirty={(changed) => {
-                      setDirty(changed ? "appearance" : undefined);
-                      if (changed) setPreview(false);
-                    }}
-                    onSave={(appearance) =>
-                      void run(() =>
-                        edit.mutateAsync({
-                          ...target,
-                          change: { type: "appearance", appearance },
-                        }),
-                      )
-                    }
-                  />
-                </fieldset>
-              )}
-              {board.scenes.map((s, i) => (
-                <fieldset key={s.id} disabled={!!dirty && dirty !== s.id}>
-                  <legend>
-                    Scene {i + 1} · {(s.startMs / 1000).toFixed(1)}–
-                    {(s.endMs / 1000).toFixed(1)} s
-                  </legend>
-                  {s.direction && (
-                    <p className="note">
-                      {s.direction.motion.replace("-", " ")} ·{" "}
-                      {s.direction.transition === "fade" ? "Fade in" : "Cut"}
-                    </p>
-                  )}
-                  <p className="note">
-                    {board.captions
-                      .filter(
-                        (c) => c.startMs >= s.startMs && c.startMs < s.endMs,
-                      )
-                      .map((c) => c.text)
-                      .join(" ")}
-                  </p>
-                  {s.assetIds[0] && (
-                    <img
-                      className="scene-image"
-                      src={base + "visual/" + s.assetIds[0]}
-                      alt={s.description}
-                    />
-                  )}
-                  <form
-                    onChange={() => setDirty(s.id)}
-                    onReset={() => setDirty(undefined)}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const fields = new FormData(e.currentTarget);
-                      void run(() =>
-                        edit.mutateAsync({
-                          ...target,
-                          change: {
-                            type: "scene",
-                            id: s.id,
-                            description: fields.get("description") as string,
-                            personIds: fields.getAll("people").map(String),
-                            crop: fields.has("x")
-                              ? {
-                                  x: Number(fields.get("x")),
-                                  y: Number(fields.get("y")),
-                                }
-                              : undefined,
-                          },
-                        }),
-                      );
-                    }}
-                  >
-                    <label>
-                      Scene description
-                      <textarea
-                        required
-                        maxLength={2000}
-                        name="description"
-                        defaultValue={s.description}
-                      />
-                    </label>
-                    {board.people.map((p) => (
-                      <label key={p.id}>
-                        <input
-                          type="checkbox"
-                          name="people"
-                          value={p.id}
-                          defaultChecked={s.personIds.includes(p.id)}
-                        />{" "}
-                        Include {p.label}
-                      </label>
-                    ))}
-                    {((style === "scrapbook" &&
-                      video.settings.aspect === "portrait") ||
-                      (style === "illustrated-memories" &&
-                        video.settings.templateVersion === "2")) &&
-                      s.assetIds.length > 0 &&
-                      (["x", "y"] as const).map((axis) => (
-                        <label key={axis}>
-                          {axis === "x" ? "Horizontal" : "Vertical"} crop{" "}
-                          <input
-                            type="range"
-                            min="0"
-                            max="100"
-                            name={axis}
-                            defaultValue={s.crop?.[axis] ?? 50}
-                          />
-                        </label>
-                      ))}
-                    {dirty === s.id && (
-                      <>
-                        <button className="btn">Save scene</button>
-                        <button type="reset" className="btn">
-                          Discard edits
-                        </button>
-                      </>
-                    )}
-                  </form>
-                  {style === "illustrated-memories" && (
-                    <button
-                      className="btn"
-                      disabled={!!dirty}
-                      onClick={() => void begin("generate", s.id)}
-                    >
-                      {s.assetIds.length ? "Regenerate" : "Illustrate"} scene{" "}
-                      {i + 1}
-                    </button>
-                  )}
-                  {imageStatus(s.id)}
-                  {style === "scrapbook" && (
-                    <>
-                      <label>
-                        Scene photo{" "}
-                        <input
-                          type="file"
-                          accept={accept}
-                          disabled={!!dirty}
-                          onChange={(e) =>
-                            upload(e.target.files?.[0], "photo", s.id)
-                          }
-                        />
-                      </label>
-                      {i > 0 && (
-                        <button
-                          className="btn"
-                          disabled={!!dirty}
-                          onClick={() =>
-                            void run(() =>
-                              edit.mutateAsync({
-                                ...target,
-                                change: {
-                                  type: "swap",
-                                  id: s.id,
-                                  other: board.scenes[i - 1]!.id,
-                                },
-                              }),
-                            )
-                          }
-                        >
-                          Swap with previous photo
-                        </button>
+                {missing > 0 && !active && (
+                  <div className="story-batch">
+                    {jobs[0]?.idempotencyKey?.startsWith("batch.") &&
+                      jobs[0].state === "succeeded" &&
+                      jobs[0].revision + 1 === video!.revision && (
+                        <p role="status">
+                          Some illustrations could not be generated. Finished
+                          scenes are saved. Check the remaining scenes before
+                          retrying.
+                        </p>
                       )}
-                    </>
-                  )}
-                </fieldset>
-              ))}
-              {complete && (
-                <fieldset className="story-export" disabled={!!dirty}>
-                  {audioUrl && (
+                    <p className="note">
+                      Up to three at a time. Each group is saved together.
+                      Cancelling stops future groups. OpenAI may charge for
+                      requests already sent.
+                    </p>
                     <button
-                      className="btn"
-                      onClick={() => setPreview(!preview)}
+                      type="button"
+                      className="btn primary story-main"
+                      disabled={!!dirty}
+                      onClick={() => {
+                        if (
+                          confirm(
+                            "Generate " +
+                              missing +
+                              " missing " +
+                              (missing === 1
+                                ? "illustration"
+                                : "illustrations") +
+                              " with OpenAI? Each uses one image request and sends that scene’s description and assigned reference images. Existing images stay unchanged.",
+                          )
+                        )
+                          void begin("generate");
+                      }}
                     >
-                      {preview ? "Close preview" : "Preview with captions"}
+                      {missing === board.scenes.length
+                        ? "Illustrate all scenes"
+                        : "Illustrate missing scenes"}{" "}
+                      ({missing})
                     </button>
-                  )}
-                  {preview && audioUrl && (
-                    <StoryPreview
-                      video={video}
-                      board={board}
-                      audioUrl={audioUrl}
-                    />
-                  )}
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void begin(
-                        "render",
-                        undefined,
-                        new FormData(e.currentTarget).has("reviewedCaptions")
-                          ? true
-                          : undefined,
-                      );
-                    }}
+                    {imageStatus("batch")}
+                  </div>
+                )}
+                {!missing && nextButton("illustrate")}
+              </fieldset>,
+            )}
+
+          {board &&
+            enabled &&
+            panel(
+              "captions",
+              "Captions",
+              <>
+                {board.reviewCaptions ? (
+                  <p role="status">
+                    Check the caption wording and timing against the recording
+                    before exporting. Your saved memo is unchanged.
+                  </p>
+                ) : (
+                  <p className="note">
+                    Timed from your original recording. Your saved memo is
+                    unchanged.
+                  </p>
+                )}
+                <ol className="story-captions">
+                  {board.captions.map((c, i) => (
+                    <li key={i}>
+                      <span className="mono">{seconds(c.startMs)} s</span>
+                      <span dir="auto">{c.text}</span>
+                    </li>
+                  ))}
+                </ol>
+                {board.reviewCaptions && captionCheck(false)}
+                {style === "caption-story" && (
+                  <fieldset
+                    disabled={
+                      busy || !!active || (!!dirty && dirty !== "appearance")
+                    }
                   >
-                    {board.reviewCaptions && (
-                      <label>
-                        <input
-                          name="reviewedCaptions"
-                          type="checkbox"
-                          required
-                        />{" "}
-                        I checked the timed captions against the recording.
-                      </label>
+                    <legend>Caption appearance</legend>
+                    <CaptionChoices
+                      key={video!.id + video!.revision}
+                      board={board}
+                      onDirty={(changed) => {
+                        setDirty(changed ? "appearance" : undefined);
+                        if (changed) setPreview(false);
+                      }}
+                      onSave={(appearance) =>
+                        void run(() =>
+                          edit.mutateAsync({
+                            ...target,
+                            change: { type: "appearance", appearance },
+                          }),
+                        )
+                      }
+                    />
+                  </fieldset>
+                )}
+                {nextButton("captions")}
+              </>,
+            )}
+
+          {video &&
+            panel(
+              "export",
+              exported ? "Video ready · Version " + video.revision : "Export",
+              <>
+                {board && enabled && complete && (
+                  <fieldset
+                    className="story-export"
+                    key={video.id + video.revision}
+                    disabled={busy || !!active || !!dirty}
+                  >
+                    {audioUrl && (
+                      <button
+                        type="button"
+                        className="btn"
+                        aria-pressed={preview}
+                        onClick={() => setPreview(!preview)}
+                      >
+                        {preview ? "Close preview" : "Preview with captions"}
+                      </button>
                     )}
-                    {board.people.length > 0 && (
-                      <label>
-                        <input type="checkbox" required /> I reviewed the
-                        illustrated likenesses.
-                      </label>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void begin(
+                          "render",
+                          undefined,
+                          new FormData(e.currentTarget).has("reviewedCaptions")
+                            ? true
+                            : undefined,
+                        );
+                      }}
+                    >
+                      {board.reviewCaptions && captionCheck(true)}
+                      {board.people.length > 0 && (
+                        <label>
+                          <input type="checkbox" required /> I reviewed the
+                          illustrated likenesses.
+                        </label>
+                      )}
+                      <button className="btn primary story-main">
+                        Export MP4
+                      </button>
+                    </form>
+                  </fieldset>
+                )}
+                {board && enabled && !complete && (
+                  <>
+                    <p className="note">
+                      Every scene needs a{" "}
+                      {style === "scrapbook" ? "photo" : "picture"} before you
+                      can make the video.
+                    </p>
+                    {!lock && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() =>
+                          go(illustrated ? "illustrate" : "scenes")
+                        }
+                      >
+                        Go to {illustrated ? "Illustrate" : "Scenes"}
+                      </button>
                     )}
-                    <button className="btn primary">Export MP4</button>
-                  </form>
-                </fieldset>
-              )}
-            </fieldset>
-          )}
-          {jobs
-            .filter((j) => j.output)
-            .map((j) => (
-              <details key={j.id} open={j.revision === video.revision}>
-                <summary>
-                  {j.revision === video.revision
-                    ? "Video ready"
-                    : "Earlier export"}{" "}
-                  · Version {j.revision}
-                </summary>
-                <video
-                  aria-label={"Export version " + j.revision}
-                  controls
-                  playsInline
-                  preload="none"
-                  src={base + "video/" + j.id}
-                />
-                <a
-                  className="btn"
-                  download
-                  href={base + "video/" + j.id + "?download"}
+                  </>
+                )}
+                {jobs
+                  .filter((j) => j.output)
+                  .map((j) => (
+                    <details key={j.id} open={j.revision === video.revision}>
+                      <summary>
+                        {j.revision === video.revision
+                          ? "Video ready"
+                          : "Earlier export"}{" "}
+                        · Version {j.revision}
+                      </summary>
+                      <video
+                        aria-label={"Export version " + j.revision}
+                        controls
+                        playsInline
+                        preload="none"
+                        src={base + "video/" + j.id}
+                      />
+                      <a
+                        className="btn"
+                        download
+                        href={base + "video/" + j.id + "?download"}
+                      >
+                        Download MP4
+                      </a>
+                      {state.data?.links.find((l) => l.job === j.id)
+                        ? state.data.links
+                            .filter((l) => l.job === j.id)
+                            .map((l) => (
+                              <div key={l.token}>
+                                <label>
+                                  Anyone with this link can download this
+                                  version
+                                  {l.expires
+                                    ? " until " +
+                                      new Date(l.expires).toLocaleString()
+                                    : " until you revoke it"}
+                                  .
+                                  <input
+                                    readOnly
+                                    onFocus={(e) => e.target.select()}
+                                    value={
+                                      new URL(
+                                        "/api/story/share/" + l.token,
+                                        window.location.origin,
+                                      ).href
+                                    }
+                                  />
+                                </label>
+                                <p>
+                                  Revoking stops new requests. Saved copies
+                                  cannot be recalled.
+                                </p>
+                                <button
+                                  className="btn"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void run(() => revoke.mutateAsync(j.id))
+                                  }
+                                >
+                                  Revoke link
+                                </button>
+                              </div>
+                            ))
+                        : enabled && (
+                            <details>
+                              <summary>Share this export</summary>
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  const days = Number(
+                                    new FormData(e.currentTarget).get("days"),
+                                  ) as 1 | 7 | 30 | 0;
+                                  void run(() =>
+                                    share.mutateAsync({
+                                      job: j.id,
+                                      days: days || null,
+                                      confirmed: true,
+                                    }),
+                                  );
+                                }}
+                              >
+                                <label>
+                                  Link expires{" "}
+                                  <select name="days" defaultValue="7">
+                                    <option value="1">After 1 day</option>
+                                    <option value="7">After 7 days</option>
+                                    <option value="30">After 30 days</option>
+                                    <option value="0">When I revoke it</option>
+                                  </select>
+                                </label>
+                                <label>
+                                  <input required type="checkbox" /> Anyone with
+                                  this link can hear the original voice and see
+                                  the selected visuals. Downloaded copies cannot
+                                  be revoked.
+                                </label>
+                                <button className="btn" disabled={busy}>
+                                  Create video link
+                                </button>
+                              </form>
+                            </details>
+                          )}
+                    </details>
+                  ))}
+                <button
+                  className="btn danger"
+                  disabled={busy || !!dirty}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        "Delete this video, all exports and uploaded photos? Shared links will stop working.",
+                      )
+                    )
+                      void run(async () => {
+                        await remove.mutateAsync(video.id);
+                        switchTo();
+                      });
+                  }}
                 >
-                  Download MP4
-                </a>
-                {state.data?.links.find((l) => l.job === j.id)
-                  ? state.data.links
-                      .filter((l) => l.job === j.id)
-                      .map((l) => (
-                        <div key={l.token}>
-                          <label>
-                            Anyone with this link can download this version
-                            {l.expires
-                              ? " until " + new Date(l.expires).toLocaleString()
-                              : " until you revoke it"}
-                            .
-                            <input
-                              readOnly
-                              onFocus={(e) => e.target.select()}
-                              value={
-                                new URL(
-                                  "/api/story/share/" + l.token,
-                                  window.location.origin,
-                                ).href
-                              }
-                            />
-                          </label>
-                          <p>
-                            Revoking stops new requests. Saved copies cannot be
-                            recalled.
-                          </p>
-                          <button
-                            className="btn"
-                            disabled={busy}
-                            onClick={() =>
-                              void run(() => revoke.mutateAsync(j.id))
-                            }
-                          >
-                            Revoke link
-                          </button>
-                        </div>
-                      ))
-                  : enabled && (
-                      <details>
-                        <summary>Share this export</summary>
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            const days = Number(
-                              new FormData(e.currentTarget).get("days"),
-                            ) as 1 | 7 | 30 | 0;
-                            void run(() =>
-                              share.mutateAsync({
-                                job: j.id,
-                                days: days || null,
-                                confirmed: true,
-                              }),
-                            );
-                          }}
-                        >
-                          <label>
-                            Link expires{" "}
-                            <select name="days" defaultValue="7">
-                              <option value="1">After 1 day</option>
-                              <option value="7">After 7 days</option>
-                              <option value="30">After 30 days</option>
-                              <option value="0">When I revoke it</option>
-                            </select>
-                          </label>
-                          <label>
-                            <input required type="checkbox" /> Anyone with this
-                            link can hear the original voice and see the
-                            selected visuals. Downloaded copies cannot be
-                            revoked.
-                          </label>
-                          <button className="btn" disabled={busy}>
-                            Create video link
-                          </button>
-                        </form>
-                      </details>
-                    )}
-              </details>
-            ))}
-          <button
-            className="btn"
-            disabled={busy || !!dirty}
-            onClick={() => {
-              if (
-                confirm(
-                  "Delete this video, all exports and uploaded photos? Shared links will stop working.",
-                )
-              )
-                void run(async () => {
-                  await remove.mutateAsync(video.id);
-                  switchTo();
-                });
-            }}
-          >
-            Delete video
-          </button>
-        </>
-      )}
+                  Delete video
+                </button>
+              </>,
+            )}
+        </div>
+      </div>
     </section>
   );
 }

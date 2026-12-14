@@ -218,3 +218,135 @@ it("shows a failed image request beside its scene and reflects the current accou
   expect(render()).not.toContain("30 daily images");
   state.data = null;
 });
+
+const tab = (html: string, step: string) =>
+  html.match(
+    new RegExp(`<button[^>]*role="tab"[^>]*tab-${step}"[^>]*>`),
+  )?.[0] ?? "";
+const panel = (html: string, step: string) =>
+  html.match(
+    new RegExp(`<div role="tabpanel"[^>]*panel-${step}"[^>]*>`),
+  )?.[0] ?? "";
+const shown = (html: string, step: string) =>
+  tab(html, step).includes('aria-selected="true"') &&
+  !panel(html, step).includes("hidden");
+
+it("splits creation into six steps and opens the first one still to do", () => {
+  const scene = (id: string, assetIds: string[]) => ({
+    id,
+    description: "Garden",
+    startMs: 0,
+    endMs: 1000,
+    assetIds,
+    personIds: [],
+  });
+  const data = {
+    enabled: true,
+    ids: ["v"],
+    links: [],
+    jobs: [] as unknown[],
+    video: {
+      id: "v",
+      revision: 1,
+      settings: { style: "illustrated-memories", aspect: "portrait" },
+    },
+    board: {
+      people: [],
+      captions: [{ text: "A line", startMs: 0, endMs: 1000 }],
+      scenes: [scene("a", ["img"]), scene("b", [])],
+    } as Record<string, unknown>,
+  };
+  state.data = data;
+  let html = render();
+  expect(html).toContain('role="tablist"');
+  for (const step of [
+    "setup",
+    "people",
+    "scenes",
+    "illustrate",
+    "captions",
+    "export",
+  ])
+    expect(tab(html, step)).not.toBe("");
+  expect(shown(html, "illustrate")).toBe(true);
+  expect(shown(html, "setup")).toBe(false);
+  expect(panel(html, "setup")).toContain("hidden");
+  expect(panel(html, "illustrate")).toContain('tabindex="-1"');
+  expect(html).toContain('aria-label="Scene 2, no picture yet"');
+  expect(html).toMatch(/aria-pressed="true"[^>]*aria-label="Scene 2/);
+  expect(tab(html, "export")).not.toContain("disabled");
+
+  data.board.scenes = [scene("a", ["img"]), scene("b", ["img2"])];
+  data.board.reviewCaptions = true;
+  html = render();
+  expect(shown(html, "captions")).toBe(true);
+  expect(
+    html.match(/I checked the timed captions against the recording/g),
+  ).toHaveLength(2);
+
+  data.board.reviewCaptions = undefined;
+  expect(shown(render(), "export")).toBe(true);
+
+  data.jobs = [
+    {
+      id: "job",
+      phase: "generate",
+      state: "running",
+      revision: 1,
+      idempotencyKey: "batch.2.synthetic",
+    },
+  ];
+  data.board.scenes = [scene("a", ["img"]), scene("b", [])];
+  html = render();
+  expect(shown(html, "illustrate")).toBe(true);
+  for (const step of ["setup", "people", "scenes", "captions", "export"])
+    expect(tab(html, step)).toContain("disabled");
+  expect(html).toContain("Other steps open when this job finishes.");
+
+  data.jobs = [{ id: "r", phase: "render", state: "queued", revision: 1 }];
+  data.board.scenes = [scene("a", ["img"]), scene("b", ["img2"])];
+  html = render();
+  expect(shown(html, "export")).toBe(true);
+  expect(tab(html, "illustrate")).toContain("disabled");
+
+  data.video.settings.style = "scrapbook";
+  data.jobs = [];
+  data.board.scenes = [scene("a", [])];
+  html = render();
+  expect(shown(html, "scenes")).toBe(true);
+  expect(tab(html, "illustrate")).toContain("disabled");
+  expect(html).toContain("Scene photo");
+  state.data = null;
+});
+
+it("sets up a new video with labelled choices and keeps the three-minute limit", () => {
+  state.data = {
+    enabled: true,
+    ids: [],
+    links: [],
+    jobs: [],
+    video: null,
+    board: null,
+  };
+  const html = render();
+  expect(shown(html, "setup")).toBe(true);
+  for (const step of ["scenes", "illustrate", "captions", "export"])
+    expect(tab(html, step)).toContain("disabled");
+  expect(html).toMatch(
+    /role="radio" aria-checked="true"[^>]*><strong>Illustrated memories/,
+  );
+  expect(html).toMatch(/role="radio" aria-checked="false"[^>]*>Cartoon/);
+  expect(html).toContain('name="style" value="illustrated-memories"');
+  expect(html).toContain('name="aspect" value="portrait"');
+  expect(html).toContain("Plan scenes");
+  const long = renderToStaticMarkup(
+    createElement(StoryVideo, {
+      memoId: "memo",
+      audioUrl: "/audio",
+      durationMs: 250000,
+    }),
+  );
+  expect(long).toContain("This memo is 4:10");
+  expect(long).not.toContain("Plan scenes");
+  state.data = null;
+});
