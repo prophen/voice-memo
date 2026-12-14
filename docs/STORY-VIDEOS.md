@@ -133,3 +133,11 @@ Apply migration 011 before releasing the batch controls. The new ledger counts b
 The renderer fetches up to three distinct scene images concurrently. It limits peak bitrate in the first encoding pass using the duration and 64 MiB upload budget. Oversized outputs still get a second pass. The owner sees renderer progress during export, capped at 99% until the private MP4 is stored and the application confirms completion.
 
 Deploy the app before the updated renderer. On completion the renderer sends the job ID to the authenticated dispatcher, which rechecks the private result. Only the matching deferred render can be claimed early. Scheduled checks recover dropped callbacks. Progress reads never start jobs.
+
+### Cartoon avatars
+
+For a new Illustrated Memories project, choose **Cartoon · expressive 2D** under Illustration style. Existing projects and new projects without an explicit cartoon choice retain painted gouache. Creative direction still controls how literally the scenes follow the recording.
+
+In **People and character sheets**, upload a private sheet with multiple angles and expressions of one character. Use one person entry per character. Assign it to individual scenes or include it in all unillustrated scenes, then deselect any scenes where the character should stay off screen. The assignment alone does not generate images. Try a single scene before using the batch action.
+
+The planner and description editor use the cartoon skill without receiving the sheet. Each assigned image request includes the same normalized references grouped by character, with instructions to draw each character once. Independent generations can vary. Check facial features, clothing and accessories before export. Reference files stay out of previews, exports and share links.

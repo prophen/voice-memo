@@ -21,6 +21,7 @@ export const settings = z.strictObject({
   style: z.enum(["illustrated-memories", "caption-story", "scrapbook"]),
   aspect: z.enum(["portrait", "landscape"]),
   creativeDirection: creativeDirection.optional(),
+  illustrationStyle: z.literal("cartoon").optional(),
   skillVersion: key,
   templateVersion: key,
   plannerModel: key,

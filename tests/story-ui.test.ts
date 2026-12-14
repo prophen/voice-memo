@@ -54,6 +54,21 @@ it("shows private review, pending work and previous exports without offering an 
   expect(render()).toContain("Earlier export");
   expect(render()).toContain("Improve descriptions");
   expect(render()).toContain("Cinematic");
+  expect(render()).toContain("Cartoon · expressive 2D");
+  state.data = {
+    ...data,
+    video: {
+      ...video,
+      settings: { ...video.settings, illustrationStyle: "cartoon" },
+    },
+    board: {
+      ...data.board,
+      people: [{ id: "actor", label: "Alex", referenceIds: ["ref"] }],
+    },
+  };
+  expect(render()).toContain("Include Alex in all unillustrated scenes");
+  expect(render()).toContain("For a consistent avatar");
+  state.data = data;
   expect(render()).not.toContain("Export MP4");
   expect(render()).toContain("I have permission");
   expect(render()).toContain("Illustrate all scenes");

@@ -31,3 +31,32 @@ it("rejects remote URLs, provider refusal and too many references", async () => 
     ),
   ).rejects.toThrow("five");
 });
+
+it("keeps character sheet views grouped by person and separates cartoon from painted prompts", async () => {
+  images.edit.mockResolvedValueOnce({ data: [{ b64_json: "AQID" }] });
+  await paintScene(
+    "At the window",
+    "portrait",
+    [1, 2, 3].map((n) => new Uint8Array([n])),
+    "2",
+    "cartoon",
+    [2, 1],
+  );
+  const { image, prompt } = images.edit.mock.calls.at(-1)![0] as {
+    image: File[];
+    prompt: string;
+  };
+  expect(prompt).toContain("ONE character");
+  expect(prompt).toContain("[2,1]");
+  expect(prompt).not.toContain("gouache");
+  expect(
+    await Promise.all(
+      image.map(async (f) => new Uint8Array(await f.arrayBuffer())[0]),
+    ),
+  ).toEqual([1, 2, 3]);
+  images.generate.mockResolvedValueOnce({ data: [{ b64_json: "AQID" }] });
+  await paintScene("At the window", "portrait", []);
+  expect(
+    (images.generate.mock.calls.at(-1)![0] as { prompt: string }).prompt,
+  ).toContain("gouache");
+});

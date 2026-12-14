@@ -45,6 +45,7 @@ const target = z.object({
 });
 const scene = storyboard.shape.scenes.element;
 const change = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("assignMissing"), personId: z.uuid() }),
   z.object({
     type: z.literal("descriptions"),
     scenes: z
@@ -161,14 +162,24 @@ export const storiesRouter = createTRPCRouter({
   create: enabled
     .input(
       settings
-        .pick({ style: true, aspect: true, creativeDirection: true })
+        .pick({
+          style: true,
+          aspect: true,
+          creativeDirection: true,
+          illustrationStyle: true,
+        })
         .extend({ memoId: z.uuid(), requestId: z.uuid() }),
     )
     .mutation(async ({ ctx, input }) => {
       const store = storyVideos(ctx.user.id);
       const video = await store.create(
         input.memoId,
-        storySettings(input.style, input.aspect, input.creativeDirection),
+        storySettings(
+          input.style,
+          input.aspect,
+          input.creativeDirection,
+          input.illustrationStyle,
+        ),
         input.requestId,
       );
       if (!video)
@@ -265,7 +276,24 @@ export const storiesRouter = createTRPCRouter({
       const board = await store.load(video.id, video.revision);
       if (!board) conflict();
       const edit = input.change;
-      if (edit.type === "descriptions") {
+      if (edit.type === "assignMissing") {
+        if (
+          video.settings.style !== "illustrated-memories" ||
+          !board.people.some(
+            (p) => p.id === edit.personId && p.permissionConfirmed,
+          )
+        )
+          conflict();
+        const missing = board.scenes.filter(
+          (s) => !s.assetIds.length && !s.personIds.includes(edit.personId),
+        );
+        if (!missing.length) conflict();
+        for (const s of missing) {
+          s.personIds.push(edit.personId);
+          if (selectedReferences(board, s.id).length > 5)
+            conflict("Choose up to five reference images per scene.");
+        }
+      } else if (edit.type === "descriptions") {
         if (
           video.settings.style !== "illustrated-memories" ||
           new Set(edit.scenes.map((s) => s.id)).size !== edit.scenes.length

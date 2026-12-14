@@ -100,6 +100,8 @@ const outbound = async (request) => {
       const inputs=[...form.values()].filter(item=>typeof item!=='string');
       assert.equal(inputs.length,1);
       assert.equal(await inputs[0].text(),'synthetic-image');
+      assert.match(form.get('prompt'),/ONE character/);
+      assert.doesNotMatch(form.get('prompt'),/gouache|Alex/);
       const call=++imageCalls;
       imagePeak=Math.max(imagePeak,++imageActive);
       await new Promise(resolve=>setTimeout(resolve,100));
@@ -117,6 +119,10 @@ const outbound = async (request) => {
         assert.doesNotMatch(body.input,/Alex|referenceIds/);
       }
       const illustrated=body.text.format.schema.properties.scenes.items.properties.description;
+      if(illustrated){
+        assert.match(body.instructions,/2D character cartoon/);
+        assert.doesNotMatch(body.instructions,/gouache/);
+      }
       const text=JSON.stringify({scenes:[rewrite?{index:0,description:'Sunlight over market stalls'}:{firstCaption:0,focusCaption:badPlan?99:0,shot:'Wide view',direction:{motion:'pull-back',transition:'cut'},...(illustrated?{description:'A quiet market at dawn'}:{})}]});
       return json({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text,annotations:[]}]}],usage:{input_tokens:120,output_tokens:30}});
     }
@@ -292,7 +298,7 @@ try {
   assert.equal((await rpc('stories.remove',recovery,true)).status,200);
   const illustrated=randomUUID();
   const person=randomUUID();
-  assert.equal((await rpc('stories.create',{...creation,requestId:illustrated,style:'illustrated-memories'},true)).status,200);
+  assert.equal((await rpc('stories.create',{...creation,requestId:illustrated,style:'illustrated-memories',illustrationStyle:'cartoon'},true)).status,200);
   await advance();
   const firstScene=(await storyState()).board.scenes[0];
   assert.equal(firstScene.description,'A quiet market at dawn');
@@ -324,11 +330,20 @@ try {
   // Seed a seven-scene board including one existing illustration.
   const multi=structuredClone(generated.board);
   multi.scenes=Array.from({length:7},(_,i)=>({
-    ...multi.scenes[0],id:i?randomUUID():firstScene.id,assetIds:i?[]:multi.scenes[0].assetIds,
+    ...multi.scenes[0],personIds:i?[]:[person],id:i?randomUUID():firstScene.id,assetIds:i?[]:multi.scenes[0].assetIds,
     startMs:i*140,endMs:i===6?1000:(i+1)*140,
   }));
   db.prepare('INSERT INTO story_revisions(project_id,revision,storyboard_json) VALUES(?,6,?)').run(illustrated,JSON.stringify(multi));
-  const batch={projectId:illustrated,revision:6,phase:'generate',missingOnly:true,requestId:randomUUID()};
+  const assign={projectId:illustrated,revision:6,change:{type:'assignMissing',personId:person}};
+  assert.equal((await rpc('stories.edit',assign,true,false)).status,401);
+  assert.equal((await rpc('stories.edit',{...assign,change:{...assign.change,personId:randomUUID()}},true)).status,409);
+  assert.equal((await rpc('stories.edit',assign,true)).status,200);
+  const assigned=await storyState();
+  assert.equal(assigned.video.settings.illustrationStyle,'cartoon');
+  assert.deepEqual(assigned.board.scenes[0],multi.scenes[0]);
+  for(const scene of assigned.board.scenes)assert.deepEqual(scene.personIds,[person]);
+  assert.equal((await rpc('stories.edit',assign,true)).status,409);
+  const batch={projectId:illustrated,revision:7,phase:'generate',missingOnly:true,requestId:randomUUID()};
   assert.equal((await rpc('stories.start',batch,true,false)).status,401);
   assert.equal((await rpc('stories.start',{...batch,sceneId:firstScene.id},true)).status,409);
   const queuedBatch=await rpc('stories.start',batch,true);
@@ -337,7 +352,7 @@ try {
   await advance();
   const half=await storyState();
   assert.equal(half.jobs[0].state,'queued',JSON.stringify(half.jobs[0]));
-  assert.equal(half.video.revision,7);
+  assert.equal(half.video.revision,8);
   assert.equal(half.board.scenes.filter(s=>s.assetIds.length).length,4);
   assert.deepEqual(half.board.scenes[0],multi.scenes[0]);
   assert.equal(imagePeak,3);
@@ -346,18 +361,18 @@ try {
   await advance();
   assert.equal(imageCalls,4);
   failImage=6;
-  assert.equal((await rpc('stories.start',{...batch,revision:7,requestId:randomUUID()},true)).status,200);
+  assert.equal((await rpc('stories.start',{...batch,revision:8,requestId:randomUUID()},true)).status,200);
   await advance();
   const partial=await storyState();
   assert.equal(partial.board.scenes.filter(s=>s.assetIds.length).length,6);
   assert.equal(imageCalls,7);
-  assert.equal((await rpc('stories.start',{...batch,revision:8,requestId:randomUUID()},true)).status,200);
+  assert.equal((await rpc('stories.start',{...batch,revision:9,requestId:randomUUID()},true)).status,200);
   await advance();
   const full=await storyState();
   assert.equal(full.board.scenes.filter(s=>s.assetIds.length).length,7);
   assert.equal(imageCalls,8);
-  assert.equal((await rpc('stories.start',{...batch,revision:9,requestId:randomUUID()},true)).status,409);
-  assert.equal((await photoUpload(9,{'x-permission':'yes','x-replace':reference})).status,204);
+  assert.equal((await rpc('stories.start',{...batch,revision:10,requestId:randomUUID()},true)).status,409);
+  assert.equal((await photoUpload(10,{'x-permission':'yes','x-replace':reference})).status,204);
   assert.equal((await dispatch(referencePath+reference,{headers:{cookie}})).status,404);
   assert.deepEqual((await storyState()).board.scenes[0].assetIds,[]);
   await advance();

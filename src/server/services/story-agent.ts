@@ -17,12 +17,16 @@ export function storySettings(
   style: Settings["style"],
   aspect: Settings["aspect"],
   creativeDirection: CreativeDirection = "cinematic",
+  illustrationStyle?: Settings["illustrationStyle"],
 ) {
   return settings.parse({
     version: 1,
     style,
     aspect,
-    ...(style === "illustrated-memories" && { creativeDirection }),
+    ...(style === "illustrated-memories" && {
+      creativeDirection,
+      illustrationStyle,
+    }),
     skillVersion: "2",
     templateVersion: "2",
     plannerModel: "gpt-4.1-mini-2025-04-14",
@@ -119,7 +123,7 @@ export async function suggestDescriptions(
     tools: [],
     max_output_tokens: 5000,
     instructions: [
-      versions["2"]["illustrated-memories"],
+      versions["2"][config.illustrationStyle ?? "illustrated-memories"],
       artDirection(mode),
       "Improve exactly one description per supplied scene in index order. Preserve deliberate user details and framing in the prior descriptions where consistent with the narration. Figure numbers describe continuity only. Never print the numbers. Keep time boundaries unchanged.",
     ].join("\n"),
@@ -222,7 +226,9 @@ export async function planStory(
     tools: [],
     max_output_tokens: illustrated ? 5000 : 3000,
     instructions: [
-      versions[version][config.style],
+      illustrated && config.illustrationStyle === "cartoon"
+        ? versions["2"].cartoon
+        : versions[version][config.style],
       ...(illustrated
         ? [artDirection(config.creativeDirection ?? "cinematic")]
         : []),

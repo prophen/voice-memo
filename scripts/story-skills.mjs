@@ -4,7 +4,7 @@ const styles = ["illustrated-memories", "caption-story", "scrapbook"];
 const bundles = ["1", "2"].map((version) =>
   [
     '  "' + version + '": {',
-    ...styles.map(
+    ...(version === "2" ? [...styles, "cartoon"] : styles).map(
       (key) =>
         `    "${key}": ${JSON.stringify(readFileSync(new URL(key + "/v" + version + "/SKILL.md", root), "utf8").trim())},`,
     ),

@@ -258,15 +258,15 @@ export function StoryVideo({
           </label>
         )}
         <label>
-          {replace ? "Replacement photo" : "Reference photo"}{" "}
+          {replace ? "Replacement image" : "Photo or character sheet"}{" "}
           <input type="file" name="photo" accept={accept} required />
         </label>
         <label>
-          <input type="checkbox" required /> I have permission to use this photo
+          <input type="checkbox" required /> I have permission to use this image
           and send it to OpenAI for illustration.
         </label>
         <button className="btn">
-          {replace ? "Replace photo" : "Add photo"}
+          {replace ? "Replace image" : "Add reference"}
         </button>
       </form>
     );
@@ -293,6 +293,10 @@ export function StoryVideo({
                     memoId,
                     requestId: crypto.randomUUID(),
                     style: data.get("style") as keyof typeof styles,
+                    illustrationStyle:
+                      data.get("illustrationStyle") === "cartoon"
+                        ? "cartoon"
+                        : undefined,
                     creativeDirection:
                       (data.get(
                         "creativeDirection",
@@ -317,7 +321,18 @@ export function StoryVideo({
                 ))}
               </select>
             </label>
-            {creationStyle === "illustrated-memories" && <DirectionChoice />}
+            {creationStyle === "illustrated-memories" && (
+              <>
+                <label>
+                  Illustration style{" "}
+                  <select name="illustrationStyle">
+                    <option value="gouache">Painted gouache</option>
+                    <option value="cartoon">Cartoon · expressive 2D</option>
+                  </select>
+                </label>
+                <DirectionChoice />
+              </>
+            )}
             <label>
               Format{" "}
               <select name="aspect">
@@ -354,8 +369,10 @@ export function StoryVideo({
             </label>
           )}
           <h3>
-            {styles[video.settings.style]} · {video.settings.aspect} · Version{" "}
-            {video.revision}
+            {video.settings.illustrationStyle === "cartoon"
+              ? "Cartoon"
+              : styles[video.settings.style]}{" "}
+            · {video.settings.aspect} · Version {video.revision}
           </h3>
           {active ? (
             <div role="status">
@@ -457,6 +474,93 @@ export function StoryVideo({
               key={video.id + video.revision}
               disabled={busy || !!active}
             >
+              {style === "illustrated-memories" && (
+                <details
+                  open={
+                    video.settings.illustrationStyle === "cartoon" && !!missing
+                  }
+                >
+                  <summary>People and character sheets · optional</summary>
+                  {video.settings.illustrationStyle === "cartoon" && (
+                    <p>
+                      For a consistent avatar, reuse one sheet with front, side
+                      and three-quarter views. Include it wherever the character
+                      appears. Try one scene first to check the likeness before
+                      illustrating the rest.
+                    </p>
+                  )}
+                  <p>
+                    Use a photo or a character sheet with several views of one
+                    person. Private references guide the illustration only in
+                    scenes you select. They stay out of the video. Use JPEG, PNG
+                    or WebP up to 8 MB. Choose up to five images per scene.
+                    Changing references clears affected illustrations. Older
+                    exports still contain their original artwork. Review each
+                    likeness before export.
+                  </p>
+                  <fieldset disabled={!!dirty}>
+                    {board.people.map((p) => (
+                      <details key={p.id}>
+                        <summary>{p.label}</summary>
+                        {board.scenes.some(
+                          (s) =>
+                            !s.assetIds.length && !s.personIds.includes(p.id),
+                        ) && (
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() =>
+                              void run(() =>
+                                edit.mutateAsync({
+                                  ...target,
+                                  change: {
+                                    type: "assignMissing",
+                                    personId: p.id,
+                                  },
+                                }),
+                              )
+                            }
+                          >
+                            Include {p.label} in all unillustrated scenes
+                          </button>
+                        )}
+                        {p.referenceIds.map((ref) => (
+                          <div key={ref}>
+                            <img
+                              alt={p.label + " reference"}
+                              width="100"
+                              src={base + "reference/" + ref}
+                            />
+                            <button
+                              className="btn"
+                              onClick={() =>
+                                void run(() =>
+                                  edit.mutateAsync({
+                                    ...target,
+                                    change: {
+                                      type: "remove",
+                                      personId: p.id,
+                                      referenceId: ref,
+                                    },
+                                  }),
+                                )
+                              }
+                            >
+                              Remove reference
+                            </button>
+                            <details>
+                              <summary>Replace image</summary>
+                              {reference(p, ref)}
+                            </details>
+                          </div>
+                        ))}
+                        {p.referenceIds.length < 5 && reference(p)}
+                      </details>
+                    ))}
+                    {board.people.length < 10 && reference()}
+                  </fieldset>
+                </details>
+              )}
               {style === "illustrated-memories" && missing > 0 && !active && (
                 <div>
                   {jobs[0]?.idempotencyKey?.startsWith("batch.") &&
@@ -479,7 +583,7 @@ export function StoryVideo({
                             missing +
                             " missing " +
                             (missing === 1 ? "illustration" : "illustrations") +
-                            " with OpenAI? Each uses one image request and sends that scene’s description and assigned reference photos. Existing images stay unchanged.",
+                            " with OpenAI? Each uses one image request and sends that scene’s description and assigned reference images. Existing images stay unchanged.",
                         )
                       )
                         void begin("generate");
@@ -522,58 +626,6 @@ export function StoryVideo({
                   the wording in each scene before exporting. Your memo is
                   unchanged.
                 </p>
-              )}
-              {style === "illustrated-memories" && (
-                <details>
-                  <summary>People in this story · optional</summary>
-                  <p>
-                    Private references guide the illustration only in scenes you
-                    select. They stay out of the video. Use JPEG, PNG or WebP up
-                    to 8 MB. Choose up to five photos per scene. Changing
-                    references clears affected illustrations. Older exports
-                    still contain their original artwork. Review each likeness
-                    before export.
-                  </p>
-                  <fieldset disabled={!!dirty}>
-                    {board.people.map((p) => (
-                      <details key={p.id}>
-                        <summary>{p.label}</summary>
-                        {p.referenceIds.map((ref) => (
-                          <div key={ref}>
-                            <img
-                              alt={p.label + " reference"}
-                              width="100"
-                              src={base + "reference/" + ref}
-                            />
-                            <button
-                              className="btn"
-                              onClick={() =>
-                                void run(() =>
-                                  edit.mutateAsync({
-                                    ...target,
-                                    change: {
-                                      type: "remove",
-                                      personId: p.id,
-                                      referenceId: ref,
-                                    },
-                                  }),
-                                )
-                              }
-                            >
-                              Remove photo
-                            </button>
-                            <details>
-                              <summary>Replace photo</summary>
-                              {reference(p, ref)}
-                            </details>
-                          </div>
-                        ))}
-                        {p.referenceIds.length < 5 && reference(p)}
-                      </details>
-                    ))}
-                    {board.people.length < 10 && reference()}
-                  </fieldset>
-                </details>
               )}
               {style === "caption-story" && (
                 <fieldset disabled={!!dirty && dirty !== "appearance"}>
