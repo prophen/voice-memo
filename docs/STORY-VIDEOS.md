@@ -53,6 +53,19 @@ Follow AGENTS.md and docs/EDGE-MIGRATION.md for release: validate, commit, push,
 Automatic highlights/audio cuts, synthetic narration or voice cloning, generated motion footage, arbitrary uploaded executable skills, full timeline editing, and native iOS video creation.
 
 
+## Creation UI redesign (proposed)
+
+Status: design proposal, not built. The [design canvas](https://claude.ai/artifact/W7owxtbeGiRwnFKkwjcyfW) (sections C and D) splits today's single story panel into steps, using the Thoughtjar tokens in `src/styles/globals.css` in light and dark. It changes layout only: each step uses the existing `stories` routes and limits.
+
+- Steps: Setup, People, Scenes, Illustrate, Captions, Export. On mobile, a horizontal dial of step names sits at the bottom and the preview fills the screen. From about 1024px wide, the steps become a vertical tab list (arrow keys or 1–6), the preview sits in the middle with the scene row under it, and the current step's settings are in a right-hand panel.
+- Setup: style, illustration look, creative direction and shape, then Plan scenes. These stay fixed for the video.
+- People: the owner adds people from a photo or My Avatars, with permission. The planner still never names or assigns people.
+- Scenes: description, who is in the scene, crop, and Regenerate with tries left. Changing the description or people clears the picture, as `changedScenes` does now.
+- Illustrate: the explicit, confirmed batch, its progress, and Improve descriptions.
+- Captions: the timed-caption check. Caption story also chooses its font and palette here.
+- Export: preview, the caption and likeness checks, Export MP4, then versions, expiring links, revocation and Delete video.
+- Proposal only: choosing a 3-minute part of a longer memo. Recordings over 180 seconds are still rejected.
+
 ## Contract and persistence milestone (#18)
 
 Migration 005 adds video tables and triggers without backfilling memos or copying audio. Apply it through the existing migration runner before enabling video callers. The server binds `storyVideos(ownerId)` to the authenticated account. Keep these operations internal until the authenticated workflow is connected. Never pass a private storyboard, asset inventory, or job record to a public share.
