@@ -113,6 +113,8 @@ const outbound = async (request) => {
         return json({data:[{b64_json:'AQID'}]});
       }
       assert.match(form.get('prompt'),/avoid stock shorthand/);
+      assert.match(form.get('prompt'),/to the bottom edge/);
+      assert.doesNotMatch(form.get('prompt'),/lower quarter.*for captions/i);
       assert.match(form.get('prompt'),/ONE character/);
       assert.doesNotMatch(form.get('prompt'),/gouache|Alex/);
       const call=++imageCalls;
@@ -135,6 +137,8 @@ const outbound = async (request) => {
       assert.match(body.instructions,/compare neighboring scenes/);
       if(illustrated){
         assert.match(body.instructions,/avoid stock shorthand/);
+        assert.match(body.instructions,/Omit caption placement/);
+        assert.doesNotMatch(body.instructions,/lower quarter.*for captions/i);
         assert.match(body.instructions,/2D character cartoon/);
         assert.doesNotMatch(body.instructions,/gouache/);
       }

@@ -180,6 +180,9 @@ it("writes illustration briefs from the whole transcript in the planning call", 
   const instructions = parse.mock.calls.at(-1)![0].instructions;
   expect(instructions).toContain(sequenceDirection);
   expect(instructions).toContain("avoid stock shorthand");
+  expect(instructions).toContain("all four edges");
+  expect(instructions).toContain("Omit caption placement");
+  expect(instructions).not.toMatch(/lower quarter.*for captions/i);
   expect(instructions).not.toContain("Alternate wide establishing views");
   expect(parse.mock.calls.at(-1)?.[0].instructions).toContain(
     "Avoid symbolism",
@@ -223,6 +226,9 @@ it("maps suggestions to the original scenes and rejects missing or reordered res
   expect(request.instructions).toContain(sequenceDirection);
   expect(request.instructions).toContain("Preserve deliberate user details");
   expect(request.instructions).toContain("avoid stock shorthand");
+  expect(request.instructions).toContain("all four edges");
+  expect(request.instructions).toContain("Omit caption placement");
+  expect(request.instructions).not.toMatch(/lower quarter.*for captions/i);
   expect(request.input).not.toContain(board.scenes[0]!.id);
   expect(request.input).toContain("run code");
   expect(request.instructions).not.toContain("run code");

@@ -74,6 +74,10 @@ it.each([undefined, "cartoon"] as const)(
     };
     expect(prompt).toContain("Keep imagery explicitly present");
     expect(prompt).toContain("avoid stock shorthand");
+    expect(prompt).toContain("all four edges");
+    expect(prompt).toContain("to the bottom edge");
+    expect(prompt).toContain("No blank strips");
+    expect(prompt).not.toMatch(/lower quarter.*for captions/i);
     expect(prompt).toContain(JSON.stringify({ description }));
     expect(prompt).not.toContain("Alternate wide establishing views");
   },

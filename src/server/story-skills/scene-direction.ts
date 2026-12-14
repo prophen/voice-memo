@@ -14,7 +14,7 @@ const visualDirection = [
 export function illustrationDirection(cartoon: boolean) {
   return [
     cartoon ? versions["3"].cartoon : versions["3"]["illustrated-memories"],
-    "Draw a single edge-to-edge scene. Keep the lower quarter clear for captions. No panels, borders, lettering or logos. Keep character proportions, clothing, hairstyle and accessories consistent. Never infer identity or invent personal traits from speech.",
+    "Draw a single edge-to-edge scene. Extend the illustration to all four edges. Continue the scenery, surfaces, colors and textures naturally through the foreground to the bottom edge. Keep faces and key actions above the bottom quarter while fully illustrating the area beneath them. No blank strips, solid-color bands, reserved text areas, panels, borders, lettering or logos. Keep character proportions, clothing, hairstyle and accessories consistent. Never infer identity or invent personal traits from speech.",
     visualDirection,
   ].join("\n");
 }
