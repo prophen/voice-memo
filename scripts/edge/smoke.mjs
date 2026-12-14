@@ -102,7 +102,10 @@ const outbound = async (request) => {
       const inputs=[...form.values()].filter(item=>typeof item!=='string');
       assert.equal(inputs.length,1);
       assert.equal(await inputs[0].text(),'synthetic-image');
+      assert.match(form.get('prompt'),/four heads tall/);
+      assert.match(form.get('prompt'),/one crisp cel shadow/);
       if(form.get('prompt').includes('turnaround sheet')){
+        assert.doesNotMatch(form.get('prompt'),/single edge-to-edge scene/);
         assert.equal(form.get('size'),'1536x1024');
         assert.equal(form.get('n'),'1');
         assert.doesNotMatch(form.get('prompt'),/Alex/);

@@ -1,10 +1,14 @@
 import { readFileSync, writeFileSync } from "node:fs";
 const root = new URL("../src/server/story-skills/", import.meta.url);
 const styles = ["illustrated-memories", "caption-story", "scrapbook"];
-const bundles = ["1", "2"].map((version) =>
+const bundles = Object.entries({
+  1: styles,
+  2: [...styles, "cartoon"],
+  3: ["cartoon"],
+}).map(([version, keys]) =>
   [
     '  "' + version + '": {',
-    ...(version === "2" ? [...styles, "cartoon"] : styles).map(
+    ...keys.map(
       (key) =>
         `    "${key}": ${JSON.stringify(readFileSync(new URL(key + "/v" + version + "/SKILL.md", root), "utf8").trim())},`,
     ),

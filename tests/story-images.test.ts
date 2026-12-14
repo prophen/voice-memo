@@ -47,6 +47,8 @@ it("keeps character sheet views grouped by person and separates cartoon from pai
     prompt: string;
   };
   expect(prompt).toContain("ONE character");
+  expect(prompt).toContain("four heads tall");
+  expect(prompt).toContain("single edge-to-edge scene");
   expect(prompt).toContain("[2,1]");
   expect(prompt).not.toContain("gouache");
   expect(

@@ -12,6 +12,11 @@ import { getOpenAI } from "../openai";
 import { versions } from "../story-skills/bundles";
 import { reserveModelOperation } from "./model-usage";
 
+export const cartoonScene = [
+  versions["3"].cartoon,
+  "Draw a single edge-to-edge scene. Keep the lower quarter clear for captions. Use a few simple background shapes, no panels, borders, lettering or logos. Match the speaker's mood. Vary framing and gesture while keeping character proportions, clothing, hairstyle and accessories consistent. Never infer identity or invent personal traits from speech.",
+].join("\n");
+
 type Settings = z.infer<typeof settings>;
 export function storySettings(
   style: Settings["style"],
@@ -123,7 +128,9 @@ export async function suggestDescriptions(
     tools: [],
     max_output_tokens: 5000,
     instructions: [
-      versions["2"][config.illustrationStyle ?? "illustrated-memories"],
+      config.illustrationStyle === "cartoon"
+        ? cartoonScene
+        : versions["2"]["illustrated-memories"],
       artDirection(mode),
       "Improve exactly one description per supplied scene in index order. Preserve deliberate user details and framing in the prior descriptions where consistent with the narration. Figure numbers describe continuity only. Never print the numbers. Keep time boundaries unchanged.",
     ].join("\n"),
@@ -227,7 +234,7 @@ export async function planStory(
     max_output_tokens: illustrated ? 5000 : 3000,
     instructions: [
       illustrated && config.illustrationStyle === "cartoon"
-        ? versions["2"].cartoon
+        ? cartoonScene
         : versions[version][config.style],
       ...(illustrated
         ? [artDirection(config.creativeDirection ?? "cinematic")]
