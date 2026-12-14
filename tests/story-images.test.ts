@@ -62,3 +62,19 @@ it("keeps character sheet views grouped by person and separates cartoon from pai
     (images.generate.mock.calls.at(-1)![0] as { prompt: string }).prompt,
   ).toContain("gouache");
 });
+
+it.each([undefined, "cartoon"] as const)(
+  "preserves explicit scene details alongside the shared visual guidance (%s)",
+  async (style) => {
+    const description = "A thumb traces a line on the rainy window.";
+    images.generate.mockResolvedValueOnce({ data: [{ b64_json: "AQID" }] });
+    await paintScene(description, "portrait", [], "2", style);
+    const { prompt } = images.generate.mock.calls.at(-1)![0] as {
+      prompt: string;
+    };
+    expect(prompt).toContain("Keep imagery explicitly present");
+    expect(prompt).toContain("avoid stock shorthand");
+    expect(prompt).toContain(JSON.stringify({ description }));
+    expect(prompt).not.toContain("Alternate wide establishing views");
+  },
+);

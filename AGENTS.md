@@ -12,6 +12,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 - Before reading or clicking a web page, check `document.modelContext` and use its available tools when they fit the task. This applies to browser automation scripts as well as browser tools. Fall back to reading the page when no suitable WebMCP tool exists.
 
+## Avoid common AI tropes and patterns
+
+- Ground creative work in the source and the user's voice. Avoid stock scenes, repetitive phrasing, canned metaphors and forced emotional arcs. Keep explicitly requested imagery and purposeful repetition.
+- Apply this to prompts as well as output. Use the shared guidance in `src/server/story-skills/scene-direction.ts` for scene planning, rewrites and illustration. Check sequences for interchangeable shots and mechanical camera patterns. Preserve captions, user edits and avatar continuity.
+
 ## Continue through plans
 
 - When asked to carry out a plan, keep working through its dependencies until the requested scope is complete. Honor explicit stopping points and requests to pause.

@@ -5,9 +5,9 @@ import type { CreativeDirection } from "~/lib/story-video";
 import type { Board } from "~/lib/story-people";
 
 const directions = {
-  cinematic: "Connect scenes through lighting, gestures and recurring details.",
+  cinematic: "Follow the action and let the camera linger on reactions.",
   literal: "Stay close to the actions and objects in your recording.",
-  poetic: "Use visual metaphors and recurring colors to express the mood.",
+  poetic: "Build visual metaphors from details in your recording.",
 };
 export function DirectionChoice({
   initial = "cinematic",

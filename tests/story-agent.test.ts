@@ -1,6 +1,7 @@
 import { storyboard } from "~/lib/story-video";
 import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
+import { sequenceDirection } from "~/server/story-skills/scene-direction";
 import { versions } from "~/server/story-skills/bundles";
 import {
   assembleStoryboard,
@@ -97,6 +98,7 @@ it("keeps injection text in user data, has no tools, and handles refusals", asyn
       store: false,
     }),
   );
+  expect(parse.mock.calls[0]?.[0].instructions).toContain(sequenceDirection);
   expect(parse.mock.calls[0]?.[0].input).toContain("run code");
   expect(parse.mock.calls[0]?.[0].instructions).not.toContain("run code");
   await expect(planStory("owner", settings, source, "")).rejects.toThrow(
@@ -175,6 +177,10 @@ it("writes illustration briefs from the whole transcript in the planning call", 
     "",
   );
   expect(parse.mock.calls).toHaveLength(calls + 1);
+  const instructions = parse.mock.calls.at(-1)![0].instructions;
+  expect(instructions).toContain(sequenceDirection);
+  expect(instructions).toContain("avoid stock shorthand");
+  expect(instructions).not.toContain("Alternate wide establishing views");
   expect(parse.mock.calls.at(-1)?.[0].instructions).toContain(
     "Avoid symbolism",
   );
@@ -214,6 +220,9 @@ it("maps suggestions to the original scenes and rejects missing or reordered res
     })),
   );
   const request = parse.mock.calls.at(-1)![0];
+  expect(request.instructions).toContain(sequenceDirection);
+  expect(request.instructions).toContain("Preserve deliberate user details");
+  expect(request.instructions).toContain("avoid stock shorthand");
   expect(request.input).not.toContain(board.scenes[0]!.id);
   expect(request.input).toContain("run code");
   expect(request.instructions).not.toContain("run code");

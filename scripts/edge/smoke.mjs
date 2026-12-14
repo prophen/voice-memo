@@ -112,6 +112,7 @@ const outbound = async (request) => {
         avatarCalls++;
         return json({data:[{b64_json:'AQID'}]});
       }
+      assert.match(form.get('prompt'),/avoid stock shorthand/);
       assert.match(form.get('prompt'),/ONE character/);
       assert.doesNotMatch(form.get('prompt'),/gouache|Alex/);
       const call=++imageCalls;
@@ -131,7 +132,9 @@ const outbound = async (request) => {
         assert.doesNotMatch(body.input,/Alex|referenceIds/);
       }
       const illustrated=body.text.format.schema.properties.scenes.items.properties.description;
+      assert.match(body.instructions,/compare neighboring scenes/);
       if(illustrated){
+        assert.match(body.instructions,/avoid stock shorthand/);
         assert.match(body.instructions,/2D character cartoon/);
         assert.doesNotMatch(body.instructions,/gouache/);
       }

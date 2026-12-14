@@ -4,7 +4,7 @@ const styles = ["illustrated-memories", "caption-story", "scrapbook"];
 const bundles = Object.entries({
   1: styles,
   2: [...styles, "cartoon"],
-  3: ["cartoon"],
+  3: ["cartoon", "illustrated-memories"],
 }).map(([version, keys]) =>
   [
     '  "' + version + '": {',
