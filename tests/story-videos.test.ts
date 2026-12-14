@@ -653,3 +653,70 @@ it("preserves library sheets during inventory sweeps and queues retired sheets f
     fetcher.mockRestore();
   }
 });
+
+it("exempts only the configured image owner while preserving reservations and other limits", async () => {
+  const { withRuntimeEnv } = await import("~/server/runtime");
+  const { unlimitedImages, reserveModelOperation } =
+    await import("~/server/services/model-usage");
+  const { reserveImage } = await import("~/server/services/story-images");
+  const projectId = await draft();
+  await alice.save(projectId, 0, board);
+  for (const setting of [undefined, "", "*", "bob"]) {
+    expect(
+      withRuntimeEnv({ STORY_UNLIMITED_IMAGE_OWNER_ID: setting }, () =>
+        unlimitedImages("alice"),
+      ),
+    ).toBe(false);
+  }
+  db.exec(
+    "INSERT INTO model_usage VALUES('alice',date('now'),100),('bob',date('now'),100)",
+  );
+  await withRuntimeEnv(
+    { STORY_UNLIMITED_IMAGE_OWNER_ID: "alice" },
+    async () => {
+      await reserveModelOperation("alice", "image");
+      await expect(reserveModelOperation("alice")).rejects.toThrow(
+        "Daily AI limit",
+      );
+      await expect(reserveModelOperation("bob", "image")).rejects.toThrow(
+        "Daily AI limit",
+      );
+      const request = {
+        version: 1,
+        projectId,
+        revision: 1,
+        phase: "generate",
+      } as const;
+      for (let i = 0; i < 32; i++) {
+        const idempotencyKey =
+          (i % 2 ? scene.id : "batch.2") + "." + crypto.randomUUID();
+        const task = await alice.enqueue({ ...request, idempotencyKey }, true);
+        const job = (await alice.claim(task!.id))!;
+        expect(await reserveImage("alice", job, scene.id)).toBe(true);
+        expect(await reserveImage("alice", job, scene.id)).toBe(false);
+        expect(
+          await alice.enqueue(
+            { ...request, idempotencyKey: crypto.randomUUID() },
+            true,
+          ),
+        ).toBeNull();
+        await alice.cancel(job.id);
+      }
+      expect(
+        db
+          .prepare(
+            "SELECT count(*) AS n FROM story_daily_images WHERE owner_id='alice'",
+          )
+          .get()?.n,
+      ).toBe(32);
+      for (let i = 0; i < 6; i++) {
+        const task = await alice.enqueue(
+          { ...request, phase: "render", idempotencyKey: crypto.randomUUID() },
+          true,
+        );
+        if (i === 5) expect(task).toBeNull();
+        else await alice.cancel(task!.id);
+      }
+    },
+  );
+});

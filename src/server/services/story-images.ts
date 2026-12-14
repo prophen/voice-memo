@@ -7,7 +7,7 @@ import { selectedReferences } from "~/lib/story-people";
 import { getOpenAI } from "../openai";
 import { query } from "../db";
 import { illustrationDirection } from "../story-skills/scene-direction";
-import { reserveModelOperation } from "./model-usage";
+import { reserveModelOperation, unlimitedImages } from "./model-usage";
 import { storySettings } from "./story-agent";
 import { storyVideos } from "./story-videos";
 import { readImage, storeImage } from "./story-media";
@@ -23,11 +23,19 @@ export async function reserveImage(
  SELECT j.id,j.project_id,?,j.owner_id,date('now') FROM story_jobs j JOIN story_projects p ON p.id=j.project_id
  WHERE j.owner_id=? AND j.id=? AND j.phase='generate' AND j.state='running' AND j.attempt=? AND j.lease_until_ms>?
  AND p.owner_id=j.owner_id AND p.stale=0 AND p.revision=j.revision
- AND (SELECT count(*) FROM story_all_requests WHERE project_id=j.project_id AND scene_id=?)<4
+ AND (?=1 OR ((SELECT count(*) FROM story_all_requests WHERE project_id=j.project_id AND scene_id=?)<4
  AND (SELECT count(*) FROM story_all_requests WHERE project_id=j.project_id)<24
- AND (SELECT count(*) FROM story_daily_images WHERE owner_id=j.owner_id AND day=date('now'))<30
+ AND (SELECT count(*) FROM story_daily_images WHERE owner_id=j.owner_id AND day=date('now'))<30))
  ON CONFLICT DO NOTHING RETURNING job_id`,
-    [sceneId, ownerId, task.id, task.attempt, Date.now(), sceneId],
+    [
+      sceneId,
+      ownerId,
+      task.id,
+      task.attempt,
+      Date.now(),
+      Number(unlimitedImages(ownerId)),
+      sceneId,
+    ],
   );
   return row.length === 1;
 }
@@ -128,8 +136,12 @@ export async function generateScene(
   for (const id of ids)
     references.push(await readImage(ownerId, project.id, id, "reference"));
   if (!(await reserveImage(ownerId, task, sceneId)))
-    throw Error("Image allowance exhausted or request already processed");
-  await reserveModelOperation(ownerId);
+    throw Error(
+      unlimitedImages(ownerId)
+        ? "Image request stale or already processed"
+        : "Image allowance exhausted or request already processed",
+    );
+  await reserveModelOperation(ownerId, "image");
   const start = Date.now();
   const result = await paintScene(
     scene.description,

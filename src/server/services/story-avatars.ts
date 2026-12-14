@@ -5,7 +5,7 @@ import { toFile } from "openai";
 import { z } from "zod";
 import { query } from "../db";
 import { getOpenAI } from "../openai";
-import { reserveModelOperation } from "./model-usage";
+import { reserveModelOperation, unlimitedImages } from "./model-usage";
 import { storySettings } from "./story-agent";
 import { mediaPath, mediaRequest, normalized } from "./story-media";
 
@@ -105,12 +105,12 @@ export async function avatarDraft(
   }
   const reserved = await query(
     `INSERT INTO story_avatar_requests(owner_id,request_id,day)
- SELECT ?,?,date('now') WHERE (SELECT count(*) FROM story_daily_images WHERE owner_id=? AND day=date('now'))<30
+ SELECT ?,?,date('now') WHERE ?=1 OR (SELECT count(*) FROM story_daily_images WHERE owner_id=? AND day=date('now'))<30
  ON CONFLICT DO NOTHING RETURNING request_id`,
-    [owner, requestId, owner],
+    [owner, requestId, Number(unlimitedImages(owner)), owner],
   );
   if (!reserved.length) return null;
-  await reserveModelOperation(owner);
+  await reserveModelOperation(owner, "image");
   const result = await getOpenAI().images.edit({
     model: storySettings("illustrated-memories", "landscape").imageModel!,
     image: [await toFile(photo, "portrait.jpg", { type: "image/jpeg" })],

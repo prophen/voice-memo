@@ -7,10 +7,12 @@ const accept = "image/jpeg,image/png,image/webp";
 
 type Draft = { sheet: Blob; photo?: File; label: string };
 export function AvatarLibrary({
+  unlimitedImages,
   avatars,
   disabled,
   refresh,
 }: {
+  unlimitedImages: boolean;
   avatars: { id: string; label: string }[];
   disabled: boolean;
   refresh: () => Promise<unknown>;
@@ -54,14 +56,16 @@ export function AvatarLibrary({
     });
     if (res.status === 429)
       throw Error(
-        "Image limit reached or request already processed. Daily limits reset at midnight UTC.",
+        unlimitedImages
+          ? "This request was already processed."
+          : "Image limit reached or request already processed. Daily limits reset at midnight UTC.",
       );
     if (res.status === 409)
       throw Error("Your library is full. Remove an avatar to save another.");
     if (!res.ok)
       throw Error(
         action === "generate"
-          ? "Could not create a sheet. Check the photo and your daily allowance."
+          ? "Could not create a sheet. Check the photo and try again."
           : "Could not update My Avatars. Please try again.",
       );
     return res;
@@ -200,7 +204,10 @@ export function AvatarLibrary({
             <p className="note">
               JPEG, PNG or WebP up to 8 MB.{" "}
               {generate
-                ? "Each generation uses one of your 30 daily images. Your source photo is temporary. Only approved sheets enter the library."
+                ? (unlimitedImages
+                    ? "OpenAI charges apply."
+                    : "Each generation uses one of your 30 daily images.") +
+                  " Your source photo is temporary. Only approved sheets enter the library."
                 : "Review your sheet here without an AI request."}
             </p>
             <label>

@@ -1,3 +1,4 @@
+import { unlimitedImages } from "./model-usage";
 import "server-only";
 import { z } from "zod";
 import { changedScenes } from "~/lib/story-people";
@@ -158,7 +159,7 @@ export function storyVideos(ownerId: string) {
       const rows = await query(
         `INSERT INTO story_assets(project_id,id,revision,manifest_json)
  SELECT id,?,revision,? FROM story_projects WHERE owner_id=? AND id=? AND revision=? AND stale=0
- AND (SELECT count(*) FROM story_assets WHERE project_id=?) < ?
+ AND (SELECT count(*) FROM story_assets WHERE project_id=? AND (?=0 OR json_extract(manifest_json,'$.kind') <> 'illustration')) < ?
  ON CONFLICT DO NOTHING RETURNING id`,
         [
           manifest.id,
@@ -167,6 +168,7 @@ export function storyVideos(ownerId: string) {
           projectId,
           expected,
           projectId,
+          Number(unlimitedImages(ownerId)),
           video.maxAssets,
         ],
       );
@@ -238,7 +240,7 @@ export function storyVideos(ownerId: string) {
  AND (?=0 OR EXISTS(SELECT 1 FROM story_jobs j WHERE j.project_id=story_projects.id AND j.revision=story_projects.revision AND j.phase=? AND j.idempotency_key=?) OR (
  NOT EXISTS(SELECT 1 FROM story_jobs j WHERE j.project_id=story_projects.id AND j.state IN ('queued','running'))
  AND (SELECT COUNT(*) FROM story_jobs j WHERE j.owner_id=story_projects.owner_id AND j.state IN ('queued','running'))<2
- AND (SELECT COUNT(DISTINCT CASE WHEN j.idempotency_key LIKE 'batch.%' THEN j.project_id||j.idempotency_key ELSE j.id END) FROM story_jobs j WHERE j.owner_id=story_projects.owner_id AND j.created_at>=date('now') AND j.phase=?) < ?))
+ AND (?=1 OR (SELECT COUNT(DISTINCT CASE WHEN j.idempotency_key LIKE 'batch.%' THEN j.project_id||j.idempotency_key ELSE j.id END) FROM story_jobs j WHERE j.owner_id=story_projects.owner_id AND j.created_at>=date('now') AND j.phase=?) < ?)))
  ON CONFLICT(project_id,revision,phase,idempotency_key) DO UPDATE SET id=id
  RETURNING ${jobFields}`,
         [
@@ -251,6 +253,7 @@ export function storyVideos(ownerId: string) {
           Number(exclusive),
           phase,
           idempotencyKey,
+          Number(phase === "generate" && unlimitedImages(ownerId)),
           phase,
           phase === "render" ? 5 : 30,
         ],

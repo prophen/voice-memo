@@ -172,3 +172,48 @@ it("offers both avatar creation paths and only lists unused sheets for cartoon p
   expect(render()).not.toContain("Add Jo from My Avatars");
   state.data = null;
 });
+
+it("shows a failed image request beside its scene and reflects the current account allowance", () => {
+  const data = {
+    enabled: true,
+    unlimitedImages: false,
+    ids: ["v"],
+    links: [],
+    video: {
+      id: "v",
+      revision: 1,
+      settings: { style: "illustrated-memories", aspect: "portrait" },
+    },
+    jobs: [
+      {
+        phase: "generate",
+        state: "failed",
+        revision: 1,
+        idempotencyKey: "s.request",
+        error: "budget_exceeded",
+      },
+    ],
+    board: {
+      people: [],
+      captions: [],
+      scenes: [
+        {
+          id: "s",
+          description: "Garden",
+          assetIds: [],
+          personIds: [],
+          startMs: 0,
+          endMs: 1000,
+        },
+      ],
+    },
+  };
+  state.data = data;
+  expect(render()).toContain(
+    'Illustrate scene 1</button><p role="alert">Image limit reached',
+  );
+  data.unlimitedImages = true;
+  expect(render()).toContain("Unlimited image generations for your account");
+  expect(render()).not.toContain("30 daily images");
+  state.data = null;
+});

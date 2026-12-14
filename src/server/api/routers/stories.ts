@@ -1,3 +1,4 @@
+import { unlimitedImages } from "~/server/services/model-usage";
 import { listAvatars } from "~/server/services/story-avatars";
 import {
   shareVideo,
@@ -105,6 +106,7 @@ export const storiesRouter = createTRPCRouter({
       );
       return {
         enabled: storiesEnabled(ctx.user.id),
+        unlimitedImages: unlimitedImages(ctx.user.id),
         avatars: storiesEnabled(ctx.user.id)
           ? await listAvatars(ctx.user.id)
           : [],
@@ -267,7 +269,11 @@ export const storiesRouter = createTRPCRouter({
         true,
       );
       if (!task)
-        conflict("Another job is active or your daily limit has been reached.");
+        conflict(
+          phase === "generate" && unlimitedImages(ctx.user.id)
+            ? "Check for another active job and refresh the video before retrying."
+            : "Another job is active or your daily limit has been reached.",
+        );
       await wake();
       return task.id;
     }),

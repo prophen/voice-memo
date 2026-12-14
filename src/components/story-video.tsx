@@ -119,6 +119,7 @@ export function StoryVideo({
 }) {
   const [creationStyle, setCreationStyle] = useState("illustrated-memories");
   const [projectId, select] = useState<string>();
+  const [imageTarget, setImageTarget] = useState<string>();
   const [error, report] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -150,11 +151,32 @@ export function StoryVideo({
         Retry loading videos
       </button>
     ) : null;
-  const { enabled, video, board, jobs, ids } = state.data;
+  const { enabled, unlimitedImages, video, board, jobs, ids } = state.data;
   const active = jobs.find(
     (j) => j.state === "queued" || j.state === "running",
   );
   const last = jobs.find((j) => j.revision === video?.revision);
+  const imageFailure =
+    last?.phase === "generate" && last.state === "failed"
+      ? last.error === "budget_exceeded"
+        ? unlimitedImages
+          ? "This attempt hit an image limit. Your account now has unlimited image generations. Try again."
+          : "Image limit reached. You can make 4 attempts per scene, 24 per video and 30 per day. Only the daily limit resets at midnight UTC."
+        : last.error === "refused"
+          ? "OpenAI declined this image. Review the description and references before retrying."
+          : "The image could not be generated. Check the scene and try again."
+      : undefined;
+  function imageStatus(key: string) {
+    if (imageTarget === key && error) return <p role="alert">{error}</p>;
+    if (
+      (imageTarget === key && busy) ||
+      (active?.phase === "generate" &&
+        active.idempotencyKey.startsWith(key + "."))
+    )
+      return <p role="status">Generating…</p>;
+    if (!active && imageFailure && last?.idempotencyKey.startsWith(key + "."))
+      return <p role="alert">{imageFailure}</p>;
+  }
   const target = { projectId: video?.id ?? "", revision: video?.revision ?? 0 };
   const base = "/api/story/" + target.projectId + "/";
   const style = video?.settings.style;
@@ -174,7 +196,8 @@ export function StoryVideo({
     setDirty(undefined);
     report("");
   };
-  async function run(fn: () => Promise<unknown>) {
+  async function run(fn: () => Promise<unknown>, imageKey?: string) {
+    setImageTarget(imageKey);
     setBusy(true);
     report("");
     try {
@@ -193,15 +216,17 @@ export function StoryVideo({
     sceneId?: string,
     reviewedCaptions?: true,
   ) =>
-    run(() =>
-      start.mutateAsync({
-        ...target,
-        phase,
-        sceneId,
-        missingOnly: phase === "generate" && !sceneId ? true : undefined,
-        reviewedCaptions,
-        requestId: crypto.randomUUID(),
-      }),
+    run(
+      () =>
+        start.mutateAsync({
+          ...target,
+          phase,
+          sceneId,
+          missingOnly: phase === "generate" && !sceneId ? true : undefined,
+          reviewedCaptions,
+          requestId: crypto.randomUUID(),
+        }),
+      phase === "generate" ? (sceneId ?? "batch") : undefined,
     );
   function upload(
     file: File | undefined,
@@ -277,6 +302,7 @@ export function StoryVideo({
       <h2>Story videos</h2>
       {enabled && (
         <AvatarLibrary
+          unlimitedImages={unlimitedImages}
           avatars={state.data.avatars ?? []}
           disabled={busy || !!dirty || !!active}
           refresh={() => utils.stories.state.invalidate({ memoId })}
@@ -288,8 +314,11 @@ export function StoryVideo({
           <p className="note">
             Use your original recording and timed captions, up to 3 minutes.
             OpenAI processes the recording and transcript to plan scenes. Choose
-            when to generate images and export. Up to 4 images per scene, 24 per
-            video, 30 per day and 5 exports per day.
+            when to generate images and export.{" "}
+            {unlimitedImages
+              ? "Unlimited image generations for your account. OpenAI charges apply."
+              : "Up to 4 images per scene, 24 per video and 30 per day."}{" "}
+            Up to 5 exports per day.
           </p>
           <form
             onSubmit={(e) => {
@@ -429,24 +458,28 @@ export function StoryVideo({
               {last &&
                 (last.state === "failed" || last.state === "cancelled") && (
                   <p role="status">
-                    {phases[last.phase]}{" "}
-                    {last.state === "cancelled"
-                      ? "was cancelled."
-                      : last.error === "budget_exceeded"
-                        ? "reached the generation limit."
-                        : last.error === "refused"
-                          ? "could not be completed. Review the scene description and reference photos before retrying."
-                          : last.error === "caption_mismatch"
-                            ? "stopped because the timed words differ substantially from your transcript. Check the transcript against the recording before retrying."
-                            : last.error === "uncertain_timing"
-                              ? "stopped because the speech timestamps were unreliable. Your recording is unchanged."
-                              : last.error === "invalid_source"
-                                ? "failed because captions could not be matched to this recording."
-                                : last.phase === "plan"
-                                  ? last.error === "invalid_output"
-                                    ? "returned an unusable scene plan."
-                                    : "could not finish. Your recording is unchanged."
-                                  : "failed. Check the scene or try again."}
+                    {imageFailure ?? (
+                      <>
+                        {phases[last.phase]}{" "}
+                        {last.state === "cancelled"
+                          ? "was cancelled."
+                          : last.error === "budget_exceeded"
+                            ? "reached the generation limit."
+                            : last.error === "refused"
+                              ? "could not be completed. Review the scene description and reference photos before retrying."
+                              : last.error === "caption_mismatch"
+                                ? "stopped because the timed words differ substantially from your transcript. Check the transcript against the recording before retrying."
+                                : last.error === "uncertain_timing"
+                                  ? "stopped because the speech timestamps were unreliable. Your recording is unchanged."
+                                  : last.error === "invalid_source"
+                                    ? "failed because captions could not be matched to this recording."
+                                    : last.phase === "plan"
+                                      ? last.error === "invalid_output"
+                                        ? "returned an unusable scene plan."
+                                        : "could not finish. Your recording is unchanged."
+                                      : "failed. Check the scene or try again."}
+                      </>
+                    )}
                   </p>
                 )}
               {enabled && !board && state.data.canDraft && (
@@ -607,8 +640,8 @@ export function StoryVideo({
                     jobs[0].revision + 1 === video.revision && (
                       <p role="status">
                         Some illustrations could not be generated. Finished
-                        scenes are saved. Check the remaining scenes and your
-                        limits before retrying.
+                        scenes are saved. Check the remaining scenes before
+                        retrying.
                       </p>
                     )}
                   <button
@@ -633,10 +666,11 @@ export function StoryVideo({
                       : "Illustrate missing scenes"}{" "}
                     ({missing})
                   </button>
+                  {imageStatus("batch")}
                   <p className="note">
                     Up to three at a time. Each group is saved together.
-                    Cancelling stops future groups. Requests already sent may
-                    still count toward your limits.
+                    Cancelling stops future groups. OpenAI may charge for
+                    requests already sent.
                   </p>
                 </div>
               )}
@@ -794,6 +828,7 @@ export function StoryVideo({
                       {i + 1}
                     </button>
                   )}
+                  {imageStatus(s.id)}
                   {style === "scrapbook" && (
                     <>
                       <label>
