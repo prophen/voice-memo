@@ -13,6 +13,7 @@ import {
   MAX_AUDIO_BYTES,
   MAX_DURATION_MS,
 } from "~/lib/memo";
+import { recordingDuration } from "~/lib/recording-duration";
 import { openMicrophone, microphoneError } from "~/lib/microphone";
 type Stage =
   | "idle"
@@ -197,7 +198,7 @@ export function Recorder({
         }
       };
       record.onstop = async () => {
-        const durationMs = Math.min(
+        let durationMs = Math.min(
           Math.round(performance.now() - began),
           MAX_DURATION_MS,
         );
@@ -206,6 +207,7 @@ export function Recorder({
         setStage("finalizing");
         let blob = new Blob(chunks, { type: mimeType });
         if (mimeType.startsWith("audio/webm")) {
+          durationMs = await recordingDuration(blob, durationMs);
           try {
             blob = await fixWebmDuration(blob, durationMs, { logger: false });
           } catch {
