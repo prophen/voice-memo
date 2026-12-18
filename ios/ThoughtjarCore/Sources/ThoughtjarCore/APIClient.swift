@@ -59,6 +59,9 @@ import Foundation
         struct OK: Decodable { let ok: Bool }
         let _: OK = try await call("logout", method: "POST")
     }
+    public func ask(_ input: PipRequest) async throws -> PipAnswer {
+        try await call("memos/ask", method: "POST", body: JSONEncoder().encode(input))
+    }
     public func list() async throws -> MemoPage { try await call("memos") }
     public func memo(id: UUID) async throws -> Memo { try await call("memos/\(id.uuidString.lowercased())") }
     public func presign(_ recording: LocalRecording, size: Int) async throws -> Upload {
