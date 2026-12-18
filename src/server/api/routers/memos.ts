@@ -5,6 +5,7 @@ import {
   dailyDigest,
   jsonCompletion,
   library,
+  savedLatestSummary,
 } from "~/server/services/assistant";
 import { reminderTimeQuote } from "~/lib/reminder";
 import { singleFlight } from "~/lib/single-flight";
@@ -99,6 +100,8 @@ export const memosRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
+      const saved = await savedLatestSummary(ctx.user.id, input.question);
+      if (saved) return saved;
       const sources = await library(ctx.user.id);
       if (sources.length) await reserveModelOperation(ctx.user.id);
       return answerFromMemos(

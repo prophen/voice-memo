@@ -545,6 +545,11 @@ try {
   const [citation] = (await mobileAsk.json()).sources;
   assert.equal(citation.id, nativeID);
   assert.equal(citation.quote, transcript);
+  const starter = await dispatch('/api/mobile/v1/memos/ask', { method: 'POST', headers: mobileHeaders, body: JSON.stringify({ question: 'What did I talk about in my latest memo?', timezone: 'UTC' }) });
+  assert.equal(starter.status, 200);
+  const saved = await starter.json();
+  assert.equal(saved.answer, 'Prepare a demo.');
+  assert.deepEqual(saved.sources, [citation]);
   assert.equal((await dispatch(`/api/mobile/v1/memos/${nativeID}/audio`, { headers: { ...mobileHeaders, range: 'bytes=2-5' } })).status, 206);
   // Discard is retry-safe, owner scoped, and cannot resurrect a cancelled UUID.
   const discardedID = crypto.randomUUID();
