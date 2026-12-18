@@ -533,6 +533,9 @@ try {
   assert.equal((await nativeConfirm.json()).status, 'ready');
   const nativeDetail = await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders });
   assert.equal((await nativeDetail.json()).transcript, transcript);
+  // A newer matching memo owned by someone else must never win the citation.
+  db.prepare("UPDATE memos SET owner_id='bob', created_at='2099-01-01T00:00:00Z' WHERE id=?").run(old);
+  assert.equal((await dispatch(`/api/mobile/v1/memos/${old}`, { headers: mobileHeaders })).status, 404);
   const mobileAsk = await dispatch('/api/mobile/v1/memos/ask', { method: 'POST', headers: mobileHeaders, body: JSON.stringify({ question: 'What about the demo?', timezone: 'UTC' }) });
   assert.equal(mobileAsk.status, 200);
   const [citation] = (await mobileAsk.json()).sources;
@@ -553,5 +556,5 @@ try {
   assert.equal((await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/logout', { method: 'POST', headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 401);
-  console.log('Packaged workerd integration passed: private avatar creation, reuse and deletion, story planning, reference permissions, generation, replacement, cancellation, export, byte ranges, expiry, revocation, rollback and cleanup, mobile login/upload/transcript/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
+  console.log('Packaged workerd integration passed: private avatar creation, reuse and deletion, story planning, reference permissions, generation, replacement, cancellation, export, byte ranges, expiry, revocation, rollback and cleanup, mobile login/upload/transcript/owner-scoped Ask/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
 } finally { await mf.dispose(); db.close(); }

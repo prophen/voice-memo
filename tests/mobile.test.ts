@@ -1,5 +1,3 @@
-import type { getOpenAI } from "~/server/openai";
-type OpenAIProvider = typeof getOpenAI;
 import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
@@ -8,12 +6,9 @@ const mocks = vi.hoisted(() => ({
   complete:
     vi.fn<(input: { messages: { content: string }[] }) => Promise<unknown>>(),
 }));
-vi.mock(import("~/server/openai"), async (original) => ({
-  ...(await original()),
-  getOpenAI: () =>
-    ({
-      chat: { completions: { create: mocks.complete } },
-    }) as unknown as ReturnType<OpenAIProvider>,
+vi.mock("~/server/openai", () => ({
+  models: { text: "synthetic" },
+  getOpenAI: () => ({ chat: { completions: { create: mocks.complete } } }),
 }));
 vi.mock("~/server/db", () => ({ query: mocks.query }));
 vi.mock("~/server/services/auth", () => ({ authAction: mocks.auth }));
