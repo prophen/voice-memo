@@ -48,6 +48,14 @@ public struct PipRequest: Encodable, Sendable {
         failure = nil
     }
 
+    public func reconcileLibrary(previous: Set<String>, current: Set<String>) {
+        let lostMemo = !previous.isSubset(of: current)
+        let lostSource = exchanges.contains { exchange in
+            exchange.response.sources.contains { !current.contains($0.id) }
+        }
+        if lostSource || (isAsking && lostMemo) { reset() }
+    }
+
     public func ask(using send: @MainActor (PipRequest) async throws -> PipAnswer) async throws {
         guard canSend else { return }
         let id = UUID()
@@ -62,6 +70,8 @@ public struct PipRequest: Encodable, Sendable {
         do {
             let response = try await send(request)
             guard pending == id, !Task.isCancelled else { return }
+            // Match the web sheet's 24 messages (12 question/answer pairs).
+            if exchanges.count == 12 { exchanges.removeFirst() }
             exchanges.append(Exchange(question: request.question, response: response))
             draft = ""
         } catch {

@@ -149,6 +149,10 @@ import ThoughtjarCore
         let token = api.token
         let page = try await api.list()
         guard account?.id == owner, api.token == token else { return }
+        // A missing ID on a partial page may just have moved off the first page.
+        if !page.hasMore {
+            pip.reconcileLibrary(previous: Set(memos.map(\.id)), current: Set(page.memos.map(\.id)))
+        }
         memos = page.memos; hasMore = page.hasMore
         refreshWarning = nil
     }
