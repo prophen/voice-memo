@@ -176,7 +176,11 @@ struct ContentView: View {
                 try await model.login(email: address, password: password)
                 password = ""
             } catch {
-                signInError = error.localizedDescription
+                if let error = error as? APIError, error.status == 400 {
+                    signInError = "Check your email and password, or reset your password."
+                } else {
+                    signInError = error.localizedDescription
+                }
                 showingSignInError = true
             }
         }
