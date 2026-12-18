@@ -32,12 +32,12 @@ function json(value: unknown, status = 200) {
     headers: { "Cache-Control": "no-store" },
   });
 }
-async function body(request: Request) {
+async function body(request: Request, limit = 8192) {
   if (!request.headers.get("content-type")?.startsWith("application/json"))
     throw new TRPCError({ code: "BAD_REQUEST", message: "Expected JSON." });
   try {
     return JSON.parse(
-      new TextDecoder().decode(await boundedBody(request, 8192)),
+      new TextDecoder().decode(await boundedBody(request, limit)),
     ) as unknown;
   } catch {
     throw new TRPCError({
@@ -86,6 +86,13 @@ export async function serveMobile(request: Request) {
         .min(0)
         .parse(new URL(request.url).searchParams.get("offset") ?? 0);
       return json(await caller.memos.list({ offset }));
+    }
+    if (path === "/memos/ask" && request.method === "POST") {
+      // Six 2k questions + 4k answers, current question and UUIDs, even JSON-escaped.
+      const input = await body(request, 256 * 1024);
+      return json(
+        await caller.memos.ask(input as Parameters<typeof caller.memos.ask>[0]),
+      );
     }
     if (path === "/uploads" && request.method === "POST") {
       // The existing procedure validates the complete input and enforces ownership.

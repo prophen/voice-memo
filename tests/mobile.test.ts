@@ -3,6 +3,12 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   auth: vi.fn(),
   session: vi.fn(),
+  complete:
+    vi.fn<(input: { messages: { content: string }[] }) => Promise<unknown>>(),
+}));
+vi.mock("~/server/openai", () => ({
+  models: { text: "synthetic" },
+  getOpenAI: () => ({ chat: { completions: { create: mocks.complete } } }),
 }));
 vi.mock("~/server/db", () => ({ query: mocks.query }));
 vi.mock("~/server/services/auth", () => ({ authAction: mocks.auth }));
@@ -34,6 +40,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.session.mockResolvedValue(user);
   mocks.query.mockResolvedValue([]);
+  mocks.complete.mockReset();
 });
 it("returns a verified native session without setting browser cookies", async () => {
   mocks.auth.mockResolvedValue({ token: "valid.test.token" });
@@ -128,16 +135,176 @@ it("discards unfinished native uploads through owner-scoped cancellation markers
     [id, "alice", id, "alice"],
   );
   expect(mocks.query).toHaveBeenCalledWith(
-    expect.stringContaining("status IN ('uploading','error') AND transcript IS NULL RETURNING"),
+    expect.stringContaining(
+      "status IN ('uploading','error') AND transcript IS NULL RETURNING",
+    ),
     [id, "alice"],
   );
 });
 it("rejects invalid, browser and expired-session discard requests before mutation", async () => {
   const path = "/memos/ac8e387f-fb89-4a4e-94e0-12c53658c953/discard";
-  expect((await serveMobile(request("/memos/invalid/discard", "POST"))).status).toBe(400);
-  expect((await serveMobile(request(path, "POST", undefined, { origin: "https://example.com" }))).status).toBe(403);
+  expect(
+    (await serveMobile(request("/memos/invalid/discard", "POST"))).status,
+  ).toBe(400);
+  expect(
+    (
+      await serveMobile(
+        request(path, "POST", undefined, { origin: "https://example.com" }),
+      )
+    ).status,
+  ).toBe(403);
   expect((await serveMobile(request(path, "GET"))).status).toBe(404);
   mocks.session.mockResolvedValueOnce(null);
   expect((await serveMobile(request(path, "POST"))).status).toBe(401);
   expect(mocks.query).not.toHaveBeenCalled();
+});
+
+const ask = { question: "When?", timezone: "America/Los_Angeles" };
+const trip = {
+  id: "ac8e387f-fb89-4a4e-94e0-12c53658c953",
+  title: "Trip",
+  created_at: "2026-01-01T00:00:00Z",
+  transcript: "Train leaves Friday",
+};
+const stay = {
+  ...trip,
+  id: "ac8e387f-fb89-4a4e-94e0-12c53658c952",
+  title: "Hotel",
+  transcript: "Check out Sunday",
+};
+function completion(value: unknown) {
+  return { choices: [{ message: { content: JSON.stringify(value) } }] };
+}
+
+it("requires a verified, native bearer session to ask", async () => {
+  for (const [headers, status] of [
+    [{ authorization: "", cookie: "memo_account=valid.test.token" }, 401],
+    [{ "sec-fetch-site": "same-origin" }, 403],
+  ] as const) {
+    expect(
+      (await serveMobile(request("/memos/ask", "POST", ask, headers))).status,
+    ).toBe(status);
+  }
+  mocks.session
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ ...user, verified: false });
+  for (const status of [401, 403])
+    expect((await serveMobile(request("/memos/ask", "POST", ask))).status).toBe(
+      status,
+    );
+  expect(mocks.query).not.toHaveBeenCalled();
+});
+
+it("permits six long turns, bounds the body and reuses web validation", async () => {
+  const turn = {
+    question: "why?",
+    answer: "旅".repeat(4000),
+    sourceIds: [trip.id],
+  };
+  for (const input of [
+    { question: " " },
+    { question: "a".repeat(2001) },
+    { history: Array(7).fill(turn) },
+    { extra: "x".repeat(256 * 1024) },
+  ]) {
+    expect(
+      (await serveMobile(request("/memos/ask", "POST", { ...ask, ...input })))
+        .status,
+    ).toBe(400);
+  }
+  expect(mocks.query).not.toHaveBeenCalled();
+  const response = await serveMobile(
+    request("/memos/ask", "POST", { ...ask, history: Array(6).fill(turn) }),
+  );
+  expect(await response.json()).toEqual({
+    answer: expect.stringContaining("no processed memos") as unknown,
+    sources: [],
+  });
+  expect(mocks.complete).not.toHaveBeenCalled();
+});
+
+it("answers from the bearer owner's memos with exact citations and drops stale history", async () => {
+  const turn = { question: "Where?", answer: "Trip", sourceIds: [trip.id] };
+  mocks.query
+    .mockResolvedValueOnce([trip, stay])
+    .mockResolvedValueOnce([{ operations: 1 }]);
+  mocks.complete
+    .mockResolvedValueOnce(
+      completion({
+        evidence: [
+          { id: trip.id, quote: "fabricated", relevance: 10 },
+          { id: "foreign", quote: "private", relevance: 10 },
+          { id: trip.id, quote: "leaves Friday", relevance: 9 },
+          { id: stay.id, quote: "Check out Sunday", relevance: 8 },
+        ],
+      }),
+    )
+    .mockResolvedValueOnce(
+      completion({ answer: "Friday to Sunday", sourceIds: [trip.id, stay.id] }),
+    );
+  const response = await serveMobile(
+    request(
+      "/memos/ask",
+      "POST",
+      {
+        ...ask,
+        ownerId: "bob",
+        history: [turn, { ...turn, sourceIds: ["foreign"] }, turn],
+      },
+      { cookie: "memo_account=bob.test.token" },
+    ),
+  );
+  expect(mocks.session).toHaveBeenCalledWith("valid.test.token");
+  expect(mocks.query).toHaveBeenCalledWith(
+    expect.stringContaining("owner_id = ?"),
+    ["alice", "", ""],
+  );
+  expect(mocks.query).toHaveBeenCalledWith(
+    expect.stringContaining("model_usage"),
+    ["alice"],
+  );
+  const prompt: unknown = JSON.parse(
+    mocks.complete.mock.calls[0]![0].messages[1]!.content,
+  );
+  expect(prompt).toMatchObject({
+    question: ask.question,
+    history: [turn],
+    context: expect.stringContaining(ask.timezone) as unknown,
+  });
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual({
+    answer: "Friday to Sunday",
+    sources: [
+      {
+        id: trip.id,
+        title: "Trip",
+        quote: "leaves Friday",
+        createdAt: trip.created_at,
+      },
+      {
+        id: stay.id,
+        title: "Hotel",
+        quote: "Check out Sunday",
+        createdAt: stay.created_at,
+      },
+    ],
+  });
+});
+
+it("enforces quota, handles no matches and hides provider errors", async () => {
+  mocks.query.mockResolvedValueOnce([trip]);
+  const send = () => serveMobile(request("/memos/ask", "POST", ask));
+  expect((await send()).status).toBe(429);
+  expect(mocks.complete).not.toHaveBeenCalled();
+  mocks.query.mockResolvedValue([trip]);
+  mocks.complete
+    .mockResolvedValueOnce(completion({ evidence: [] }))
+    .mockRejectedValueOnce(new Error("private failure"));
+  expect(await (await send()).json()).toMatchObject({
+    sources: [],
+    answer: expect.stringContaining("couldn’t find") as unknown,
+  });
+  const failed = await send();
+  expect(failed.status).toBe(500);
+  expect(await failed.text()).not.toContain("private");
 });

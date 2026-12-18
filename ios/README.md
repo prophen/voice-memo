@@ -37,7 +37,20 @@ Validation on December 9, 2026: signed Debug device build and unsigned Release b
 
 The user approved the initial native visual design on December 9, 2026. A top-left **Appearance** menu now offers **System**, **Light**, and **Dark**, including on sign-in. The device-local preference persists across launches and applies to the navigation hierarchy and presented sheets; System remains the default. This change passed signed Debug and unsigned Release builds and was installed and launched on the iPhone 12 Pro Max. Manual switching/persistence review remains pending. Recording and sync code were not changed.
 
-See [FEATURE-PARITY-PLAN.md](FEATURE-PARITY-PLAN.md) for the source-audited feature inventory, phased implementation order, backend dependencies, and acceptance criteria. Typed Ask Pip is prioritized immediately after memo/playback foundations, followed by spoken answers, morning rewind, and live conversation. The later Pip phases remain planned; issue #13 implementation and its outstanding release gates are documented below.
+See [FEATURE-PARITY-PLAN.md](FEATURE-PARITY-PLAN.md) for the source-audited feature inventory, phased implementation order, backend dependencies, and acceptance criteria. Typed Ask Pip is available in this client. Spoken answers, morning rewind and live conversation remain planned.
+
+### Typed Ask Pip (#14)
+
+**Backend prerequisite:** release the Worker with `POST /api/mobile/v1/memos/ask` before using this client against production. No migration or new client key is required. The adapter uses the verified bearer session and the same library, quote checks and daily AI quota as web. Only this endpoint accepts up to 256 KiB to accommodate six turns of escaped JSON.
+
+Open **Ask Pip** under **Your memos** or in a memo’s details. Both search the whole processed library. The sheet keeps the conversation in memory when dismissed; each question includes the device time zone and at most six prior question/answer pairs with source IDs, not the source transcripts. Use the compose icon (**New conversation**) to clear it. Reset invalidates pending replies but does not undo provider usage.
+
+**Device checks before release** (use test accounts and a matching backend):
+
+1. Record two distinct plans, wait for processing and ask about both. Follow up with “Which comes first?” Check each dated quote against the linked transcript, then return to the chat.
+2. Ask about a missing topic. Go offline, send another question and check that the draft survives. Reconnect and retry. Check the quota message with a limited account.
+3. Reset while a response is pending. Reopen from memo detail and verify the old reply does not appear. Delete a cited memo on web and check the missing source and subsequent question.
+4. Sign out during an outstanding request after dismissing the sheet. Sign in as another user and verify no draft, answer or citation carries over. Revoke the session and check the sign-in prompt.
 
 ## Implemented slice
 

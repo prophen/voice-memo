@@ -236,6 +236,7 @@ func require<T>(_ value: T?) throws -> T {
 @main struct CoreChecks {
     @MainActor static func main() async throws {
         try failedStartsLeaveNoInterruptedRecording()
+        try await pipChecks()
         try await webMPlaybackChecks()
         try memoMetadataAndQuotes()
         try await discardSurvivesFailureAndCannotResurrect()
