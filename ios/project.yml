@@ -12,13 +12,16 @@ settings:
     SWIFT_VERSION: '6.0'
     TARGETED_DEVICE_FAMILY: '1'
     CODE_SIGN_STYLE: Automatic
-    CURRENT_PROJECT_VERSION: '1'
     MARKETING_VERSION: '0.1.0'
 targets:
   Thoughtjar:
     type: application
     platform: iOS
-    sources: [Thoughtjar]
+    sources:
+      - path: Thoughtjar
+        excludes: [Info.plist, PrivacyInfo.xcprivacy]
+      - path: Thoughtjar/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: ThoughtjarCore
     settings:
@@ -26,8 +29,19 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.ios
         GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: $(DERIVED_FILE_DIR)/Thoughtjar-Info.plist
         # Brand artwork is bundled now; distribution app icons remain a release task.
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
+    preBuildScripts:
+      - name: Set build number
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - "${SRCROOT}/Thoughtjar/Info.plist"
+          - "${SRCROOT}/scripts/set-build-number.py"
+        outputFiles:
+          - "${DERIVED_FILE_DIR}/Thoughtjar-Info.plist"
+        script: |
+          python3 "$SCRIPT_INPUT_FILE_1" "$SCRIPT_INPUT_FILE_0" "$SCRIPT_OUTPUT_FILE_0"
     info:
       path: Thoughtjar/Info.plist
       properties:
@@ -36,6 +50,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSMicrophoneUsageDescription: Record your thoughts as private voice memos.
         UIBackgroundModes: [audio]
+        ITSAppUsesNonExemptEncryption: false
         ThoughtjarServerURL: https://thoughtjar.app
 schemes:
   Thoughtjar:

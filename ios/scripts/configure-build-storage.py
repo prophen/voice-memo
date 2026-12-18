@@ -3,26 +3,32 @@
 import os
 from pathlib import Path
 import plistlib
+import sys
 import tempfile
 
 volume = Path('/Volumes/Expansion')
-if not volume.is_mount():
-    raise SystemExit('Mount the Expansion drive before generating or building Thoughtjar.')
-
 root = volume / 'Developer' / 'Thoughtjar'
-for directory in ('DerivedData', 'SwiftPM'):
-    (root / directory).mkdir(parents=True, exist_ok=True)
-
 project = Path(__file__).resolve().parents[1] / 'Thoughtjar.xcodeproj'
 settings = project / 'project.xcworkspace' / 'xcshareddata' / 'WorkspaceSettings.xcsettings'
-settings.parent.mkdir(parents=True, exist_ok=True)
 values = plistlib.loads(settings.read_bytes()) if settings.exists() else {}
-values.update({
-    'DerivedDataLocationStyle': 'AbsolutePath',
-    'DerivedDataCustomLocation': str(root / 'DerivedData'),
-})
+derived_data = str(root / 'DerivedData')
+if volume.is_mount():
+    for directory in ('DerivedData', 'SwiftPM'):
+        (root / directory).mkdir(parents=True, exist_ok=True)
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    values.update({
+        'DerivedDataLocationStyle': 'AbsolutePath',
+        'DerivedDataCustomLocation': derived_data,
+    })
+    print(f'Thoughtjar Derived Data: {derived_data}')
+else:
+    print('Warning: /Volumes/Expansion is not mounted; using default Xcode build storage.', file=sys.stderr)
+    if values.get('DerivedDataCustomLocation') != derived_data:
+        raise SystemExit(0)
+    del values['DerivedDataCustomLocation']
+    values.pop('DerivedDataLocationStyle', None)
+
 with tempfile.NamedTemporaryFile(dir=settings.parent, delete=False) as output:
     temporary = Path(output.name)
     plistlib.dump(values, output)
 os.replace(temporary, settings)
-print(f'Thoughtjar Derived Data: {root / "DerivedData"}')

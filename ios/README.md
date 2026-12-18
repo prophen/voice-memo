@@ -15,11 +15,15 @@ Generated Xcode project and Info.plist files are ignored. `project.yml` is the s
 
 ## Build storage on Expansion
 
-Project generation configures this project's Xcode workspace to use `/Volumes/Expansion/Developer/Thoughtjar/DerivedData` for build products, intermediates, indexes, and logs. The post-generation script reapplies the setting whenever XcodeGen regenerates the project, preserving other workspace settings. It requires Expansion to be mounted before creating directories. Keep the drive connected while generating or building the project.
+When `/Volumes/Expansion` is mounted, project generation configures this project's Xcode workspace to use `/Volumes/Expansion/Developer/Thoughtjar/DerivedData` for build products, intermediates, indexes, and logs. The post-generation script reapplies the setting whenever XcodeGen regenerates the project, preserving other workspace settings. Without the volume, it warns and leaves Xcode's default build storage unchanged.
 
 The command-line examples below explicitly use the same external Derived Data location. Standalone Swift core checks use `/Volumes/Expansion/Developer/Thoughtjar/SwiftPM` for their build directory. Use that `--scratch-path` option when running Swift package commands; plain `swift run` still defaults to a local `.build` directory.
 
 This configuration is specific to Thoughtjar and does not change other projects or Xcode's global preferences. It does not relocate simulator runtimes, installed SDKs, archives, global compiler/package caches, or existing local build output. Those can still consume internal storage. An unsigned iOS Simulator build has been verified using this external Derived Data location.
+
+## TestFlight build numbers
+
+Every app build sets the bundled `CFBundleVersion` to the current UTC Unix timestamp in seconds. To supply a build number from CI or an upload workflow, set `TESTFLIGHT_BUILD_NUMBER` to a positive integer before building; the same value is used in the app's bundle metadata. Use a new, larger number for each App Store Connect upload.
 
 ## Native visual design
 
@@ -33,7 +37,20 @@ Validation on December 9, 2026: signed Debug device build and unsigned Release b
 
 The user approved the initial native visual design on December 9, 2026. A top-left **Appearance** menu now offers **System**, **Light**, and **Dark**, including on sign-in. The device-local preference persists across launches and applies to the navigation hierarchy and presented sheets; System remains the default. This change passed signed Debug and unsigned Release builds and was installed and launched on the iPhone 12 Pro Max. Manual switching/persistence review remains pending. Recording and sync code were not changed.
 
-See [FEATURE-PARITY-PLAN.md](FEATURE-PARITY-PLAN.md) for the source-audited feature inventory, phased implementation order, backend dependencies, and acceptance criteria. Typed Ask Pip is prioritized immediately after memo/playback foundations, followed by spoken answers, morning rewind, and live conversation. The later Pip phases remain planned; issue #13 implementation and its outstanding release gates are documented below.
+See [FEATURE-PARITY-PLAN.md](FEATURE-PARITY-PLAN.md) for the source-audited feature inventory, phased implementation order, backend dependencies, and acceptance criteria. Typed Ask Pip is available in this client. Spoken answers, morning rewind and live conversation remain planned.
+
+### Typed Ask Pip (#14)
+
+**Backend prerequisite:** release the Worker with `POST /api/mobile/v1/memos/ask` before using this client against production. No migration or new client key is required. The adapter uses the verified bearer session and the same library, quote checks and daily AI quota as web. Only this endpoint accepts up to 256 KiB to accommodate six turns of escaped JSON.
+
+Open **Ask Pip** under **Your memos** or in a memo’s details. Both search the whole processed library. The sheet keeps the conversation in memory when dismissed; each question includes the device time zone and at most six prior question/answer pairs with source IDs, not the source transcripts. Use the compose icon (**New conversation**) to clear it. Reset invalidates pending replies but does not undo provider usage.
+
+**Device checks before release** (use test accounts and a matching backend):
+
+1. Record two distinct plans, wait for processing and ask about both. Follow up with “Which comes first?” Check each dated quote against the linked transcript, then return to the chat.
+2. Ask about a missing topic. Go offline, send another question and check that the draft survives. Reconnect and retry. Check the quota message with a limited account.
+3. Reset while a response is pending. Reopen from memo detail and verify the old reply does not appear. Delete a cited memo on web and check the missing source and subsequent question.
+4. Sign out during an outstanding request after dismissing the sheet. Sign in as another user and verify no draft, answer or citation carries over. Revoke the session and check the sign-in prompt.
 
 ## Implemented slice
 

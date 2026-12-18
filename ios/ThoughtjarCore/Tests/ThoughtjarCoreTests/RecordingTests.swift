@@ -221,6 +221,7 @@ func signInEmailChecks() throws {
 @main struct CoreChecks {
     @MainActor static func main() async throws {
         try signInEmailChecks()
+        try await pipChecks()
         try await webMPlaybackChecks()
         try memoMetadataAndQuotes()
         try await discardSurvivesFailureAndCannotResurrect()

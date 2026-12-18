@@ -5,7 +5,10 @@ import ThoughtjarCore
 
 @MainActor @Observable final class AppModel {
     let playback = MemoPlayback()
-    var account: Account?
+    let pip = PipConversation()
+    var account: Account? {
+        didSet { if oldValue?.id != account?.id { pip.reset() } }
+    }
     var memos: [Memo] = []
     var recordings: [LocalRecording] = []
     var message: String?
@@ -145,7 +148,19 @@ import ThoughtjarCore
         let token = api.token
         let page = try await api.list()
         guard account?.id == owner, api.token == token else { return }
+        let previous = Set(memos.filter { $0.status == "ready" }.map(\.id))
         memos = page.memos; hasMore = page.hasMore
+        try await pip.reconcileLibrary(previous: previous, current: Set(page.memos.map(\.id))) { id in
+            // A missing source can be older than the first page, not deleted.
+            guard page.hasMore, let uuid = UUID(uuidString: id) else { return false }
+            guard self.account?.id == owner, api.token == token else { return true }
+            do {
+                _ = try await api.memo(id: uuid)
+                return true
+            } catch let error as APIError where error.status == 404 {
+                return false
+            }
+        }
         refreshWarning = nil
     }
     var audioBlocked: Bool { busy || recorder?.isRecording == true || recorder?.isFinalizing == true }
