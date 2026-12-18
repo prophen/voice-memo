@@ -61,7 +61,7 @@ public struct PipRequest: Encodable, Sendable {
         let id = UUID()
         pending = id
         failure = nil
-        let history = exchanges.suffix(6).map {
+        let history = exchanges.suffix(6).filter { !$0.response.sources.isEmpty }.map {
             PipRequest.Turn(question: $0.question, answer: $0.response.answer,
                             sourceIds: $0.response.sources.map(\.id))
         }

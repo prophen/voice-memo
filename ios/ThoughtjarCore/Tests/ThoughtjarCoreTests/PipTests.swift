@@ -58,5 +58,16 @@ import ThoughtjarCore
         return answer
     }
     try check(chat.exchanges.isEmpty && !chat.isAsking)
+    chat.draft = "Anything else?"
+    try await chat.ask { _ in
+        try JSONDecoder().decode(PipAnswer.self, from: Data(#"{"answer":"No matches","sources":[]}"#.utf8))
+    }
+    chat.draft = "When is my trip?"
+    try await chat.ask { _ in answer }
+    chat.draft = "Which train?"
+    try await chat.ask { request in
+        try check(request.history.map(\.question) == ["When is my trip?"])
+        return answer
+    }
     print("Passed Ask Pip history, source, input, retry and stale response checks.")
 }
