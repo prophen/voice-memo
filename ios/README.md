@@ -15,11 +15,15 @@ Generated Xcode project and Info.plist files are ignored. `project.yml` is the s
 
 ## Build storage on Expansion
 
-Project generation configures this project's Xcode workspace to use `/Volumes/Expansion/Developer/Thoughtjar/DerivedData` for build products, intermediates, indexes, and logs. The post-generation script reapplies the setting whenever XcodeGen regenerates the project, preserving other workspace settings. It requires Expansion to be mounted before creating directories. Keep the drive connected while generating or building the project.
+When `/Volumes/Expansion` is mounted, project generation configures this project's Xcode workspace to use `/Volumes/Expansion/Developer/Thoughtjar/DerivedData` for build products, intermediates, indexes, and logs. The post-generation script reapplies the setting whenever XcodeGen regenerates the project, preserving other workspace settings. Without the volume, it warns and leaves Xcode's default build storage unchanged.
 
 The command-line examples below explicitly use the same external Derived Data location. Standalone Swift core checks use `/Volumes/Expansion/Developer/Thoughtjar/SwiftPM` for their build directory. Use that `--scratch-path` option when running Swift package commands; plain `swift run` still defaults to a local `.build` directory.
 
 This configuration is specific to Thoughtjar and does not change other projects or Xcode's global preferences. It does not relocate simulator runtimes, installed SDKs, archives, global compiler/package caches, or existing local build output. Those can still consume internal storage. An unsigned iOS Simulator build has been verified using this external Derived Data location.
+
+## TestFlight build numbers
+
+Every app build sets the bundled `CFBundleVersion` to the current UTC Unix timestamp in seconds. To supply a build number from CI or an upload workflow, set `TESTFLIGHT_BUILD_NUMBER` to a positive integer before building; the same value is used in the app's bundle metadata. Use a new, larger number for each App Store Connect upload.
 
 ## Native visual design
 
