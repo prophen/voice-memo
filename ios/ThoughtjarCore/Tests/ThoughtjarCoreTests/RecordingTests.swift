@@ -208,8 +208,19 @@ func check(_ value: @autoclosure () throws -> Bool) throws {
 func require<T>(_ value: T?) throws -> T {
     guard let value else { throw CheckFailure("Missing value") }; return value
 }
+func signInEmailChecks() throws {
+    for address in ["", "not-an-email", "a@b", "a..b@example.com", "a b@example.com", "@example.com"] {
+        try check(validatedSignInEmail(address) == nil)
+    }
+    let address = "QA+test.1@example.invalid"
+    try check(validatedSignInEmail("  \(address)\n") == address)
+    let limit = String(repeating: "a", count: 242) + "@example.com"
+    try check(validatedSignInEmail(limit) == limit)
+    try check(validatedSignInEmail("x" + limit) == nil)
+}
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        try signInEmailChecks()
         try await webMPlaybackChecks()
         try memoMetadataAndQuotes()
         try await discardSurvivesFailureAndCannotResurrect()

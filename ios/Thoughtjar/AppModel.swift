@@ -85,17 +85,16 @@ import ThoughtjarCore
             }
         } catch { message = error.localizedDescription }
     }
-    func login(email: String, password: String) async {
+    func login(email: String, password: String) async throws {
         guard let api, !busy, !isSyncing else { return }
         busy = true; defer { busy = false }
-        do {
-            let session = try await api.login(email: email, password: password)
-            try KeychainSession.save(session, server: server)
-            playback.stop(clearCache: true)
-            api.token = session.token; account = session.user; message = nil
-            reloadLocal()
-            try await loadLibrary()
-        } catch { message = error.localizedDescription }
+        let session = try await api.login(email: email, password: password)
+        try KeychainSession.save(session, server: server)
+        playback.stop(clearCache: true)
+        api.token = session.token; account = session.user; message = nil
+        reloadLocal()
+        do { try await loadLibrary() }
+        catch { message = error.localizedDescription }
     }
     func logout() async {
         guard let api, !busy, !isSyncing, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
