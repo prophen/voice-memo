@@ -17,7 +17,7 @@ import ThoughtjarCore
 }
 
 // Shared with the web palette in src/styles/globals.css. Semantic colors follow iOS appearance.
-private enum JarStyle {
+enum JarStyle {
     static let amber = Color(red: 0.89, green: 0.55, blue: 0.14)
     static let glow = Color(red: 1, green: 0.89, blue: 0.48)
     static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
@@ -45,7 +45,7 @@ private enum JarStyle {
     }
 }
 
-private extension View {
+extension View {
     func jarCard() -> some View {
         padding(20).frame(maxWidth: .infinity, alignment: .leading)
             .background(JarStyle.panel, in: RoundedRectangle(cornerRadius: 10))
@@ -233,6 +233,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Your memos").font(JarStyle.heading(22, relativeTo: .title2))
+                AskPipButton(model: model)
             }
             if !model.recordings.isEmpty {
                 DisclosureGroup {
@@ -276,6 +277,7 @@ struct ContentView: View {
                         Text(memo.summary ?? memo.status.capitalized).font(JarStyle.body(15)).foregroundStyle(JarStyle.muted).lineLimit(2)
                         MemoMetadata(memo: memo)
                         MemoTags(tags: memo.tags ?? [])
+                        if !isPipSource { AskPipButton(model: model) }
                     }.jarCard().contentShape(RoundedRectangle(cornerRadius: 10))
                 }.buttonStyle(.plain)
             }
@@ -345,13 +347,15 @@ struct ContentView: View {
     #endif
 }
 
+func memoDate(_ timestamp: String) -> Date? {
+    let fractional = ISO8601DateFormatter()
+    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return fractional.date(from: timestamp) ?? ISO8601DateFormatter().date(from: timestamp)
+}
+
 private struct MemoMetadata: View {
     let memo: Memo
-    private var date: Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: memo.createdAt) ?? ISO8601DateFormatter().date(from: memo.createdAt)
-    }
+    private var date: Date? { memoDate(memo.createdAt) }
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack { dateLabel; Spacer(); duration }
@@ -410,6 +414,7 @@ struct PlaybackControls: View {
 
 struct MemoView: View {
     @State var memo: Memo
+    var isPipSource = false
     let model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
@@ -431,6 +436,7 @@ struct MemoView: View {
                                 .font(JarStyle.body(15)).foregroundStyle(JarStyle.muted)
                         }
                         MemoTags(tags: memo.tags ?? [])
+                        if !isPipSource { AskPipButton(model: model) }
                     }
                     if let id = UUID(uuidString: memo.id) {
                         VStack(alignment: .leading, spacing: 8) {
