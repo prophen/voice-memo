@@ -6,7 +6,7 @@ Source audit: December 9, 2026. This is an implementation plan, not a claim that
 
 Keep the native jar/firefly design and the verified durable recording behavior. Make Ask Pip available early rather than putting it behind every library/tool feature. Deliver in this order: **memo foundations → typed Ask Pip → spoken answers and morning rewind → live Pip → memo tools → capture/library completeness → account/onboarding → release verification**. Each phase is a separately reviewable implementation and device check.
 
-Use existing server services and their authorization, limits, and idempotency. Extend the JSON bearer API rather than embedding the website or maintaining a second AI implementation. Existing `/api/mobile/v1/memos/:id` responses already contain richer web data; expand Swift models to consume it. Mobile routes currently expose login/session/logout, paginated listing, detail, upload/confirmation, and authenticated audio only. Most other capabilities need explicit native routes before they can work in production.
+Use existing server services and their authorization, limits, and idempotency. Extend the JSON bearer API rather than embedding the website or maintaining a second AI implementation. Existing `/api/mobile/v1/memos/:id` responses already contain richer web data; expand Swift models to consume it. Mobile routes include login/session/logout, paginated listing, detail, upload/confirmation, discard, authenticated audio and typed Ask Pip. Most other capabilities need explicit native routes before they can work in production.
 
 ## Implementation issues
 
@@ -33,7 +33,7 @@ Each issue includes scope, source references, acceptance criteria and validation
 | Title, summary, full transcript, date/duration | Implemented; #13 adds tags, mood, energy and quote navigation locally | Focused device review pending |
 | Original audio playback and seek | #13 local/authenticated playback, seek and retry implemented locally | Local WebM/Opus wrapping implemented; physical retest and remaining unsupported formats pending |
 | Processing updates, retry, discard unfinished memo | #13 states, foreground polling, retry and durable discard implemented locally | Discard adapter requires backend release; device verification pending |
-| Ask Pip typed questions, follow-ups, cited sources, new conversation | Missing | Phase 2 |
+| Ask Pip typed questions, follow-ups, cited sources, new conversation | Implemented in client and adapter | Requires backend release and device checks |
 | Listen to Pip answers, Marin/Cedar choice and previews | Missing | Phase 3 |
 | Morning rewind with citations and spoken recap | Missing | Phase 3 |
 | Talk to Pip live, captions, mute/end, minimized ongoing conversation, voice visualization | Missing | Phase 4 |
