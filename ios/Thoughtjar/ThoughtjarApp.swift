@@ -277,7 +277,6 @@ struct ContentView: View {
                         Text(memo.summary ?? memo.status.capitalized).font(JarStyle.body(15)).foregroundStyle(JarStyle.muted).lineLimit(2)
                         MemoMetadata(memo: memo)
                         MemoTags(tags: memo.tags ?? [])
-                        if !isPipSource { AskPipButton(model: model) }
                     }.jarCard().contentShape(RoundedRectangle(cornerRadius: 10))
                 }.buttonStyle(.plain)
             }
