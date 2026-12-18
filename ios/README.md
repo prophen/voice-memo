@@ -11,7 +11,7 @@ An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a sh
 5. The configured server is `https://thoughtjar.app`. The `/api/mobile/v1` endpoints are live in production deployment 227 (source commit `678e10e5f7cad696cab1abaa2d08fb7af653846a`). To use a separate deployed development backend, change `ThoughtjarServerURL` in `project.yml` and regenerate. Only HTTPS origins are accepted; do not put service keys in the app.
 6. Sign in using an existing verified account. Signup, email verification, and password reset currently use the web application.
 
-Generated Xcode project and Info.plist files are ignored. `project.yml` is the source of truth. Signing team settings are local. App icons and distribution configuration remain release work.
+Generated Xcode project and Info.plist files are ignored. `project.yml` is the source of truth. Signing team settings are local. The AppIcon asset set uses a single opaque 1024×1024 PNG adapted from `public/icon.png`. Distribution configuration remains release work.
 
 ## Build storage on Expansion
 
