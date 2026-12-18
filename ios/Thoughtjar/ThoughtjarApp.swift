@@ -144,7 +144,7 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showAccount) { accountSheet }
-            .overlay { if model.busy { ProgressView().padding(20).background(.regularMaterial, in: Capsule()).accessibilityLabel("Working") } }
+            .overlay { if model.account == nil, let reason = model.busyReason { ProgressView().padding(20).background(.regularMaterial, in: Capsule()).accessibilityLabel(reason) } }
             .refreshable { await model.refresh() }
             .task { await model.refresh(); await model.sync() }
             .onChange(of: scenePhase) { _, phase in
@@ -181,7 +181,8 @@ struct ContentView: View {
     }
 
     private var recorderCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let control = RecordControl(recording: recording, finalizing: model.recorder?.isFinalizing == true, busyReason: model.busyReason)
+        return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 24) {
                 ThoughtJar().frame(width: 70, height: 92)
                     .overlay(alignment: .topTrailing) {
@@ -201,22 +202,27 @@ struct ContentView: View {
                         .accessibilityLabel("Microphone: \(recorder.activeMicrophone ?? "Checking input")")
                 }
             }
-            Button {
-                if recording { model.recorder?.stop() } else { Task { await model.startRecording() } }
-            } label: {
+            if control.enabled {
+                Button {
+                    if recording { model.recorder?.stop() } else { Task { await model.startRecording() } }
+                } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: recording ? "stop.fill" : "mic.fill")
+                            .font(.system(size: 28, weight: .semibold))
+                            .foregroundStyle(Color(red: 0.23, green: 0.16, blue: 0.10))
+                            .frame(width: 56, height: 56).background(JarStyle.amber, in: Circle())
+                            .overlay(Circle().stroke(JarStyle.amber.opacity(0.2), lineWidth: 4))
+                        Text(control.label).font(.headline).foregroundStyle(JarStyle.ink)
+                    }.frame(maxWidth: .infinity).padding(.vertical, 6)
+                }.buttonStyle(.plain)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(control.label)
+            } else {
                 HStack(spacing: 14) {
-                    Image(systemName: recording ? "stop.fill" : "mic.fill")
-                        .font(.system(size: 28, weight: .semibold))
-                        .foregroundStyle(Color(red: 0.23, green: 0.16, blue: 0.10))
-                        .frame(width: 56, height: 56).background(JarStyle.amber, in: Circle())
-                        .overlay(Circle().stroke(JarStyle.amber.opacity(0.2), lineWidth: 4))
-                    Text(recording ? "Stop and save" : model.recorder?.isFinalizing == true ? "Saving…" : "Record")
-                        .font(.headline).foregroundStyle(JarStyle.ink)
-                }.frame(maxWidth: .infinity).padding(.vertical, 6)
-            }.buttonStyle(.plain)
-                .disabled(!recording && (model.busy || model.recorder?.isFinalizing == true))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(recording ? "Stop and save" : model.recorder?.isFinalizing == true ? "Saving" : "Record")
+                    ProgressView().accessibilityHidden(true)
+                    Text(control.label).font(.headline).foregroundStyle(JarStyle.ink)
+                }.frame(maxWidth: .infinity, minHeight: 56).padding(.vertical, 6)
+            }
             Text("Up to 15 minutes · Saved on your iPhone first")
                 .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted).multilineTextAlignment(.center)
             if !recording {

@@ -208,8 +208,23 @@ func check(_ value: @autoclosure () throws -> Bool) throws {
 func require<T>(_ value: T?) throws -> T {
     guard let value else { throw CheckFailure("Missing value") }; return value
 }
+func recordControlReadiness() throws {
+    for reason in ["Checking account…", "Refreshing memos…"] {
+        let waiting = RecordControl(recording: false, finalizing: false, busyReason: reason)
+        try check(!waiting.enabled && waiting.label == reason)
+    }
+    let ready = RecordControl(recording: false, finalizing: false, busyReason: nil)
+    try check(ready.enabled && ready.label == "Record")
+    let active = RecordControl(recording: true, finalizing: false, busyReason: "Starting microphone…")
+    try check(active.enabled && active.label == "Stop and save")
+    let saving = RecordControl(recording: false, finalizing: true, busyReason: nil)
+    try check(!saving.enabled && saving.label == "Saving…")
+}
+
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        try recordControlReadiness()
+        print("Passed Record control readiness checks.")
         try await pipChecks()
         try await webMPlaybackChecks()
         try memoMetadataAndQuotes()
