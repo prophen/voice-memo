@@ -1,22 +1,32 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { Link } from "./navigation";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { z } from "zod";
+import { Link } from "~/components/navigation";
 import { ThemeToggle } from "./theme-toggle";
 import { Brand } from "./brand";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "~/trpc/react";
 type Mode = "login" | "signup" | "verify-email" | "reset-password";
+const emailSchema = z.email().max(254);
+
+function parseMode(value: string | null): Mode {
+  return value === "signup" ||
+    value === "verify-email" ||
+    value === "reset-password"
+    ? value
+    : "login";
+}
+
 export function Login({
   configurationError,
-  signup = false,
+  initialMode = null,
 }: {
   configurationError: string | null;
-  /** Open on "Create account" (the landing page links to /login?mode=signup). */
-  signup?: boolean;
+  initialMode?: string | null;
 }) {
   const queryClient = useQueryClient();
   const utils = api.useUtils();
-  const [mode, setMode] = useState<Mode>(signup ? "signup" : "login");
+  const [mode, setMode] = useState(() => parseMode(initialMode));
   const emailInput = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -34,6 +44,33 @@ export function Login({
   useEffect(() => {
     document.title = `${title} · Thoughtjar`;
   }, [title]);
+  function switchForm(next: Mode) {
+    setMode(next);
+    setPassword("");
+    setShowPassword(false);
+    setCode("");
+    setMessage("");
+    submit.reset();
+  }
+
+  function navigate(next: Mode) {
+    const url = new URL(window.location.href);
+    if (next === "login") url.searchParams.delete("mode");
+    else url.searchParams.set("mode", next);
+    window.history.pushState(null, "", url);
+    switchForm(next);
+  }
+
+  const restoreForm = useEffectEvent(() => {
+    switchForm(
+      parseMode(new URLSearchParams(window.location.search).get("mode")),
+    );
+  });
+  useEffect(() => {
+    window.addEventListener("popstate", restoreForm);
+    return () => window.removeEventListener("popstate", restoreForm);
+  }, []);
+
   async function sendCode(action: "forgot-password" | "send-verification") {
     setMessage("");
     try {
@@ -47,7 +84,9 @@ export function Login({
   }
   return (
     <main id="main" className="login-main">
-      <div className="login-theme"><ThemeToggle /></div>
+      <div className="login-theme">
+        <ThemeToggle />
+      </div>
       <Brand stacked />
       <h1>{labels[mode]}</h1>
       <p className="note">
@@ -76,7 +115,7 @@ export function Login({
             else await submit.mutateAsync({ action: mode, email, password });
             setPassword("");
             if (mode === "signup") {
-              setMode("verify-email");
+              navigate("verify-email");
               await sendCode("send-verification");
               return;
             }
@@ -88,7 +127,7 @@ export function Login({
                   staleTime: 0,
                 });
               } catch {
-                setMode("verify-email");
+                navigate("verify-email");
                 setMessage(
                   "Verify your email to open your library. Request a code below.",
                 );
@@ -159,7 +198,9 @@ export function Login({
             <button
               type="button"
               className="link-btn"
-              disabled={submit.isPending || !email}
+              disabled={
+                submit.isPending || !emailSchema.safeParse(email).success
+              }
               onClick={() =>
                 void sendCode(
                   mode === "verify-email"
@@ -218,13 +259,7 @@ export function Login({
               key={v}
               className="link-btn"
               disabled={submit.isPending}
-              onClick={() => {
-                setMode(v);
-                setPassword("");
-                setCode("");
-                setMessage("");
-                submit.reset();
-              }}
+              onClick={() => navigate(v)}
             >
               {labels[v]}
             </button>

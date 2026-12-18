@@ -20,6 +20,9 @@ export default async function LoginPage({
       "Sign-in is temporarily unavailable. Please try again shortly.";
   }
   return (
-    <Login configurationError={configurationError} signup={mode === "signup"} />
+    <Login
+      configurationError={configurationError}
+      initialMode={Array.isArray(mode) ? mode[0] : mode}
+    />
   );
 }

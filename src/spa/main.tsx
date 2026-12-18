@@ -89,9 +89,7 @@ function App() {
     return (
       <Login
         configurationError={null}
-        signup={
-          new URLSearchParams(window.location.search).get("mode") === "signup"
-        }
+        initialMode={new URLSearchParams(window.location.search).get("mode")}
       />
     );
   if (path === "/") return <Private />;
