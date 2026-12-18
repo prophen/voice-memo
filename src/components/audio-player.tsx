@@ -11,12 +11,14 @@ export function AudioPlayer({
   durationMs,
   contentType,
   label,
+  onDurationChange,
   onError,
 }: {
   src: string;
   durationMs: number;
   contentType: string;
   label: string;
+  onDurationChange?: (durationMs: number) => void;
   onError?: () => void;
 }) {
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">(
@@ -141,7 +143,10 @@ export function AudioPlayer({
           onEnded={() => setPlaying(false)}
           onDurationChange={(event) => {
             const value = event.currentTarget.duration;
-            if (Number.isFinite(value) && value > 0) setActualDuration(value);
+            if (Number.isFinite(value) && value > 0) {
+              setActualDuration(value);
+              onDurationChange?.(value * 1000);
+            }
           }}
           controls
           preload="auto"
