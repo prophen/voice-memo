@@ -150,7 +150,7 @@ export function Login({
           required
           maxLength={254}
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => setEmail(e.target.value.trim())}
           disabled={submit.isPending}
         />
         {mode !== "verify-email" && (

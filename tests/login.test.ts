@@ -102,7 +102,10 @@ it("requires a valid email to request either code, including after switching for
     value: "not-an-email",
   });
   expect(button("Send a code").disabled).toBe(true);
-  type("email", "test@example.com");
+  type("email", "test@example.com\u00a0");
+  expect(document.querySelector("#email")).toMatchObject({
+    value: "test@example.com",
+  });
   expect(button("Send a code").disabled).toBe(false);
   click("Reset password");
   expect(button("Send a code").disabled).toBe(false);
