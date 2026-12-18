@@ -3,11 +3,13 @@
 import os
 from pathlib import Path
 import plistlib
+import sys
 import tempfile
 
 volume = Path('/Volumes/Expansion')
 if not volume.is_mount():
-    raise SystemExit('Mount the Expansion drive before generating or building Thoughtjar.')
+    print('Warning: /Volumes/Expansion is not mounted; using default Xcode build storage.', file=sys.stderr)
+    raise SystemExit(0)
 
 root = volume / 'Developer' / 'Thoughtjar'
 for directory in ('DerivedData', 'SwiftPM'):
