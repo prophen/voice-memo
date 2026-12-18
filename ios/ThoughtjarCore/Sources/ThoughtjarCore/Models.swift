@@ -41,8 +41,20 @@ public struct MemoAction: Codable, Identifiable, Sendable {
     public let created_at: String?
 }
 public struct MemoPage: Codable, Sendable {
-    public let memos: [Memo]
+    public var memos: [Memo]
     public let hasMore: Bool
+}
+
+public enum MemoLibraryState: Sendable {
+    case loading, unavailable, empty, populated
+
+    public init(page: MemoPage?, refreshFailed: Bool) {
+        guard let page else {
+            self = refreshFailed ? .unavailable : .loading
+            return
+        }
+        self = page.memos.isEmpty ? .empty : .populated
+    }
 }
 public struct Upload: Codable, Sendable {
     public let memoId: String
