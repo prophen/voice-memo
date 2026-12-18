@@ -33,7 +33,7 @@ it("writes an explicit TestFlight build number to the app plist", () => {
   const path = infoPlistPath();
   const result = spawnSync(
     "python3",
-    ["ios/scripts/set-build-number.py", path],
+    ["ios/scripts/set-build-number.py", path, `${path}.derived`],
     {
       encoding: "utf8",
       env: { ...process.env, TESTFLIGHT_BUILD_NUMBER: "42" },
@@ -41,7 +41,7 @@ it("writes an explicit TestFlight build number to the app plist", () => {
   );
 
   expect(result.status).toBe(0);
-  expect(readFileSync(path, "utf8")).toMatch(
+  expect(readFileSync(`${path}.derived`, "utf8")).toMatch(
     /<key>CFBundleVersion<\/key>\s*<string>42<\/string>/,
   );
 });
@@ -53,13 +53,13 @@ it("uses the current timestamp when no build number is supplied", () => {
   delete env.TESTFLIGHT_BUILD_NUMBER;
   const result = spawnSync(
     "python3",
-    ["ios/scripts/set-build-number.py", path],
+    ["ios/scripts/set-build-number.py", path, `${path}.derived`],
     {
       encoding: "utf8",
       env,
     },
   );
-  const version = readFileSync(path, "utf8").match(
+  const version = readFileSync(`${path}.derived`, "utf8").match(
     /<key>CFBundleVersion<\/key>\s*<string>(\d+)<\/string>/,
   );
 
@@ -74,7 +74,7 @@ it("uses the current timestamp when no build number is supplied", () => {
 it("rejects a non-numeric TestFlight build number", () => {
   const result = spawnSync(
     "python3",
-    ["ios/scripts/set-build-number.py", infoPlistPath()],
+    ["ios/scripts/set-build-number.py", infoPlistPath(), infoPlistPath()],
     {
       encoding: "utf8",
       env: { ...process.env, TESTFLIGHT_BUILD_NUMBER: "invalid" },
