@@ -48,12 +48,19 @@ public struct PipRequest: Encodable, Sendable {
         failure = nil
     }
 
-    public func reconcileLibrary(previous: Set<String>, current: Set<String>) {
-        let lostMemo = !previous.isSubset(of: current)
-        let lostSource = exchanges.contains { exchange in
-            exchange.response.sources.contains { !current.contains($0.id) }
+    public func reconcileLibrary(previous: Set<String>, current: Set<String>,
+                                 existsOutsidePage: @MainActor (String) async throws -> Bool = { _ in false }) async throws {
+        let cited = Set(exchanges.flatMap { $0.response.sources.map(\.id) })
+        let pendingAtRefresh = pending
+        let relevant = isAsking ? cited.union(previous) : cited
+        for id in relevant.subtracting(current) {
+            guard try await !existsOutsidePage(id) else { continue }
+            let stillCited = exchanges.contains { $0.response.sources.contains { $0.id == id } }
+            if stillCited || (isAsking && pending == pendingAtRefresh) {
+                reset()
+                return
+            }
         }
-        if lostSource || (isAsking && lostMemo) { reset() }
     }
 
     public func ask(using send: @MainActor (PipRequest) async throws -> PipAnswer) async throws {

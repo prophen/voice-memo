@@ -30,9 +30,10 @@ import ThoughtjarCore
     }
     try check(chat.exchanges.last?.response.sources.first?.quote == "Train leaves Friday")
     let library: Set = [answer.sources[0].id]
-    chat.reconcileLibrary(previous: library, current: library)
+    try await chat.reconcileLibrary(previous: library, current: library)
+    try await chat.reconcileLibrary(previous: library, current: []) { library.contains($0) }
     try check(chat.exchanges.count == 12)
-    chat.reconcileLibrary(previous: library, current: [])
+    try await chat.reconcileLibrary(previous: library, current: [])
     try check(chat.exchanges.isEmpty)
     chat.draft = "Where?"
     do {
@@ -54,7 +55,7 @@ import ThoughtjarCore
     try check(chat.failure == nil && chat.draft.isEmpty && !chat.isAsking)
     chat.draft = "When?"
     try await chat.ask { _ in
-        chat.reconcileLibrary(previous: library, current: [])
+        try await chat.reconcileLibrary(previous: library, current: [])
         return answer
     }
     try check(chat.exchanges.isEmpty && !chat.isAsking)
