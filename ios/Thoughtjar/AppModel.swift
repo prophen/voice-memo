@@ -182,7 +182,6 @@ import ThoughtjarCore
     private func finishDiscard(id: UUID) async throws {
         guard let api, let account, let store else { return }
         try await RecordingDiscard.run(id: id, ownerID: account.id, server: server, store: store, api: api)
-        pip.reset()
         memos.removeAll { UUID(uuidString: $0.id) == id }
     }
     func discard(_ id: UUID) async throws {
