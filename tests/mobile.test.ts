@@ -134,6 +134,33 @@ it("revokes the native token on logout", async () => {
   });
 });
 
+it("leaves all memos intact on session rejection and deletes only the selection on retry", async () => {
+  const id = crypto.randomUUID();
+  const sibling = crypto.randomUUID();
+  const rows = new Set([id, sibling]);
+  const send = () => serveMobile(request(`/memos/${id}/delete`, "POST"));
+  mocks.session.mockResolvedValueOnce(null);
+  mocks.query.mockImplementationOnce(
+    (sql: string, [selected, owner]: string[]) => {
+      expect(sql).toContain("DELETE FROM memos WHERE id = ? AND owner_id = ?");
+      expect(owner).toBe("alice");
+      if (selected && rows.delete(selected))
+        return [{ audio_key: "disposable.m4a" }];
+      return [];
+    },
+  );
+  expect((await send()).status).toBe(401);
+  expect(mocks.query).not.toHaveBeenCalled();
+  expect(mocks.deleteObject).not.toHaveBeenCalled();
+  expect(rows).toEqual(new Set([id, sibling]));
+  expect((await send()).status).toBe(200);
+  expect(rows).toEqual(new Set([sibling]));
+  expect(mocks.deleteObject).toHaveBeenCalledExactlyOnceWith(
+    1,
+    "disposable.m4a",
+  );
+});
+
 it("retries audio cleanup only for the deleted memo and bearer owner", async () => {
   const id = crypto.randomUUID();
   const path = `/memos/${id}/delete`;

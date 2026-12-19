@@ -3,11 +3,15 @@ import ThoughtjarCore
 
 @MainActor private final class Transport: MemoTransport, MemoDiscardTransport, MemoDeleteTransport {
     var deletionIDs: [UUID] = []
-    var loseDeletion = false
+    enum DeletionFailure { case rejected, lostResponse }
+    var deletionFailure: DeletionFailure?
+    var remoteIDs = Set<UUID>()
     func deleteMemo(id: UUID) async throws {
         deletionIDs.append(id)
+        if deletionFailure == .rejected { throw APIError(status: 503, message: "Try again") }
+        remoteIDs.remove(id)
         if remote?.id == id.uuidString { remote = nil }
-        if loseDeletion { throw URLError(.networkConnectionLost) }
+        if deletionFailure == .lostResponse { throw URLError(.networkConnectionLost) }
     }
     var remote: Memo?
     var uploaded = 0
@@ -41,6 +45,13 @@ import ThoughtjarCore
     }
 }
 @MainActor func memoDeletionChecks() async throws {
+    for failure in [Transport.DeletionFailure.rejected, .lostResponse] {
+        try await checkDeletionRetry(failure)
+    }
+    print("Passed synthetic deletion: cancel, scope mismatch, rejection, lost response, retry, stale sync and store reopen.")
+}
+
+@MainActor private func checkDeletionRetry(_ failure: Transport.DeletionFailure) async throws {
     let server = "https://example.invalid"
     for phase in [LocalRecording.Phase.pending, .uploaded, .synced, .discarding] {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -57,6 +68,8 @@ import ThoughtjarCore
         }
         let api = Transport()
         _ = try await api.confirm(id: item.id)
+        let siblings: Set<UUID> = [other.id, bob.id]
+        api.remoteIDs = siblings.union([item.id])
         let target = MemoDeletion(id: item.id, ownerID: "alice", server: server, title: "Synthetic")
         var prompt = MemoDeletionPrompt()
         prompt.present(target)
@@ -75,12 +88,17 @@ import ThoughtjarCore
             } catch let error as APIError { try check(error.status == 409) }
         }
         try check(api.deletionIDs.isEmpty)
-        api.loseDeletion = true
+        api.deletionFailure = failure
         do {
             try await selected.confirm(ownerID: "alice", server: server, store: store, api: api)
-            throw CheckFailure("Expected lost deletion response")
-        } catch is URLError { }
-        try check(api.remote == nil && api.deletionIDs == [item.id])
+            throw CheckFailure("Expected deletion failure")
+        } catch let error as APIError where failure == .rejected {
+            try check(error.status == 503)
+            try check(api.remote?.id == item.id.uuidString && api.remoteIDs == siblings.union([item.id]))
+        } catch is URLError where failure == .lostResponse {
+            try check(api.remote == nil && api.remoteIDs == siblings)
+        }
+        try check(api.deletionIDs == [item.id])
         let reopened = try RecordingStore(root: root)
         try check(try Data(contentsOf: reopened.audioURL(item.id)) == bytes)
         try check(try reopened.pendingDeletions(ownerID: "bob", server: server).isEmpty)
@@ -89,8 +107,12 @@ import ThoughtjarCore
         let sync = RecordingSync(store: reopened, api: api)
         try await sync.sync(item, ownerID: "alice", server: server)
         let retry = try require(reopened.pendingDeletions(ownerID: "alice", server: server).first)
-        api.loseDeletion = false
-        try await retry.confirm(ownerID: "alice", server: server, store: reopened, api: api)
+        try check(api.deletionIDs == [item.id] && retry.id == item.id)
+        api.deletionFailure = nil
+        prompt.present(retry)
+        let confirmedRetry = try require(prompt.confirm())
+        try await confirmedRetry.confirm(ownerID: "alice", server: server, store: reopened, api: api)
+        try check(api.remote == nil && api.remoteIDs == siblings)
         let finalStore = try RecordingStore(root: root)
         try await RecordingSync(store: finalStore, api: api).sync(item, ownerID: "alice", server: server)
         try check(api.deletionIDs == [item.id, item.id] && api.uploadIDs.isEmpty && api.confirmations == 1)
@@ -100,7 +122,6 @@ import ThoughtjarCore
         try check(try finalStore.recordings(ownerID: "bob", server: server) == [bob])
         for kept in [other, bob] { try check(try Data(contentsOf: finalStore.audioURL(kept.id)) == bytes) }
     }
-    print("Passed synthetic deletion: cancel, scope mismatch, lost response, retry, stale sync and relaunch.")
 }
 
 @MainActor func durableAccountIsolation() throws {
