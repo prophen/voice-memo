@@ -3,6 +3,7 @@ import ThoughtjarCore
 
 struct SampleMemoView: View {
     let playback: MemoPlayback
+    let callActive: Bool
     @Environment(\.dismiss) private var dismiss
     private var selected: Bool { playback.item == .sample }
     private var elapsed: Double { selected ? playback.elapsed : 0 }
@@ -15,7 +16,11 @@ struct SampleMemoView: View {
                         .foregroundStyle(JarStyle.muted)
                     if let sample = SampleMemo.bundled {
                         Text(sample.title).font(JarStyle.heading(24))
-                        controls(sample)
+                        if callActive {
+                            Text("End your Pip call to play audio.")
+                        } else {
+                            controls(sample)
+                        }
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Example summary").font(.headline)
                             Text(sample.summary)

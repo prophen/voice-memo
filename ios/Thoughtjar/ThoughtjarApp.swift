@@ -208,7 +208,7 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showAccount) { accountSheet }
-            .sheet(isPresented: $showSample) { SampleMemoView(playback: model.playback) }
+            .sheet(isPresented: $showSample) { SampleMemoView(playback: model.playback, callActive: model.callActive) }
             .sheet(item: $signedOutForm) { form in
                 SignedOutView(form: form) {
                     email = form.email
@@ -294,7 +294,7 @@ struct ContentView: View {
             showSample = true
         } label: {
             Label("Explore a sample memo", systemImage: "waveform").frame(minHeight: 44)
-        }.disabled(accountLocked || model.callActive)
+        }.disabled(accountLocked)
     }
 
     private var passwordField: some View {
