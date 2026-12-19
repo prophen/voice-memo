@@ -7,6 +7,7 @@ import ThoughtjarCore
     {"answer":"On Friday","sources":[{"id":"ac8e387f-fb89-4a4e-94e0-12c53658c953","title":"Trip","quote":"Train leaves Friday","createdAt":"2026-01-01T00:00:00Z"}]}
     """.utf8))
     try pipCallChecks(answer: answer)
+    try await liveConversationChecks(answer: answer)
     try await pipSessionChecks()
     try await rewindChecks(answer)
     chat.draft = "  "
