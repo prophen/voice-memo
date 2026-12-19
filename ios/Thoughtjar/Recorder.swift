@@ -7,6 +7,8 @@ import ThoughtjarCore
     private(set) var isFinalizing = false
     private(set) var startedAt: Date?
     private(set) var activeMicrophone: String?
+    private(set) var feedback = RecordingFeedback()
+    private var metering: Task<Void, Never>?
     var onSaved: (() -> Void)?
     var onError: ((String) -> Void)?
     private var audio: AVAudioRecorder?
@@ -56,11 +58,21 @@ import ThoughtjarCore
                     AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
                 ])
                 recorder.delegate = self
-                guard recorder.record(forDuration: 900) else { throw APIError(status: 0, message: "The microphone could not start recording.") }
+                recorder.isMeteringEnabled = true
+                guard recorder.record(forDuration: Double(RecordingFeedback.limitSeconds)) else { throw APIError(status: 0, message: "The microphone could not start recording.") }
                 return recorder
             }
             recordingInputIDs = Set(session.currentRoute.inputs.map(\.uid))
             current = item; audio = recorder; isRecording = true; startedAt = Date()
+            metering = Task { [weak self] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .milliseconds(100)) }
+                    catch { return }
+                    guard !Task.isCancelled, let self, let audio = self.audio else { return }
+                    audio.updateMeters()
+                    self.feedback.sample(averagePower: audio.averagePower(forChannel: 0), elapsed: audio.currentTime)
+                }
+            }
         } catch {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
             throw error
@@ -87,6 +99,9 @@ import ThoughtjarCore
     }
     private func finish() {
         guard let item = current, !isFinalizing else { return }
+        metering?.cancel()
+        metering = nil
+        feedback = RecordingFeedback()
         isRecording = false; isFinalizing = true; current = nil; startedAt = nil
         activeMicrophone = nil
         recordingInputIDs = []
@@ -108,7 +123,7 @@ import ThoughtjarCore
         let duration = try await asset.load(.duration).seconds
         guard duration.isFinite, duration > 0 else { throw APIError(status: 0, message: "No playable audio was found.") }
         var saved = item
-        saved.durationMs = min(900_000, max(1, Int(duration * 1000)))
+        saved.durationMs = min(RecordingFeedback.limitSeconds * 1000, max(1, Int(duration * 1000)))
         saved.phase = .pending
         try store.save(saved)
     }
