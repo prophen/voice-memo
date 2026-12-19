@@ -501,6 +501,16 @@ Run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --pip` fro
 
 `PipLiveConversation` handles one session. Feed UTF-8 events to `receive`, forward `send` data as text frames, and call `end()` on teardown. Raw transcript captions are separate from cited `call.turns`: only Ask Pip can supply an answer and its sources. Checks also cover a correction during lookup, missing transcript, offline and uncited replies, and closure during debounce or lookup. Production calling remains disabled. The local build below connects the adapter to the app.
 
+## Signed-in Live Pip — opt-in build (#16)
+
+This variant uses the normal account, library, recorder, bundle ID and server. **Build only** unless live usage is authorized: launching can sync saved recordings, and Start call can incur provider charges. Use the separate offline project below for QA. Do not install over an existing recording library for testing.
+
+From `ios/`, run `bash LiveSpike/prepare.sh` and `xcodegen generate --spec LiveCall.yml`. Build the Thoughtjar scheme in Debug and Release; regenerate with plain `xcodegen generate` to restore the default WebRTC-free project. Both live configurations use the pinned M159 framework described below. Neither includes the local peer or sample service. Default enablement still needs the distribution/privacy review and physical verification below.
+
+**Session:** Talk to Pip → Start call requests permission, sends an SDP offer and the selected voice to the bearer-authenticated mobile live route and applies its answer. No provider key is on the device. The server needs the mobile live and Ask Pip routes deployed separately. A remote audio receiver, open data channel and remote session.started are required before WebRTC can use device audio. Mute disables the sending track, not playback. Speaking is estimated from live caption activity, not a hardware meter. Interrupt stops pending lookups and silences incoming speech until new user input; failed lookups also suppress uncited output. Only backend lookups populate cited turns.
+
+**Physical acceptance still open:** with explicit authorization and a dedicated test account, verify permission denial/retry, actual bidirectional speech, mute at the far end, corrected questions and follow-up citations, minimized browsing and playback/record exclusion. Check that End, 15-minute expiry, lock, app switch, phone interruption, route loss, network failure and observed auth revocation release the mic without restarting. Check recorder availability afterward. The permission sheet may make the scene inactive; tap Start again after granting. No provider, physical media or mid-upload recovery is verified by the offline checks.
+
 ## Try Talk to Pip inside Thoughtjar (#16)
 
 Opt in by generating the **Debug-only** project below. It includes the existing Thoughtjar target and call screen with a separate bundle ID. The local home screen starts signed in to a synthetic account with two sample memos; it never loads the Keychain or real recordings. No launch arguments, account, backend or provider required.
@@ -518,7 +528,7 @@ open ThoughtjarLocal.xcodeproj
 4. Tap **Minimize**, open **Choir rehearsal** in Sample memos, then **Close memo → Reopen Pip**. The same cited turns should still be there.
 5. **End** and **Done** both end the call. Try minimizing again during a new conversation, then go Home and return. Expect **Talk to Pip**, not **Reopen Pip**. Start a new call and check that it has no history.
 
-The two local peers exchange actual SDP through an in-process mobile session fixture. Buttons send synthetic transcript and delegation events over the data channel. The Ask Pip fixture selects a sample by keyword or the previous source ID; the peer echoes commentary as text, never speech. Tracks are disabled. The shared recording lease is real, but the test does not open the microphone. The normal project has no WebRTC dependency or local service. Use the normal project to return to the regular app.
+The two local peers exchange actual SDP through an in-process mobile session fixture. Buttons send synthetic transcript and delegation events over the data channel. The Ask Pip fixture selects a sample by keyword or the previous source ID; the peer echoes commentary as text, never speech. The sender track follows mute, but WebRTC device audio stays disabled. The shared recording lease is real, but the test does not open the microphone. The normal project has no WebRTC dependency or local service. Use the normal project to return to the regular app.
 
 From `ios/`, substitute an installed Simulator if needed:
 
@@ -528,9 +538,9 @@ swift run --package-path ThoughtjarCore ThoughtjarCoreChecks --pip
 swift run --package-path ThoughtjarCore ThoughtjarCoreChecks --microphone
 ```
 
-**Connection and session checks:** the 15-second deadline runs from Start call through the first Listening event. Timeout releases the microphone lease and waits for a new Start call. Sign-out, changing account or token, or a 401/403 from setup, refresh or lookup ends the call and clears pending answers, captions and citations. After expiry, use **Sign in to sample account** and start explicitly. No automatic retry or session polling.
+**Connection and session checks:** the 30-second deadline runs from Start call through the first Listening event. Timeout releases the microphone lease and waits for a new Start call. Sign-out, changing account or token, or a 401/403 from setup, refresh or lookup ends the call and clears pending answers, captions and citations. After expiry, use **Sign in to sample account** and start explicitly. No automatic retry or session polling.
 
-**Injected checks, not device evidence:** append `-only-testing:LocalLifecycleTests` to the Xcode command for local peer tests only. The tests shorten the deadline to two seconds against a stalled offer, revoke a session during setup or lookup, and retry after switching accounts. They also post private audio notifications and pass scene phases directly. Memo ownership uses the recorder's coordinator with an empty start closure, not an audio file. Pip only releases its own lease; the recorder still handles genuine interruptions and input loss independently.
+**Injected checks, not device evidence:** append `-only-testing:LocalLifecycleTests` to the Xcode command for local peer tests only. The tests check permission denial, sender and receiver gates, timeout teardown and stale events without enabling device audio. They shorten the deadline to two seconds against a stalled offer, revoke a session during setup or lookup, and retry after switching accounts. They also post private audio notifications and pass scene phases directly. Memo ownership uses the recorder's coordinator with an empty start closure, not an audio file. Pip only releases its own lease; the recorder still handles genuine interruptions and input loss independently.
 
 **Delayed events:** iOS supplies a route-change reason and may supply the previous route, not a creation timestamp or Pip call ID. Pip samples current outputs at delivery. A callback received during call A but queued until B is ignored. An event first posted during B cannot be attributed to A: if only headset outputs remain, a device switch keeps B open; an apparent loss with no confirmed headset replacement can end B. This favors privacy over continuing on speaker.
 

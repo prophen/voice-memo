@@ -3,6 +3,8 @@ import ThoughtjarCore
 
 struct PipCallView<Controls: View>: View {
     let call: PipCall
+    private var speaking = false
+    private var caption: PipLiveConversation.Caption?
     let minimize: (Bool) -> Void
     let mute, interrupt, finish: () -> Void
     let openSource: ((PipAnswer.Source) -> Void)?
@@ -18,14 +20,18 @@ struct PipCallView<Controls: View>: View {
         openSource = nil
     }
 
-    #if DEBUG && LOCAL_PIP
-    init(local: LocalCall, openSource: @escaping (PipAnswer.Source) -> Void,
+    #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+    init(local: PipCallController, openSource: @escaping (PipAnswer.Source) -> Void,
          @ViewBuilder controls: @escaping () -> Controls) {
         call = local.live?.call ?? PipCall()
+        #if LIVE_PIP
+        caption = local.live?.captions.last
+        speaking = local.live?.isSpeaking == true
+        #endif
         start = local.start
         self.controls = controls
         minimize = { local.live?.setMinimized($0) }
-        mute = { local.live?.toggleMute() }
+        mute = local.toggleMute
         interrupt = { local.live?.interrupt() }
         finish = local.end
         self.openSource = openSource
@@ -36,7 +42,7 @@ struct PipCallView<Controls: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var status: String {
-        switch call.phase {
+        switch speaking ? PipCall.Phase.speaking : call.phase {
         case .connecting: "Connecting…"
         case .listening: call.muted ? "Muted" : "Listening"
         case .thinking: "Checking your memos…"
@@ -92,11 +98,18 @@ struct PipCallView<Controls: View>: View {
                                     }
                                 }.foregroundStyle(JarStyle.ink).jarCard()
                             }
+                            if let caption {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(caption.isUser ? "You · live caption" : "Pip · live caption")
+                                        .font(.headline)
+                                    Text(caption.text)
+                                }.jarCard()
+                            }
                             Image("Firefly").resizable().scaledToFit().frame(height: 64).accessibilityHidden(true)
                             if let voice = call.voice {
                                 HStack {
                                     Image(systemName: "waveform")
-                                        .symbolEffect(.variableColor.iterative, isActive: !reduceMotion && call.phase == .speaking)
+                                        .symbolEffect(.variableColor.iterative, isActive: !reduceMotion && (speaking || call.phase == .speaking))
                                     Text(voice)
                                 }.foregroundStyle(JarStyle.muted)
                             }
@@ -104,10 +117,11 @@ struct PipCallView<Controls: View>: View {
                         }
                     }
                     .onChange(of: call.turns.last?.id, initial: true) { proxy.scrollTo("status", anchor: .bottom) }
+                    .onChange(of: caption?.text) { proxy.scrollTo("status", anchor: .bottom) }
                     .onChange(of: call.turns.last?.caption) { proxy.scrollTo("status", anchor: .bottom) }
                 }
                 controls()
-                if call.phase == .thinking || call.phase == .speaking {
+                if speaking || call.phase == .thinking || call.phase == .speaking {
                     Button("Interrupt Pip") { interrupt() }
                 }
                 HStack {

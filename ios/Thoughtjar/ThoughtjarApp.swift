@@ -154,7 +154,7 @@ struct ContentView: View {
                     if let warning = model.refreshWarning { notice(warning, icon: "arrow.clockwise") }
                     #if DEBUG && LOCAL_PIP
                     if model.account != nil {
-                        LocalCallEntry(local: model.localCall)
+                        LocalCallEntry(local: model.pipCall)
                     } else {
                         Button("Sign in to sample account") { model.signInSample() }
                     }
@@ -224,8 +224,8 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in model.pip.updateDay() }
             .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in model.pip.updateDay() }
             .onChange(of: scenePhase) { _, phase in
-                #if DEBUG && LOCAL_PIP
-                model.localCall.sceneChanged(phase)
+                #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+                model.pipCall.sceneChanged(phase)
                 #endif
                 if phase == .active {
                     model.pip.updateDay()
@@ -234,6 +234,13 @@ struct ContentView: View {
                 else { model.playback.suspend() }
             }
         }
+        #if LIVE_PIP
+        .safeAreaInset(edge: .bottom) {
+            if model.account != nil {
+                LiveCallBar(model: model)
+            }
+        }
+        #endif
         .preferredColorScheme(appearance.colorScheme)
     }
 
@@ -384,7 +391,9 @@ struct ContentView: View {
                     RecordingMeter(recorder: recorder)
                 }
             }
-            if control.enabled {
+            if model.callActive && !recording {
+                Text("End your Pip call to record a thought.")
+            } else if control.enabled {
                 Button {
                     if recording { model.recorder?.stop() } else { Task { await model.startRecording() } }
                 } label: {
@@ -737,7 +746,7 @@ struct PlaybackControls: View {
                         .font(JarStyle.body(14, relativeTo: .caption)).monospacedDigit().foregroundStyle(JarStyle.muted)
                 }
             }
-            if model.audioBlocked { Text("Playback is available after recording and saving finish.").font(JarStyle.body(13, relativeTo: .caption)) }
+            if model.audioBlocked { Text(model.callActive ? "End your Pip call to play audio." : "Playback is available after recording and saving finish.").font(JarStyle.body(13, relativeTo: .caption)) }
             if selected, let error = model.playback.error {
                 Text(error).font(JarStyle.body(13, relativeTo: .caption))
                 Button("Retry audio") { model.playback.stop(clearCache: true); model.play(id) }.disabled(model.audioBlocked)

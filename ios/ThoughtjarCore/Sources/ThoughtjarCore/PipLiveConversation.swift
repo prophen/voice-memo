@@ -32,6 +32,12 @@ import Observation
 
     public private(set) var call = PipCall()
     public private(set) var captions: [Caption] = []
+    public private(set) var isSpeaking = false
+    public var outputChanged: (@MainActor (Bool) -> Void)?
+    private var outputBlocked = false {
+        didSet { if oldValue != outputBlocked { outputChanged?(!outputBlocked) } }
+    }
+    private var speechTimeout: Task<Void, Never>?
     private var seen: Set<String> = []
     private var eventIDs: ArraySlice<String> = []
     private var delegation: String?
@@ -86,6 +92,19 @@ import Observation
             guard !call.muted || event.type == "session.output_transcript.delta" else { return }
             guard let delta = event.delta, let start = event.start_ms, let end = event.end_ms else { return }
             let user = event.type == "session.input_transcript.delta"
+            if user {
+                outputBlocked = false
+                stopSpeaking()
+            } else {
+                guard !outputBlocked else { return }
+                // The live protocol sends caption deltas, not a speech-end event.
+                speechTimeout?.cancel()
+                isSpeaking = true
+                speechTimeout = Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(1200)) } catch { return }
+                    self?.stopSpeaking()
+                }
+            }
             if var last = captions.last, last.isUser == user, start - last.end < 1800 {
                 captions.removeLast()
                 last.text = Self.tail(last.text + delta, limit: 6000)
@@ -97,7 +116,7 @@ import Observation
             }
             if user, let delegation { schedule(delegation, session: session) }
         case "session.delegation.created":
-            guard !call.muted, let target = event.delegation, target.target == "client", !target.id.isEmpty else { return }
+            guard !call.muted, !outputBlocked, let target = event.delegation, target.target == "client", !target.id.isEmpty else { return }
             schedule(target.id, session: session)
         default:
             break
@@ -150,6 +169,8 @@ import Observation
                   !$0.quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
               }) else {
             call.resolved(nil, turn: turn)
+            outputBlocked = true
+            stopSpeaking()
             append("Memo lookup failed. Tell the user it failed and invite them to try again. Do not invent an answer.", id: id)
             return
         }
@@ -172,7 +193,20 @@ import Observation
         send(data)
     }
 
+    private func stopSpeaking() {
+        speechTimeout?.cancel()
+        speechTimeout = nil
+        isSpeaking = false
+    }
+
     public func interrupt() {
+        guard call.session != nil else { return }
+        outputBlocked = true
+        stopSpeaking()
+        cancelLookup()
+    }
+
+    private func cancelLookup() {
         pending?.cancel()
         pending = nil
         delegation = nil
@@ -181,7 +215,7 @@ import Observation
 
     public func toggleMute() {
         call.toggleMute()
-        if call.muted, call.phase == .listening { interrupt() }
+        if call.muted, call.phase == .listening { cancelLookup() }
     }
     public func setMinimized(_ value: Bool) { call.minimized = value }
 
@@ -190,6 +224,8 @@ import Observation
     private func finish(sendClose: Bool, failure: String? = nil) {
         guard let session = call.session else { return }
         let ready = call.phase != .connecting
+        stopSpeaking()
+        outputChanged = nil
         pending?.cancel()
         pending = nil
         delegation = nil

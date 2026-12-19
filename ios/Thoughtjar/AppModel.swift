@@ -6,8 +6,13 @@ import ThoughtjarCore
 @MainActor @Observable final class AppModel {
     let playback = MemoPlayback()
     let pip = PipConversation()
+    #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+    let pipCall = PipCallController()
+    var callActive: Bool { pipCall.active }
+    #else
+    var callActive: Bool { false }
+    #endif
     #if DEBUG && LOCAL_PIP
-    let localCall = LocalCall()
     func signInSample(_ id: String = "practice") {
         let fields: [String: Any] = ["id": id, "email": id + "@example.invalid", "verified": true]
         let data = try! JSONSerialization.data(withJSONObject: fields)
@@ -22,8 +27,8 @@ import ThoughtjarCore
             guard oldValue?.id != account?.id else { return }
             audioSessionID = UUID()
             pendingDeletions = []
-            #if DEBUG && LOCAL_PIP
-            localCall.end()
+            #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+            pipCall.end()
             #endif
             library.reset()
             refreshWarning = nil
@@ -95,7 +100,6 @@ import ThoughtjarCore
         api = try! APIClient(baseURL: URL(string: "https://local.invalid")!, session: URLSession(configuration: config))
         store = nil; recorder = nil
         LocalService.app = self
-        localCall.model = self
         signInSample()
         #else
         do {
@@ -136,11 +140,14 @@ import ThoughtjarCore
             }
         } catch { message = error.localizedDescription }
         #endif
+        #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+        pipCall.model = self
+        #endif
         api?.authorizationChanged = { [weak self] in
             self?.audioSessionID = UUID()
             self?.playback.stop(clearCache: true)
-            #if DEBUG && LOCAL_PIP
-            self?.localCall.end()
+            #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+            self?.pipCall.end()
             #endif
         }
     }
@@ -158,8 +165,8 @@ import ThoughtjarCore
     }
     func logout() async {
         guard let api, !busy, !isSyncing, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
-        #if DEBUG && LOCAL_PIP
-        localCall.end()
+        #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+        pipCall.end()
         #endif
         busyReason = "Signing out…"; defer { busyReason = nil }
         do {
@@ -169,6 +176,9 @@ import ThoughtjarCore
         } catch { message = error.localizedDescription }
     }
     private func clearSession() throws {
+        #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+        pipCall.end()
+        #endif
         playback.stop(clearCache: true)
         #if !(DEBUG && LOCAL_PIP)
         try KeychainSession.clear(server: server)
@@ -209,7 +219,7 @@ import ThoughtjarCore
         await sync()
     }
     func startRecording() async {
-        guard let account, let recorder, !busy else { return }
+        guard let account, let recorder, !busy, !callActive else { return }
         playback.beginRecording()
         busyReason = "Starting microphone…"; defer { busyReason = nil; playback.finishRecordingStartup() }
         do { try await recorder.start(ownerID: account.id, server: server); message = nil }
@@ -290,7 +300,7 @@ import ThoughtjarCore
         }
         refreshWarning = nil
     }
-    var audioBlocked: Bool { busy || recorder?.isRecording == true || recorder?.isFinalizing == true }
+    var audioBlocked: Bool { callActive || busy || recorder?.isRecording == true || recorder?.isFinalizing == true }
     func playbackURL(for item: LocalRecording) -> URL? {
         guard let account else { return nil }
         return store?.playbackURL(for: item, ownerID: account.id, server: server)
@@ -329,8 +339,8 @@ import ThoughtjarCore
         defer { busyReason = nil; reloadLocal() }
         playback.stop(clearCache: true)
         pip.reset()
-        #if DEBUG && LOCAL_PIP
-        localCall.end()
+        #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+        pipCall.end()
         #endif
         try await target.confirm(ownerID: account.id, server: server, store: store, api: api)
         guard self.account?.id == account.id else { return }
