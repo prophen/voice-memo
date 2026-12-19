@@ -52,15 +52,14 @@ import ThoughtjarCore
         guard let raw = event.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
               let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return false }
         if reason == .oldDeviceUnavailable || reason == .noSuitableRouteForCategory { return true }
+        guard reason != .newDeviceAvailable else { return false }
         // Bluetooth can fall back to the phone without an unplug reason.
         guard let previous = event.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
                 as? AVAudioSessionRouteDescription else { return false }
         let current = AVAudioSession.sharedInstance().currentRoute
-        let ports = Set((current.inputs + current.outputs).map(\.uid))
         let headsets: Set<AVAudioSession.Port> = [.headphones, .headsetMic, .bluetoothHFP, .bluetoothA2DP, .bluetoothLE]
-        return (previous.inputs + previous.outputs).contains {
-            headsets.contains($0.portType) && !ports.contains($0.uid)
-        }
+        return previous.outputs.contains { headsets.contains($0.portType) }
+            && !current.outputs.contains { headsets.contains($0.portType) }
     }
 
     func start() {
