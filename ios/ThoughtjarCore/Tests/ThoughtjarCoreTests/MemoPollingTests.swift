@@ -6,7 +6,15 @@ private let processing = #"{"id":"\#(memoID)","createdAt":"2026-12-01","status":
 private let ready = #"{"id":"\#(memoID)","createdAt":"2026-12-01","status":"ready","durationMs":1000,"canRetry":false,"summary":"Finished elsewhere","transcript":"A synthetic thought."}"#
 
 private final class PollingProtocol: URLProtocol, @unchecked Sendable {
-    @MainActor static var payload = processing
+    final class Fixture: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = processing
+        var payload: String {
+            get { lock.withLock { value } }
+            set { lock.withLock { value = newValue } }
+        }
+    }
+    static let fixture = Fixture()
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -17,12 +25,10 @@ private final class PollingProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: CheckFailure("Expected only an authenticated memo read"))
             return
         }
-        Task { @MainActor in
-            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: Data(Self.payload.utf8))
-            client?.urlProtocolDidFinishLoading(self)
-        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(Self.fixture.payload.utf8))
+        client?.urlProtocolDidFinishLoading(self)
     }
 }
 
@@ -38,11 +44,11 @@ private final class PollingProtocol: URLProtocol, @unchecked Sendable {
     var statuses: [String] = []
     var waits: [Duration] = []
     var failure: Error?
-    PollingProtocol.payload = processing
+    PollingProtocol.fixture.payload = processing
     await pollMemoDetail(ownerID: { owner }, current: { memo }, wait: { duration in
         waits.append(duration)
         guard waits.count == 1 else { throw CheckFailure("Unexpected additional poll") }
-        PollingProtocol.payload = ready
+        PollingProtocol.fixture.payload = ready
     }, refresh: {
         do {
             memo = try await api.memo(id: id)
