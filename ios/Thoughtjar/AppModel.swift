@@ -9,7 +9,11 @@ import ThoughtjarCore
     var account: Account? {
         didSet { if oldValue?.id != account?.id { pip.reset() } }
     }
-    var memos: [Memo] = []
+    private var memoPage: MemoPage?
+    var memos: [Memo] { memoPage?.memos ?? [] }
+    var libraryState: MemoLibraryState {
+        MemoLibraryState(page: memoPage, refreshFailed: refreshWarning != nil)
+    }
     var recordings: [LocalRecording] = []
     var message: String?
     private(set) var refreshWarning: String?
@@ -41,7 +45,7 @@ import ThoughtjarCore
         await sync()
     }
     #endif
-    var hasMore = false
+    var hasMore: Bool { memoPage?.hasMore == true }
     let api: APIClient?
     let store: RecordingStore?
     let recorder: Recorder?
@@ -99,7 +103,8 @@ import ThoughtjarCore
             api.token = session.token; account = session.user; message = nil
             busyReason = "Loading memos…"
             reloadLocal()
-            try await loadLibrary()
+            do { try await loadLibrary() }
+            catch { reportRefreshFailure(error) }
         } catch { message = error.localizedDescription }
     }
     func logout() async {
@@ -117,7 +122,7 @@ import ThoughtjarCore
         #if DEBUG
         syncPaused = false; pauseNextSync = false; pauseNextUpload = false
         #endif
-        api?.token = nil; account = nil; memos = []; recordings = []; message = nil; refreshWarning = nil
+        api?.token = nil; account = nil; memoPage = nil; recordings = []; message = nil; refreshWarning = nil
     }
     func reloadLocal() {
         guard let account, let store else { return }
@@ -149,7 +154,10 @@ import ThoughtjarCore
         catch let error as APIError where error.status == 401 || error.status == 403 {
             do { try clearSession(); message = error.message } catch { message = error.localizedDescription }
         }
-        catch { refreshWarning = "Could not refresh your library: \(error.localizedDescription) Your saved recordings are still on this iPhone. Pull to refresh to try again." }
+        catch { reportRefreshFailure(error) }
+    }
+    private func reportRefreshFailure(_ error: Error) {
+        refreshWarning = "Could not refresh your library: \(error.localizedDescription) Your saved recordings are still on this iPhone. Pull to refresh to try again."
     }
     private func loadLibrary() async throws {
         guard let api, let owner = account?.id else { return }
@@ -157,7 +165,7 @@ import ThoughtjarCore
         let page = try await api.list()
         guard account?.id == owner, api.token == token else { return }
         let previous = Set(memos.filter { $0.status == "ready" }.map(\.id))
-        memos = page.memos; hasMore = page.hasMore
+        memoPage = page
         try await pip.reconcileLibrary(previous: previous, current: Set(page.memos.map(\.id))) { id in
             // A missing source can be older than the first page, not deleted.
             guard page.hasMore, let uuid = UUID(uuidString: id) else { return false }
@@ -197,7 +205,7 @@ import ThoughtjarCore
     private func finishDiscard(id: UUID) async throws {
         guard let api, let account, let store else { return }
         try await RecordingDiscard.run(id: id, ownerID: account.id, server: server, store: store, api: api)
-        memos.removeAll { UUID(uuidString: $0.id) == id }
+        memoPage?.memos.removeAll { UUID(uuidString: $0.id) == id }
     }
     func discard(_ id: UUID) async throws {
         guard !busy, !isSyncing, !audioBlocked else { throw APIError(status: 409, message: "Finish recording or syncing before discarding.") }

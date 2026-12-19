@@ -188,7 +188,7 @@ struct ContentView: View {
                     .overlay(alignment: .topTrailing) {
                         Image("Firefly").resizable().scaledToFit().frame(width: 40, height: 40).offset(x: 22, y: -16)
                     }.accessibilityHidden(true)
-                Text(recording ? "Recording" : model.memos.isEmpty ? "Your jar is empty. Catch a thought." : "What’s on your mind?")
+                Text(recording ? "Recording" : model.libraryState == .empty ? "Your jar is empty. Catch a thought." : "What’s on your mind?")
                     .font(JarStyle.heading(26)).fixedSize(horizontal: false, vertical: true)
             }.padding(.vertical, 8)
             if recording, let recorder = model.recorder {
@@ -265,7 +265,9 @@ struct ContentView: View {
                     Label(model.isSyncing ? "Syncing saved recordings…" : "Sync saved recordings", systemImage: "arrow.triangle.2.circlepath").frame(minHeight: 44)
                 }.disabled(accountLocked)
             }
-            if model.memos.isEmpty {
+            if model.libraryState == .loading {
+                Text("Loading your memos…").foregroundStyle(JarStyle.muted)
+            } else if model.libraryState == .empty {
                 VStack(spacing: 12) {
                     Image("Firefly").resizable().scaledToFit().frame(width: 64, height: 64).accessibilityHidden(true)
                     Text("Your jar is empty. Catch a thought.").font(JarStyle.heading(22, relativeTo: .title2))
