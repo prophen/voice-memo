@@ -184,11 +184,25 @@ import Foundation
               memo.savedDrafts.contains(draft) else {
             throw APIError(status: 400, message: "Refresh this memo before deleting the draft.")
         }
+        let path = "api/mobile/v1/memos/\(memoID.uuidString.lowercased())/drafts/\(draftID.uuidString.lowercased())"
+        try await performMutation(path, method: "DELETE")
+        var updated = memo
+        updated.actions?.removeAll { $0.id == draft.id }
+        return updated
+    }
+    public func emailTranscript(_ email: TranscriptEmail.Request, memoID: UUID) async throws {
+        let path = "api/mobile/v1/memos/\(memoID.uuidString.lowercased())/email"
+        try await performMutation(path, method: "POST", body: JSONEncoder().encode(email))
+    }
+    private func performMutation(_ path: String, method: String, body: Data? = nil) async throws {
         guard let token, !token.isEmpty else { throw APIError(status: 401, message: "Sign in again.") }
         let authorization = authorizationID
-        let path = "api/mobile/v1/memos/\(memoID.uuidString.lowercased())/drafts/\(draftID.uuidString.lowercased())"
         var request = URLRequest(url: baseURL.appending(path: path))
-        request.httpMethod = "DELETE"
+        request.httpMethod = method
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         request.httpShouldHandleCookies = false
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await session.data(for: request, delegate: NoRedirect())
@@ -196,9 +210,6 @@ import Foundation
         try Self.validate(data, response)
         struct Result: Decodable { let ok: Bool }
         guard try JSONDecoder().decode(Result.self, from: data).ok else { throw URLError(.badServerResponse) }
-        var updated = memo
-        updated.actions?.removeAll { $0.id == draft.id }
-        return updated
     }
     public func discard(id: UUID) async throws {
         struct OK: Decodable { let ok: Bool }

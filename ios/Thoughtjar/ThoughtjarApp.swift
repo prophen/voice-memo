@@ -521,6 +521,7 @@ struct MemoView: View {
         model.pendingDeletions.contains { $0.id == UUID(uuidString: memo.id) }
     }
     @State private var transcriptExpanded = false
+    @State private var transcriptEmail = TranscriptEmail()
     @State private var quoteRequest = 0
     @State private var refreshID = UUID()
     var body: some View {
@@ -535,13 +536,13 @@ struct MemoView: View {
                                 .font(JarStyle.body(15)).foregroundStyle(JarStyle.muted)
                         }
                         MemoTags(tags: memo.tags ?? [])
-                        if !isPipSource { AskPipButton(model: model) }
+                        if !isPipSource { AskPipButton(model: model).disabled(transcriptEmail.state == .sending) }
                         if memo.status == "ready", let id = UUID(uuidString: memo.id) {
                             NavigationLink {
                                 MemoSharingView(id: id, model: model)
                             } label: {
                                 Label("Public link", systemImage: "link").frame(minHeight: 44)
-                            }
+                            }.disabled(transcriptEmail.state == .sending)
                         }
                     }
                     if let id = UUID(uuidString: memo.id) {
@@ -603,6 +604,11 @@ struct MemoView: View {
                             Text("Transcript").font(JarStyle.heading(17, relativeTo: .headline)).foregroundStyle(JarStyle.ink)
                                 .frame(minHeight: 44)
                         }.jarCard()
+                        if !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                           let id = UUID(uuidString: memo.id), let owner = model.account?.id {
+                            TranscriptEmailView(memoID: id, owner: owner, hasSummary: memo.summary?.isEmpty == false, model: model, email: $transcriptEmail)
+                                .id(id).disabled(working)
+                        }
                     }
                     if let owner = model.account?.id, let id = UUID(uuidString: memo.id),
                        !memo.canDiscard || deletionPending {
@@ -617,6 +623,8 @@ struct MemoView: View {
         }
         .background(JarStyle.page).foregroundStyle(JarStyle.ink)
         .navigationTitle("Memo").navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(transcriptEmail.state == .sending)
+        .interactiveDismissDisabled(transcriptEmail.state == .sending)
         .toolbarBackground(JarStyle.page, for: .navigationBar)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
