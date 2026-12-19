@@ -51,9 +51,8 @@ import ThoughtjarCore
     private(set) var uploadPauseProgress: String?
     private var pausedUploadTask: URLSessionTask?
     func resumeUpload() {
-        let task = pausedUploadTask
         pausedUploadTask = nil; uploadPauseProgress = nil
-        task?.resume()
+        api?.resumeDebugUpload()
     }
     func cancelPausedUpload() {
         let task = pausedUploadTask
@@ -99,10 +98,7 @@ import ThoughtjarCore
             guard let self else { task?.cancel(); return }
             self.pauseNextUpload = false
             self.pausedUploadTask = task
-            self.uploadPauseProgress = task == nil ? nil : "Paused during upload: \(sent) of \(total) bytes sent."
-        }
-        api?.uploadPauseMissed = { [weak self] in
-            self?.message = "The upload finished too quickly to pause partway through. This attempt did not test an interrupted transfer. Try a longer recording."
+            self.uploadPauseProgress = task == nil ? nil : "Paused during upload. URLSession reports: \(sent) of \(total) bytes sent."
         }
         syncer?.beforeConfirmation = { [weak self] in
             guard let self, self.pauseNextSync else { return }

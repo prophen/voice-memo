@@ -290,6 +290,7 @@ struct ContentView: View {
                 .disabled(accountLocked || model.api == nil)
                 Link("Reset your password", destination: URL(string: "https://thoughtjar.app/login")!)
                     .font(JarStyle.body(15, relativeTo: .subheadline)).frame(minHeight: 44)
+                recordingPrivacy
             }.jarCard()
             sampleButton
         }
@@ -347,8 +348,8 @@ struct ContentView: View {
                     Text(control.label).font(.headline).foregroundStyle(JarStyle.ink)
                 }.frame(maxWidth: .infinity, minHeight: 56).padding(.vertical, 6)
             }
-            Text("Up to 15 minutes · Saved on your iPhone first")
-                .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted).multilineTextAlignment(.center)
+            Text("Record up to 15 minutes. When you stop, Thoughtjar saves the audio on this iPhone and automatically tries to upload it to your account for transcription.")
+                .font(JarStyle.body(15, relativeTo: .subheadline)).foregroundStyle(JarStyle.muted)
             if !recording {
                 Button {
                     importOwner = model.account?.id
@@ -356,7 +357,7 @@ struct ContentView: View {
                 } label: {
                     Label("Import audio from Files", systemImage: "folder").frame(minHeight: 44)
                 }.disabled(accountLocked)
-                Text("MP3, M4A, WAV or Opus in Ogg/WebM · Up to 15 MB")
+                Text("Imported audio follows the same upload process. MP3, M4A, WAV or Opus in Ogg/WebM · Up to 15 MB")
                     .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted)
                 Text("Using a headset? Connect it before you record.")
                     .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted).multilineTextAlignment(.center)
@@ -468,13 +469,26 @@ struct ContentView: View {
         }
     }
 
+    private var recordingPrivacy: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Thoughtjar saves recordings and imported audio on this iPhone first, then automatically tries to upload them to your account. A copy stays on this iPhone after sync.")
+            Text("Harakumo stores your audio in your account. Thoughtjar sends the audio to OpenAI for transcription.")
+            Link("Privacy policy", destination: URL(string: "https://thoughtjar.app/privacy")!)
+                .frame(minHeight: 44)
+        }
+        .font(JarStyle.body(15, relativeTo: .subheadline))
+        .foregroundStyle(JarStyle.muted)
+    }
+
     private var accountSheet: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Your space").font(JarStyle.heading())
                     Label(model.account?.email ?? "", systemImage: "person.crop.circle").textSelection(.enabled)
-                    Text("Your saved audio stays on this iPhone, associated with your account.").foregroundStyle(JarStyle.muted)
+                    recordingPrivacy
+                    Text("Offline? Your recordings wait on this iPhone. When you’re back online, tap “Sync saved recordings” to retry. Signing out leaves local copies on this iPhone for this account.")
+                        .foregroundStyle(JarStyle.muted)
                     Button("Sign out everywhere", role: .destructive) {
                         Task { await model.logout(); if model.account == nil { showAccount = false } }
                     }.disabled(accountLocked).frame(minHeight: 44)

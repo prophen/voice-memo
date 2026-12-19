@@ -27,8 +27,8 @@ import Foundation
     #if DEBUG
     public var pauseNextUpload = false
     public var uploadPauseChanged: ((URLSessionTask?, Int64, Int64) -> Void)?
-    public var uploadPauseMissed: (() -> Void)?
-    private var debugUploadID: UUID?
+    private var debugBody: DebugUploadBody?
+    public func resumeDebugUpload() { debugBody?.resume() }
     #endif
     private let session: URLSession
     public init(baseURL: URL, token: String? = nil, session: URLSession? = nil) throws {
@@ -193,20 +193,25 @@ import Foundation
         #if DEBUG
         if pauseNextUpload {
             pauseNextUpload = false
-            let id = UUID()
-            debugUploadID = id
-            let gate = DebugUploadPauseDelegate { [weak self] task, sent, total in
-                Task { @MainActor [weak self] in
-                    guard let self, self.debugUploadID == id, task.state == .suspended else { return }
-                    self.uploadPauseChanged?(task, sent, total)
-                }
-            }
             defer {
-                debugUploadID = nil
+                debugBody?.close()
+                debugBody = nil
                 uploadPauseChanged?(nil, 0, 0)
             }
-            let (data, response) = try await session.upload(for: request, fromFile: file, delegate: gate)
-            if !gate.didPause { uploadPauseMissed?() }
+            let audio = try Data(contentsOf: file, options: .mappedIfSafe)
+            let body = try DebugUploadBody(audio: audio)
+            debugBody = body
+            request.setValue(String(audio.count), forHTTPHeaderField: "Content-Length")
+            request.httpBodyStream = body.input
+            let progress = DebugUploadProgress { [weak self, weak body] task, sent in
+                guard let self, let body, self.debugBody === body, task.state == .running,
+                      body.observe(sent: sent) else { return }
+                self.uploadPauseChanged?(task, sent, Int64(audio.count))
+            }
+            let (data, response) = try await session.data(for: request, delegate: progress)
+            guard body.finishedWriting else {
+                throw APIError(status: 0, message: "The test upload ended before all bytes were supplied. Interruption not verified.")
+            }
             try Self.validate(data, response)
             return
         }
@@ -284,29 +289,6 @@ import Foundation
         try await call("memos/\(id.uuidString.lowercased())/confirm", method: "POST")
     }
 }
-
-#if DEBUG
-/// Suspend on the delegate queue before dispatching UI work. A completed transfer
-/// is never reported as a successful mid-upload pause.
-private final class DebugUploadPauseDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    private let lock = NSLock()
-    private var paused = false
-    private let onPause: @Sendable (URLSessionTask, Int64, Int64) -> Void
-    init(onPause: @escaping @Sendable (URLSessionTask, Int64, Int64) -> Void) { self.onPause = onPause }
-    var didPause: Bool { lock.withLock { paused } }
-    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
-                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        let shouldPause = lock.withLock {
-            guard !paused, totalBytesSent > 0, totalBytesSent < totalBytesExpectedToSend else { return false }
-            paused = true
-            return true
-        }
-        guard shouldPause else { return }
-        task.suspend()
-        onPause(task, totalBytesSent, totalBytesExpectedToSend)
-    }
-}
-#endif
 
 private final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
