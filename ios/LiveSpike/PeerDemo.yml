@@ -1,0 +1,53 @@
+name: PeerDemo
+configs:
+  Debug: debug
+options:
+  deploymentTarget:
+    iOS: '17.0'
+packages:
+  ThoughtjarCore:
+    path: ../ThoughtjarCore
+targets:
+  PeerDemo:
+    type: application
+    platform: iOS
+    sources:
+      - PeerDemo.swift
+      - LocalPeers.swift
+      - PeerEvents.swift
+      - ../Thoughtjar/PipCallView.swift
+      - ../Thoughtjar/JarStyle.swift
+      - ../Thoughtjar/Assets.xcassets
+    dependencies:
+      - package: ThoughtjarCore
+      - framework: WebRTC.xcframework
+        embed: true
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.PeerDemo
+      GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      SWIFT_VERSION: '5.0'
+  PeerDemoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PeerDemoUITests.swift]
+    dependencies:
+      - target: PeerDemo
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.PeerDemoUITests
+      GENERATE_INFOPLIST_FILE: YES
+      SWIFT_VERSION: '5.0'
+schemes:
+  PeerDemo:
+    build:
+      targets:
+        PeerDemo: all
+    test:
+      config: Debug
+      targets: [PeerDemoUITests]
+    run:
+      config: Debug
+    profile:
+      config: Debug
+    archive:
+      config: Debug

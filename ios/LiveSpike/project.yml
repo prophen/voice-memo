@@ -2,12 +2,16 @@ name: LiveSpike
 options:
   deploymentTarget:
     iOS: '17.0'
+packages:
+  ThoughtjarCore:
+    path: ../ThoughtjarCore
 targets:
   LiveSpike:
     type: bundle.unit-test
     platform: iOS
-    sources: [LiveSpikeTests.swift]
+    sources: [LiveSpikeTests.swift, LocalPeers.swift, PeerEvents.swift]
     dependencies:
+      - package: ThoughtjarCore
       - framework: WebRTC.xcframework
         embed: true
     settings:
