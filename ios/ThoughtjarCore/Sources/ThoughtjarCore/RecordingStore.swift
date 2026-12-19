@@ -11,6 +11,11 @@ import Foundation
         #endif
     }
     public func audioURL(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString).appendingPathExtension("m4a") }
+    public func playbackURL(for item: LocalRecording, ownerID: String, server: String) -> URL? {
+        guard item.ownerID == ownerID, item.server == server,
+              item.phase != .recording, item.phase != .discarding else { return nil }
+        return audioURL(item.id)
+    }
     public func save(_ recording: LocalRecording) throws {
         let data = try JSONEncoder().encode(recording)
         try data.write(to: root.appendingPathComponent(recording.id.uuidString).appendingPathExtension("json"), options: .atomic)
@@ -101,8 +106,12 @@ public struct DebugSyncPause: Error { public init() {} }
 /// The caller serializes this operation against sync. A durable intent is saved
 /// before networking, so relaunch or a lost response cannot resurrect the upload.
 @MainActor public struct RecordingDiscard {
-    public static func run(id: UUID, ownerID: String, server: String, store: RecordingStore, api: any MemoDiscardTransport) async throws {
+    public static func run(id: UUID, ownerID: String, server: String, store: RecordingStore,
+                           api: any MemoDiscardTransport, localSelection: LocalRecording? = nil) async throws {
         var local = try store.recordings(ownerID: ownerID, server: server).first { $0.id == id }
+        if let localSelection, local != localSelection || !localSelection.canDiscard {
+            throw APIError(status: 409, message: "This recording changed. Review it again before discarding.")
+        }
         if var item = local {
             guard item.phase != .recording else { throw APIError(status: 409, message: "Finish recording before discarding.") }
             item.phase = .discarding; try store.save(item); local = item

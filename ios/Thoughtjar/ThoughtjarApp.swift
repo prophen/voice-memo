@@ -293,9 +293,20 @@ struct ContentView: View {
                                 Text(item.createdAt, format: .dateTime.year().month(.abbreviated).day().hour().minute().second()).font(.subheadline.weight(.semibold))
                                 Text(item.id == model.syncingRecordingID ? "Saved on iPhone · Syncing…" : localStatus(item.phase))
                                     .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted)
-                                if item.phase != .recording && item.phase != .discarding, let file = model.store?.audioURL(item.id) {
+                                if let file = model.playbackURL(for: item) {
                                     PlaybackControls(id: item.id, model: model, durationMs: item.durationMs)
                                     ShareLink(item: file) { Label("Export audio", systemImage: "square.and.arrow.up").font(JarStyle.body(15, relativeTo: .subheadline)).frame(minHeight: 44) }
+                                    if item.canDiscard {
+                                        DiscardThoughtButton(recordedAt: item.createdAt) {
+                                            do { try await model.discard(item.id, localSelection: item) }
+                                            catch {
+                                                model.handleAuthorization(error)
+                                                if model.account?.id == item.ownerID { model.message = error.localizedDescription }
+                                            }
+                                        }
+                                        .id(item.phase)
+                                        .disabled(accountLocked)
+                                    }
                                 }
                             }
                             Divider()
@@ -423,6 +434,24 @@ private struct MemoMetadata: View {
     }
 }
 
+private struct DiscardThoughtButton: View {
+    var recordedAt: Date? = nil
+    let discard: @MainActor () async -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        Button("Discard unfinished thought", role: .destructive) { confirming = true }
+            .confirmationDialog("Discard this unfinished thought and its local audio?", isPresented: $confirming, titleVisibility: .visible) {
+                Button("Discard thought", role: .destructive) { Task { await discard() } }
+                Button("Cancel", role: .cancel) { }
+            } message: {
+                if let recordedAt {
+                    Text("Recorded \(recordedAt.formatted(date: .abbreviated, time: .standard)). If offline, removal will finish when sync resumes.")
+                }
+            }
+    }
+}
+
 struct PlaybackControls: View {
     let id: UUID
     let model: AppModel
@@ -516,7 +545,6 @@ struct MemoView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var error: String?
     @State private var working = false
-    @State private var confirmingDiscard = false
     private var deletionPending: Bool {
         model.pendingDeletions.contains { $0.id == UUID(uuidString: memo.id) }
     }
@@ -560,7 +588,7 @@ struct MemoView: View {
                                 Button("Retry processing") { Task { await retry() } }.disabled(working || model.busy || model.isSyncing)
                             }
                             if memo.canDiscard {
-                                Button("Discard unfinished thought", role: .destructive) { confirmingDiscard = true }
+                                DiscardThoughtButton { await discard() }
                                     .disabled(working || model.busy || model.isSyncing || model.audioBlocked)
                             }
                             if working { ProgressView() }
@@ -642,10 +670,6 @@ struct MemoView: View {
             if let id = UUID(uuidString: memo.id), ids.contains(id) { dismiss() }
         }
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.playback.suspend() } }
-        .confirmationDialog("Discard this unfinished thought and its local audio?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
-            Button("Discard thought", role: .destructive) { Task { await discard() } }
-            Button("Cancel", role: .cancel) { }
-        }
     }
     private func refresh() async {
         guard !working, let owner = model.account?.id, let id = UUID(uuidString: memo.id), let api = model.api else { return }

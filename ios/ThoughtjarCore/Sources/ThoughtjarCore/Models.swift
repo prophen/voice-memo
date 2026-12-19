@@ -101,6 +101,7 @@ public struct LocalRecording: Codable, Identifiable, Equatable, Sendable {
     public let createdAt: Date
     public var durationMs: Int
     public var phase: Phase
+    public var canDiscard: Bool { phase == .pending || phase == .uploaded }
     public init(ownerID: String, server: String) {
         id = UUID(); self.ownerID = ownerID; self.server = server
         createdAt = Date(); durationMs = 0; phase = .recording

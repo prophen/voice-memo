@@ -222,10 +222,14 @@ import ThoughtjarCore
         refreshWarning = nil
     }
     var audioBlocked: Bool { busy || recorder?.isRecording == true || recorder?.isFinalizing == true }
+    func playbackURL(for item: LocalRecording) -> URL? {
+        guard let account else { return nil }
+        return store?.playbackURL(for: item, ownerID: account.id, server: server)
+    }
     func play(_ id: UUID) {
         guard !audioBlocked, let account, let api else { return }
-        let local = recordings.first { $0.id == id && $0.phase != .recording && $0.phase != .discarding }
-        playback.toggle(.memo(id), local: local.flatMap { store?.audioURL($0.id) }, api: api, owner: account.id) { [weak self] error in
+        let local = recordings.first { $0.id == id }.flatMap { playbackURL(for: $0) }
+        playback.toggle(.memo(id), local: local, api: api, owner: account.id) { [weak self] error in
             self?.handleAuthorization(error)
         }
     }
@@ -262,16 +266,16 @@ import ThoughtjarCore
         memoPage?.memos.removeAll { UUID(uuidString: $0.id) == target.id }
         message = nil
     }
-    private func finishDiscard(id: UUID) async throws {
+    private func finishDiscard(id: UUID, localSelection: LocalRecording? = nil) async throws {
         guard let api, let account, let store else { return }
-        try await RecordingDiscard.run(id: id, ownerID: account.id, server: server, store: store, api: api)
+        try await RecordingDiscard.run(id: id, ownerID: account.id, server: server, store: store, api: api, localSelection: localSelection)
         memoPage?.memos.removeAll { UUID(uuidString: $0.id) == id }
     }
-    func discard(_ id: UUID) async throws {
+    func discard(_ id: UUID, localSelection: LocalRecording? = nil) async throws {
         guard !busy, !isSyncing, !audioBlocked else { throw APIError(status: 409, message: "Finish recording or syncing before discarding.") }
         busyReason = "Discarding memo…"; defer { busyReason = nil; reloadLocal() }
         playback.stop(clearCache: true)
-        try await finishDiscard(id: id)
+        try await finishDiscard(id: id, localSelection: localSelection)
     }
     func sync() async {
         #if DEBUG
