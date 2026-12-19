@@ -1,6 +1,8 @@
 #if DEBUG && LOCAL_PIP
-import Foundation
+import AVFoundation
+import Combine
 import Observation
+import SwiftUI
 import ThoughtjarCore
 @preconcurrency import WebRTC
 
@@ -14,10 +16,57 @@ import ThoughtjarCore
     private var service: URLSession?
     private var setup: Task<Void, Never>?
     private var timestamp = 0
+    private let notifications: NotificationCenter
+    private var observers = Set<AnyCancellable>()
+    private var attempt: UUID?
+
+    init(notifications: NotificationCenter = .default) {
+        self.notifications = notifications
+    }
+
+    func sceneChanged(_ phase: ScenePhase) {
+        if phase != .active { end() }
+    }
+
+    private func observeAudio() {
+        let id = UUID()
+        attempt = id
+        for name in [AVAudioSession.interruptionNotification, AVAudioSession.routeChangeNotification,
+                     AVAudioSession.mediaServicesWereLostNotification, AVAudioSession.mediaServicesWereResetNotification] {
+            notifications.publisher(for: name).sink { @Sendable [weak self] event in
+                if name == AVAudioSession.interruptionNotification {
+                    guard event.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt ==
+                            AVAudioSession.InterruptionType.began.rawValue else { return }
+                } else if name == AVAudioSession.routeChangeNotification {
+                    guard Self.lostRoute(event) else { return }
+                }
+                Task { @MainActor [weak self] in
+                    guard let self, self.attempt == id else { return }
+                    self.disconnect("Audio interrupted. Start a new call when ready.")
+                }
+            }.store(in: &observers)
+        }
+    }
+
+    private nonisolated static func lostRoute(_ event: Notification) -> Bool {
+        guard let raw = event.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return false }
+        if reason == .oldDeviceUnavailable || reason == .noSuitableRouteForCategory { return true }
+        // Bluetooth can fall back to the phone without an unplug reason.
+        guard let previous = event.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
+                as? AVAudioSessionRouteDescription else { return false }
+        let current = AVAudioSession.sharedInstance().currentRoute
+        let ports = Set((current.inputs + current.outputs).map(\.uid))
+        let headsets: Set<AVAudioSession.Port> = [.headphones, .headsetMic, .bluetoothHFP, .bluetoothA2DP, .bluetoothLE]
+        return (previous.inputs + previous.outputs).contains {
+            headsets.contains($0.portType) && !ports.contains($0.uid)
+        }
+    }
 
     func start() {
         guard setup == nil, live == nil else { return }
         failure = nil
+        observeAudio()
         setup = Task {
             do {
                 try Task.checkCancellation()
@@ -97,6 +146,8 @@ import ThoughtjarCore
     }
 
     func end() {
+        attempt = nil
+        observers.removeAll()
         setup?.cancel()
         setup = nil
         live?.end()

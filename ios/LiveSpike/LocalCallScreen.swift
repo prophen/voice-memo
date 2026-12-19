@@ -64,8 +64,10 @@ private struct LocalCallScreen: View {
             }
         }
         .onChange(of: scenePhase) {
-            if scenePhase != .active { source = nil; local.end() }
+            if scenePhase != .active { source = nil }
+            local.sceneChanged(scenePhase)
         }
+        .onChange(of: local.live == nil) { if local.live == nil { source = nil } }
         .onDisappear { local.end() }
     }
 }
