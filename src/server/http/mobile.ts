@@ -19,12 +19,18 @@ const login = z.object({
   password: z.string().min(8).max(256),
 });
 const emailOnly = login.pick({ email: true }).strict();
+const code = z.string().regex(/^\d{6}$/);
 const accountRoutes = {
   "/signup": { action: "signup", schema: login.strict() },
   "/send-verification": { action: "send-verification", schema: emailOnly },
   "/verify-email": {
     action: "verify-email",
-    schema: emailOnly.extend({ code: z.string().regex(/^\d{6}$/) }),
+    schema: emailOnly.extend({ code }),
+  },
+  "/forgot-password": { action: "forgot-password", schema: emailOnly },
+  "/reset-password": {
+    action: "reset-password",
+    schema: login.strict().extend({ code }),
   },
 } as const;
 const statuses: Partial<Record<TRPCError["code"], number>> = {
@@ -85,12 +91,17 @@ async function accountRequest(
         { error: "Account service unavailable. Please try again shortly." },
         502,
       );
+    if (action === "reset-password")
+      return json(
+        { error: "Check your reset code or request a new one." },
+        400,
+      );
     if (action === "verify-email")
       return json(
         { error: "Check your verification code or request a new one." },
         400,
       );
-    // A duplicate signup or unknown resend address must look like success.
+    // Signup and code requests must not reveal whether an account exists.
   }
   return json({ ok: true });
 }
@@ -107,7 +118,9 @@ export async function serveMobile(request: Request) {
     if (
       path === "/signup" ||
       path === "/verify-email" ||
-      path === "/send-verification"
+      path === "/send-verification" ||
+      path === "/forgot-password" ||
+      path === "/reset-password"
     ) {
       if (request.method !== "POST") return json({ error: "Use POST." }, 405);
       if (searchParams.size)

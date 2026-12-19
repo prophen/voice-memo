@@ -240,18 +240,20 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
 - `POST /signup`: `{ email, password }` (8–256 characters) → `{ ok: true }`.
 - `POST /send-verification`: `{ email }` → `{ ok: true }`.
 - `POST /verify-email`: `{ email, code }` (six-digit string) → `{ ok: true }`, then sign in separately.
+- `POST /forgot-password`: `{ email }` → `{ ok: true }` even for unknown addresses.
+- `POST /reset-password`: `{ email, code, password }` (six-digit string including leading zeros, new password 8–256 characters) → `{ ok: true }`. Return to normal sign-in; never store a session from this response.
 - `POST /login`: `{ email, password }` → `{ token, user }`, verified users only.
 
-  These four calls need no bearer token. Send credentials only in JSON bodies,
-  never in URLs or logs. Signup and resend acknowledge requests without confirming
+  These six calls need no bearer token. Send credentials only in JSON bodies,
+  never in URLs or logs. Signup and code requests acknowledge receipt without confirming
   account existence or delivery. Use “If eligible, check your email for a code.”
   The account service enforces expiry (400 for invalid/expired codes) and attempt
   limits (429; wait rather than retry automatically). Only login returns a session.
 
-  Offline QA from the repo root with dependencies installed:
+  Offline signup and password reset QA from the repo root with dependencies installed:
   `npm test -- tests/mobile-signup.test.ts`. The suite calls the route in memory
   with fake account and session services and blocks fetch. It checks validation,
-  non-disclosure, expired codes, throttling and the verified-login gate, not
+  non-disclosure, expired codes, throttling and verified login after reset, not
   delivery, provider timing or native UI.
 - `GET /session`: current verified account.
 - `POST /logout`: revoke sessions everywhere.
