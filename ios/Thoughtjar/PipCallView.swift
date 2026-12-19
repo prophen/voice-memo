@@ -120,7 +120,7 @@ struct SimulatedPipCall: View {
 
     var body: some View {
         let session = call.session
-        let turn = call.turns.last
+        let turn = call.phase == .thinking || call.phase == .speaking ? call.turns.last : nil
         VStack {
             Text("Local simulation · No audio").font(.caption)
             if call.minimized {

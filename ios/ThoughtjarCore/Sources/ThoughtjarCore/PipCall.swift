@@ -42,7 +42,7 @@ public struct PipCall {
 
     public mutating func interrupt() {
         guard phase == .thinking || phase == .speaking else { return }
-        turns.removeLast()
+        if turns.last?.caption.isEmpty == true { turns.removeLast() }
         phase = .listening
     }
 

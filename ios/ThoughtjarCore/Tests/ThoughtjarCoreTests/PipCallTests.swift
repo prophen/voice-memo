@@ -29,6 +29,8 @@ func pipCallChecks(answer: PipAnswer) throws {
     call.caption("On", turn: interrupted, finished: false)
     try check(call.phase == .speaking && call.turns.last!.sources.first?.title == "Trip")
     call.interrupt()
+    call.caption("Late", turn: interrupted, finished: true)
+    try check(call.turns.last?.caption == "On" && call.turns.last?.sources.first?.title == "Trip")
     call.ask("Follow up", session: session)
     let next = call.turns.last!.id
     call.resolved(answer, turn: next)
