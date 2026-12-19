@@ -1,1 +1,5 @@
-export { serveMobile as GET, serveMobile as POST } from "~/server/http/mobile";
+export {
+  serveMobile as GET,
+  serveMobile as POST,
+  serveMobile as DELETE,
+} from "~/server/http/mobile";

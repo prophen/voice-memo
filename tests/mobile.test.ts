@@ -23,6 +23,7 @@ vi.mock("~/lib/session", () => ({
   sessionCookie: () => "",
 }));
 import { serveMobile } from "~/server/http/mobile";
+import { DELETE } from "~/app/api/mobile/v1/[...path]/route";
 const user = { id: "alice", email: "alice@example.com", verified: true };
 function request(
   path: string,
@@ -132,7 +133,7 @@ it("requires a verified native session to delete a draft", async () => {
   const path =
     "/memos/ac8e387f-fb89-4a4e-94e0-12c53658c953/drafts/534356ab-e082-45b3-959f-27da4c402ca2";
   const remove = (headers = {}) =>
-    serveMobile(request(path, "DELETE", undefined, headers));
+    DELETE(request(path, "DELETE", undefined, headers));
   expect(
     (
       await remove({
