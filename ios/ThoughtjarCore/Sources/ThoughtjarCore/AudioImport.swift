@@ -95,18 +95,20 @@ public struct AudioImport: Sendable {
         // Decode in bounded chunks: metadata alone can describe damaged or truncated audio.
         let file = try AVAudioFile(forReading: url)
         let rate = file.processingFormat.sampleRate
-        guard rate.isFinite, rate > 0, file.length > 0,
+        let expected = file.length
+        guard rate.isFinite, rate > 0, expected > 0,
               let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 4096)
         else { throw Failure.invalid }
         var frames: AVAudioFramePosition = 0
-        while true {
+        // AVAudioFile can throw instead of returning zero on a read past EOF.
+        while frames < expected {
             try Task.checkCancellation()
-            try file.read(into: buffer, frameCount: 4096)
-            if buffer.frameLength == 0 { break }
+            let count = AVAudioFrameCount(min(4096, expected - frames))
+            try file.read(into: buffer, frameCount: count)
+            guard buffer.frameLength > 0 else { throw Failure.invalid }
             frames += AVAudioFramePosition(buffer.frameLength)
             guard Double(frames) <= rate * 900 else { throw Failure.duration }
         }
-        guard frames > 0, frames >= file.length else { throw Failure.invalid }
         return max(1, Int((Double(frames) / rate * 1000).rounded()))
     }
 
