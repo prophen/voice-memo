@@ -54,7 +54,7 @@ schemes:
   Thoughtjar:
     test:
       config: Debug
-      targets: [LocalLifecycleTests, LocalCallTests]
+      targets:REPLACE: [LocalLifecycleTests, LocalCallTests]
     profile:
       config: Debug
     archive:
