@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   speech: vi.fn(),
@@ -140,15 +142,15 @@ it("leaves all memos intact on session rejection and deletes only the selection 
   const rows = new Set([id, sibling]);
   const send = () => serveMobile(request(`/memos/${id}/delete`, "POST"));
   mocks.session.mockResolvedValueOnce(null);
-  mocks.query.mockImplementationOnce(
-    (sql: string, [selected, owner]: string[]) => {
+  mocks.query
+    .mockResolvedValueOnce([])
+    .mockImplementationOnce((sql: string, [selected, owner]: string[]) => {
       expect(sql).toContain("DELETE FROM memos WHERE id = ? AND owner_id = ?");
       expect(owner).toBe("alice");
       if (selected && rows.delete(selected))
         return [{ audio_key: "disposable.m4a" }];
       return [];
-    },
-  );
+    });
   expect((await send()).status).toBe(401);
   expect(mocks.query).not.toHaveBeenCalled();
   expect(mocks.deleteObject).not.toHaveBeenCalled();
@@ -161,32 +163,44 @@ it("leaves all memos intact on session rejection and deletes only the selection 
   );
 });
 
-it("retries audio cleanup only for the deleted memo and bearer owner", async () => {
-  const id = crypto.randomUUID();
-  const path = `/memos/${id}/delete`;
-  const row = { audio_key: "synthetic.m4a" };
-  mocks.query
-    .mockResolvedValueOnce([row])
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([row]);
-  mocks.deleteObject.mockRejectedValueOnce(new Error("offline"));
-  const send = () => serveMobile(request(path, "POST", { ownerId: "bob" }));
-  expect((await send()).status).toBe(502);
-  const retry = await send();
-  expect(retry.status).toBe(200);
-  expect(await retry.json()).toEqual({ ok: true });
-  expect(mocks.query).toHaveBeenCalledWith(
-    expect.stringContaining(
-      "DELETE FROM memos WHERE id = ? AND owner_id = ? RETURNING",
-    ),
-    [id, "alice"],
-  );
-  expect(mocks.query).toHaveBeenCalledWith(
-    expect.stringContaining("SELECT audio_key FROM cancelled_user_uploads"),
-    [id, "alice", id],
-  );
-  expect(mocks.deleteObject).toHaveBeenCalledTimes(2);
-  expect(mocks.deleteObject).toHaveBeenLastCalledWith(1, row.audio_key);
+it("retries storage cleanup after processing beat a discard", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(readFileSync("migrations/001_initial.sql", "utf8"));
+    db.exec("ALTER TABLE memos ADD COLUMN owner_id TEXT");
+    db.exec(readFileSync("migrations/002_accounts.sql", "utf8"));
+    db.exec(readFileSync("migrations/003_delight.sql", "utf8"));
+    const id = crypto.randomUUID();
+    db.prepare(
+      "INSERT INTO memos(id,owner_id,status,created_at,updated_at,audio_key) VALUES (?, 'alice','processing','now','now','synthetic.m4a')",
+    ).run(id);
+    mocks.query.mockImplementation((sql: string, args: string[]) =>
+      db.prepare(sql).all(...args),
+    );
+    const path = `/memos/${id}`;
+    expect((await serveMobile(request(path + "/discard", "POST"))).status).toBe(
+      200,
+    );
+    db.exec("UPDATE memos SET status = 'ready'");
+    mocks.deleteObject.mockRejectedValueOnce(new Error("offline"));
+    const send = () =>
+      serveMobile(request(path + "/delete", "POST", { ownerId: "bob" }));
+    expect((await send()).status).toBe(502);
+    expect(db.prepare("SELECT id FROM memos").all()).toEqual([]);
+    const retry = await send();
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual({ ok: true });
+    expect(mocks.deleteObject).toHaveBeenCalledTimes(2);
+    expect(mocks.deleteObject).toHaveBeenLastCalledWith(1, "synthetic.m4a");
+    expect(
+      db
+        .prepare("SELECT owner_id, audio_key FROM cancelled_user_uploads")
+        .all(),
+    ).toEqual([{ owner_id: "alice", audio_key: null }]);
+  } finally {
+    mocks.query.mockReset();
+    db.close();
+  }
 });
 
 it("never deletes on read, browser, invalid or unauthenticated requests", async () => {
