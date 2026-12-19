@@ -73,6 +73,12 @@ private func silence(frames: Int, bytes: Int? = nil) -> Data {
     try check(try FileManager.default.contentsOfDirectory(atPath: storage.path).isEmpty)
 
     if let fixtures {
+        let opus = root.appendingPathComponent("voice.opus")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: fixtures).appendingPathComponent("tone.ogg"), to: opus)
+        let alias = try await AudioImport.read(opus)
+        let ogg = try store.saveImport(alias, ownerID: "alice", server: server)
+        try check(ogg.format == .ogg)
+        try store.remove(ogg)
         let gap = URL(fileURLWithPath: fixtures).appendingPathComponent("gap.webm")
         try await reject(Data(contentsOf: gap), "webm", .invalid)
         for format in RecordingFormat.allCases {

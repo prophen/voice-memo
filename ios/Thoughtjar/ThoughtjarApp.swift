@@ -135,7 +135,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .fileImporter(isPresented: $choosingAudio, allowedContentTypes: [.audio] + RecordingFormat.allCases.compactMap { UTType(filenameExtension: $0.rawValue) }) { result in
+            .fileImporter(isPresented: $choosingAudio, allowedContentTypes: [.audio] + (RecordingFormat.allCases.map(\.rawValue) + ["opus"]).compactMap { UTType(filenameExtension: $0) }) { result in
                 guard let owner = importOwner, owner == model.account?.id else { return }
                 switch result {
                 case .success(let url): Task { await model.importAudio(url, owner: owner) }

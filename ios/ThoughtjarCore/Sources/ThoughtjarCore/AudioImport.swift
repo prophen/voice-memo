@@ -36,7 +36,8 @@ public struct AudioImport: Sendable {
     }
 
     public static func read(_ url: URL) async throws -> Self {
-        guard url.isFileURL, let format = RecordingFormat(rawValue: url.pathExtension.lowercased()) else {
+        let ext = url.pathExtension.lowercased()
+        guard url.isFileURL, let format = RecordingFormat(rawValue: ext == "opus" ? "ogg" : ext) else {
             throw Failure.invalid
         }
         let original = try snapshot(url)
