@@ -26,6 +26,7 @@ public struct Memo: Codable, Identifiable, Sendable {
     public let audioContentType: String?
     public let shareToken: String?
     public let actions: [MemoAction]?
+    public var savedDrafts: [SavedDraft] { (actions ?? []).compactMap(SavedDraft.init) }
     public var isUnfinished: Bool { status == "uploading" || status == "processing" || status == "error" }
     public var canDiscard: Bool { (status == "uploading" || status == "error") && transcript == nil }
     public var quoteRange: Range<String.Index>? {
@@ -40,6 +41,32 @@ public struct MemoAction: Codable, Identifiable, Sendable {
     public let content: String?
     public let created_at: String?
 }
+public struct SavedDraft: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let content: String
+    public let createdAt: String?
+
+    fileprivate init?(_ action: MemoAction) {
+        guard let content = action.content, !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        id = action.id
+        self.content = content
+        createdAt = action.created_at
+        title = switch action.kind {
+        case "todo": "To-do list"
+        case "x_post": "X post draft"
+        case "blog_outline": "Blog outline"
+        default: "Draft"
+        }
+    }
+}
+
+extension Array where Element == SavedDraft {
+    public func selectedDraft(id: String?) -> SavedDraft? {
+        first { $0.id == id } ?? first
+    }
+}
+
 public struct MemoPage: Codable, Sendable {
     public var memos: [Memo]
     public let hasMore: Bool

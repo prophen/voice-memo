@@ -165,10 +165,32 @@ func memoLibraryStates() throws {
     try check(MemoLibraryState(page: saved, refreshFailed: true) == .populated)
     try check(MemoLibraryState(page: empty, refreshFailed: false) == .empty)
 }
+func savedDraftChecks() throws {
+    let memo = try JSONDecoder().decode(Memo.self, from: Data(#"""
+    {"id":"garden","createdAt":"today","status":"ready","durationMs":1000,"canRetry":false,"actions":[
+        {"id":"empty","content":" \n "},
+        {"id":"missing","content":null},
+        {"id":"latest","kind":"todo","content":"Water seedlings","created_at":"2026-12-18T12:00:00Z"},
+        {"id":"post","kind":"x_post","content":"First sprouts!"},
+        {"id":"outline","kind":"blog_outline","content":"Seed starting"},
+        {"id":"older","kind":"todo","content":"  Sow basil\nLabel pots 🌱\n"},
+        {"id":"other","kind":"future","content":"Keep this too"}
+    ]}
+    """#.utf8))
+    let drafts = memo.savedDrafts
+    try check(drafts.map(\.title) == ["To-do list", "X post draft", "Blog outline", "To-do list", "Draft"])
+    try check(drafts.selectedDraft(id: nil)?.createdAt == "2026-12-18T12:00:00Z")
+    try check(drafts.selectedDraft(id: "older")?.content == "  Sow basil\nLabel pots 🌱\n")
+    let refreshed = drafts.filter { $0.id != "older" }
+    try check(refreshed.selectedDraft(id: "older")?.id == "latest")
+    try check(refreshed.selectedDraft(id: "post")?.content == "First sprouts!")
+}
+
 func memoMetadataAndQuotes() throws {
     let decoder = JSONDecoder()
     let old = try decoder.decode(Memo.self, from: Data(#"{"id":"old","createdAt":"2026-12-09","status":"ready","durationMs":1000,"canRetry":false}"#.utf8))
     try check(old.tags == nil && old.actions == nil && old.quoteRange == nil)
+    try check(old.savedDrafts.selectedDraft(id: nil) == nil)
     let full = try decoder.decode(Memo.self, from: Data(#"{"id":"full","createdAt":"2026-12-09","status":"error","durationMs":1000,"canRetry":true,"tags":["idea"],"mood":"hopeful","energy":"high","audioContentType":"audio/webm","shareToken":null,"actions":[{"id":"draft","kind":"todo","content":"Try it","created_at":"today"}],"pullQuote":"A good thought.","transcript":"Before. A  good\nthought. After."}"#.utf8))
     let range = try require(full.quoteRange)
     try check(String(full.transcript![range]) == "A  good\nthought.")
@@ -292,6 +314,8 @@ func signInEmailChecks() throws {
         try await pipChecks()
         try playbackFailureChecks()
         try memoMetadataAndQuotes()
+        try savedDraftChecks()
+        print("Passed saved draft selection and copy text checks.")
         try await discardSurvivesFailureAndCannotResurrect()
         try await privateAudioContract()
         print("Passed metadata/quote, durable discard/race, and private audio/auth/size checks.")

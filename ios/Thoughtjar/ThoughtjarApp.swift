@@ -525,6 +525,7 @@ struct MemoView: View {
                                 Image("Firefly").resizable().scaledToFit().frame(width: 40, height: 40).offset(x: -14, y: -22).accessibilityHidden(true)
                             }
                     }
+                    SavedDraftsView(drafts: memo.savedDrafts).id(memo.id)
                     if let transcript = memo.transcript {
                         DisclosureGroup(isExpanded: $transcriptExpanded) {
                             TranscriptText(text: transcript,
@@ -588,6 +589,63 @@ struct MemoView: View {
     }
 }
 
+
+private struct SavedDraftsView: View {
+    let drafts: [SavedDraft]
+    @State private var selectedID: String?
+
+    var body: some View {
+        if let draft = drafts.selectedDraft(id: selectedID) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Saved drafts").font(JarStyle.heading(17, relativeTo: .headline))
+                if drafts.count > 1 {
+                    Menu {
+                        Picker("Saved draft", selection: Binding(get: { draft.id }, set: { selectedID = $0 })) {
+                            ForEach(Array(drafts.enumerated()), id: \.element.id) { index, item in
+                                Text("\(index + 1). \(label(item))").tag(item.id)
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text(label(draft)).multilineTextAlignment(.leading)
+                            Spacer()
+                            Image(systemName: "chevron.up.chevron.down")
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                } else {
+                    Text(label(draft)).foregroundStyle(JarStyle.muted)
+                }
+                DraftContent(draft: draft).id(draft)
+            }.jarCard()
+        }
+    }
+
+    private func label(_ draft: SavedDraft) -> String {
+        guard let date = draft.createdAt.flatMap(memoDate) else { return draft.title }
+        return "\(draft.title) · \(date.formatted(date: .abbreviated, time: .shortened))"
+    }
+}
+
+private struct DraftContent: View {
+    let draft: SavedDraft
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.string = draft.content
+            copied = true
+        } label: {
+            Label(copied ? "Copied" : "Copy draft", systemImage: copied ? "checkmark" : "doc.on.doc")
+                .frame(minHeight: 44)
+        }
+        .task(id: copied) {
+            guard copied else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            copied = false
+        }
+        Text(verbatim: draft.content).font(JarStyle.body(17.5)).lineSpacing(7).textSelection(.enabled)
+    }
+}
 
 /// A single selectable text layout preserves line spacing and wrapping across
 /// quote boundaries. TextKit supplies the actual glyph location for navigation.
