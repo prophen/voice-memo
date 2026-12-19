@@ -2,7 +2,35 @@ import SwiftUI
 import ThoughtjarCore
 
 struct PipCallView<Controls: View>: View {
-    @Binding var call: PipCall
+    let call: PipCall
+    let minimize: (Bool) -> Void
+    let mute, interrupt, finish: () -> Void
+    let openSource: ((PipAnswer.Source) -> Void)?
+
+    init(call: Binding<PipCall>, start: @escaping () -> Void, @ViewBuilder controls: @escaping () -> Controls) {
+        self.call = call.wrappedValue
+        self.start = start
+        self.controls = controls
+        minimize = { call.wrappedValue.minimized = $0 }
+        mute = { call.wrappedValue.toggleMute() }
+        interrupt = { call.wrappedValue.interrupt() }
+        finish = { call.wrappedValue.end() }
+        openSource = nil
+    }
+
+    #if DEBUG && LOCAL_PIP
+    init(local: LocalCall, openSource: @escaping (PipAnswer.Source) -> Void,
+         @ViewBuilder controls: @escaping () -> Controls) {
+        call = local.live?.call ?? PipCall()
+        start = local.start
+        self.controls = controls
+        minimize = { local.live?.setMinimized($0) }
+        mute = { local.live?.toggleMute() }
+        interrupt = { local.live?.interrupt() }
+        finish = local.end
+        self.openSource = openSource
+    }
+    #endif
     let start: () -> Void
     @ViewBuilder let controls: () -> Controls
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,7 +50,7 @@ struct PipCallView<Controls: View>: View {
         VStack(spacing: 16) {
             if call.minimized {
                 HStack {
-                    Button { call.minimized = false } label: {
+                    Button { minimize(false) } label: {
                         Label("Reopen Pip · " + status, systemImage: "chevron.up")
                     }
                     Spacer()
@@ -33,7 +61,7 @@ struct PipCallView<Controls: View>: View {
                     Text("Talk to Pip").font(JarStyle.heading())
                     Spacer()
                     if call.session != nil {
-                        Button { call.minimized = true } label: {
+                        Button { minimize(true) } label: {
                             Label("Minimize", systemImage: "chevron.down").labelStyle(.iconOnly)
                                 .frame(width: 44, height: 44)
                         }
@@ -52,7 +80,13 @@ struct PipCallView<Controls: View>: View {
                                         Text("Pip").font(.headline)
                                         Text(turn.caption)
                                         ForEach(turn.sources) { source in
-                                            Label(source.title, systemImage: "quote.opening").font(.headline)
+                                            if let openSource {
+                                                Button { openSource(source) } label: {
+                                                    Label(source.title, systemImage: "doc.text")
+                                                }.accessibilityLabel("Open " + source.title + " for " + turn.question)
+                                            } else {
+                                                Label(source.title, systemImage: "quote.opening").font(.headline)
+                                            }
                                             Text(source.quote).foregroundStyle(JarStyle.muted)
                                         }
                                     }
@@ -74,11 +108,11 @@ struct PipCallView<Controls: View>: View {
                 }
                 controls()
                 if call.phase == .thinking || call.phase == .speaking {
-                    Button("Interrupt Pip") { call.interrupt() }
+                    Button("Interrupt Pip") { interrupt() }
                 }
                 HStack {
                     if call.session != nil {
-                        Button { call.toggleMute() } label: {
+                        Button { mute() } label: {
                             Label(call.muted ? "Unmute" : "Mute", systemImage: call.muted ? "mic.slash" : "mic")
                         }.buttonStyle(.bordered)
                         end
@@ -92,7 +126,7 @@ struct PipCallView<Controls: View>: View {
     }
 
     private var end: some View {
-        Button(role: .destructive) { call.end() } label: {
+        Button(role: .destructive) { finish() } label: {
             Label("End", systemImage: "phone.down.fill")
         }.buttonStyle(.borderedProminent).tint(.red)
     }

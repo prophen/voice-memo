@@ -1,7 +1,8 @@
 import Foundation
+import Observation
 
 /// One data channel per instance. Only Ask Pip responses can populate cited turns.
-@MainActor public final class PipLiveConversation {
+@MainActor @Observable public final class PipLiveConversation {
     public struct Caption {
         public let isUser: Bool
         public let start: Double
@@ -75,6 +76,7 @@ import Foundation
         case _ where call.phase == .connecting:
             return
         case "session.input_transcript.delta", "session.output_transcript.delta":
+            guard !call.muted || event.type == "session.output_transcript.delta" else { return }
             guard let delta = event.delta, let start = event.start_ms, let end = event.end_ms else { return }
             let user = event.type == "session.input_transcript.delta"
             if var last = captions.last, last.isUser == user, start - last.end < 1800 {
@@ -88,7 +90,7 @@ import Foundation
             }
             if user, let delegation { schedule(delegation, session: session) }
         case "session.delegation.created":
-            guard let target = event.delegation, target.target == "client", !target.id.isEmpty else { return }
+            guard !call.muted, let target = event.delegation, target.target == "client", !target.id.isEmpty else { return }
             schedule(target.id, session: session)
         default:
             break
@@ -162,6 +164,19 @@ import Foundation
               let data = try? JSONEncoder().encode(Commentary(delegation_id: id, content: content)) else { return }
         send(data)
     }
+
+    public func interrupt() {
+        pending?.cancel()
+        pending = nil
+        delegation = nil
+        call.interrupt()
+    }
+
+    public func toggleMute() {
+        call.toggleMute()
+        if call.muted, call.phase == .listening { interrupt() }
+    }
+    public func setMinimized(_ value: Bool) { call.minimized = value }
 
     public func end() { finish(sendClose: true) }
 

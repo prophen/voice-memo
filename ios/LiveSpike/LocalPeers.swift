@@ -1,4 +1,4 @@
-import WebRTC
+@preconcurrency import WebRTC
 
 // Both ends live here; no signaling service or external ICE servers.
 @MainActor
@@ -15,6 +15,7 @@ final class LocalPeers {
 
     enum Failure: Error { case setup, timeout, send }
 
+    let id = UUID().uuidString
     private let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
     private let factory: RTCPeerConnectionFactory
     let client = Events()
@@ -51,23 +52,37 @@ final class LocalPeers {
     }
 
     func connect(voice: String) async throws {
-        let offer = try await caller.offer(for: constraints)
-        try await caller.setLocalDescription(offer)
-        try await wait { caller.iceGatheringState == .complete }
-        guard let sdp = caller.localDescription?.sdp else { throw Failure.setup }
+        let sdp = try await makeOffer()
         let body = try JSONEncoder().encode(Offer(sdp: sdp, voice: voice))
         offerSize = body.count
         let request = try JSONDecoder().decode(Offer.self, from: body)
         receivedVoice = request.voice
-        try await callee.setRemoteDescription(RTCSessionDescription(type: .offer, sdp: request.sdp))
+        let reply = try await answer(request.sdp)
+        let response = try JSONEncoder().encode(Answer(transport: .init(sdp: reply)))
+        let result = try JSONDecoder().decode(Answer.self, from: response)
+        try await accept(result.transport.sdp)
+    }
+
+    func makeOffer() async throws -> String {
+        let offer = try await caller.offer(for: constraints)
+        try await caller.setLocalDescription(offer)
+        try await wait { caller.iceGatheringState == .complete }
+        guard let sdp = caller.localDescription?.sdp else { throw Failure.setup }
+        return sdp
+    }
+
+    func answer(_ sdp: String) async throws -> String {
+        try await callee.setRemoteDescription(RTCSessionDescription(type: .offer, sdp: sdp))
 
         let answer = try await callee.answer(for: constraints)
         try await callee.setLocalDescription(answer)
         try await wait { callee.iceGatheringState == .complete }
         guard let reply = callee.localDescription?.sdp else { throw Failure.setup }
-        let response = try JSONEncoder().encode(Answer(transport: .init(sdp: reply)))
-        let result = try JSONDecoder().decode(Answer.self, from: response)
-        try await caller.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: result.transport.sdp))
+        return reply
+    }
+
+    func accept(_ sdp: String) async throws {
+        try await caller.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: sdp))
         try await wait { events.readyState == .open && server.channel?.readyState == .open }
     }
 
@@ -86,6 +101,9 @@ final class LocalPeers {
     }
 
     func close() {
+        client.receive = nil
+        client.closed = nil
+        server.receive = nil
         events.close()
         server.channel?.close()
         caller.close()
@@ -93,7 +111,7 @@ final class LocalPeers {
     }
 }
 
-final class Events: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate {
+final class Events: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate, @unchecked Sendable {
     @MainActor private(set) var channel: RTCDataChannel?
     @MainActor var receive: ((Data) -> Void)?
     @MainActor var closed: (() -> Void)?

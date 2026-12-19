@@ -84,6 +84,9 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     if let message = model.message { notice(message, icon: "info.circle") }
                     if let warning = model.refreshWarning { notice(warning, icon: "arrow.clockwise") }
+                    #if DEBUG && LOCAL_PIP
+                    LocalCallEntry()
+                    #else
                     if model.account == nil { signIn } else {
                         recorderCard
                         library
@@ -91,6 +94,7 @@ struct ContentView: View {
                         debugControls
                         #endif
                     }
+                    #endif
                 }.padding(16).frame(maxWidth: 720).frame(maxWidth: .infinity)
             }
             .background(JarStyle.page).foregroundStyle(JarStyle.ink)

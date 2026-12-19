@@ -64,3 +64,4 @@ yarn-error.log*
 /renderer/node_modules/
 /renderer/.cf/
 /renderer/.cloudflare/
+/ios/ThoughtjarLocal.xcodeproj/

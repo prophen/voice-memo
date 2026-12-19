@@ -1,0 +1,54 @@
+include: [project.yml]
+name: ThoughtjarLocal
+configs:
+  Debug: debug
+options:
+  postGenCommand: "true"
+targets:
+  Thoughtjar:
+    sources:
+      - LiveSpike/LocalPeers.swift
+      - LiveSpike/LocalCall.swift
+      - LiveSpike/LocalCallScreen.swift
+      - LiveSpike/LocalService.swift
+    dependencies:
+      - framework: LiveSpike/WebRTC.xcframework
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.local
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG LOCAL_PIP"
+  LocalLifecycleTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - LiveSpike/LocalPeers.swift
+      - LiveSpike/LocalCall.swift
+      - LiveSpike/LocalService.swift
+      - LiveSpike/LocalLifecycleTests.swift
+    dependencies:
+      - package: ThoughtjarCore
+      - framework: LiveSpike/WebRTC.xcframework
+        embed: true
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.local.lifecycle
+      GENERATE_INFOPLIST_FILE: YES
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG LOCAL_PIP"
+  LocalCallTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [LiveSpike/LocalCallTests.swift]
+    dependencies:
+      - target: Thoughtjar
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.local.tests
+      GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Thoughtjar:
+    test:
+      config: Debug
+      targets: [LocalLifecycleTests, LocalCallTests]
+    profile:
+      config: Debug
+    archive:
+      config: Debug
