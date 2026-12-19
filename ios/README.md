@@ -301,6 +301,9 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
   live service, audio hardware or Simulator needed. These checks don't verify
   SwiftUI layout, VoiceOver, touch selection or on-device refresh.
 - `GET /memos/:id`: memo details including transcript.
+- `POST /memos/:id/drafts`: send only `{ "kind": "todo", "requestId": "534356ab-e082-45b3-959f-27da4c402ca2" }` as JSON. Kinds: `todo`, `x_post`, `blog_outline`. Returns the saved action `{ id, kind, content, created_at }` from the owner's ready memo, with the lowercase request UUID as its ID. Requires the updated Worker.
+  - Allocate one UUID per deliberate generation. Keep it with the account, memo and kind and resend unchanged on retry, including after a timeout. Reconcile by ID, not by appending every response. A saved action replays without another model operation. A failed provider attempt (502) still counts toward the shared daily limit (429); wait for processing on 412. Never retry a deleted draft or reuse an ID for another operation.
+  - Offline QA from repo root (Node 22.13+ with dependencies installed): `npm test -- tests/mobile.test.ts -t 'mobile draft generation'`. Six checks use in-memory SQLite, synthetic sessions and a fake transform. For each kind, overlapping requests and replay at quota must yield the same single memo action; a fresh ID at quota must fail. No device, account or network needed.
 - `POST /memos/:id/email`: `{ requestId, to, includeSummary }` → `{ ok: true }`. Requires the updated Worker. Retry reuses the original request and may return 429 if already reserved. Check delivery before composing a new email. Offline checks: `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --email` and `npx vitest run tests/mobile.test.ts`.
 - `POST /uploads`: `{ memoId, contentType, size, durationMs }` → presigned PUT URL.
 - `POST /memos/:id/confirm`: process/reconcile the uploaded memo.
