@@ -26,6 +26,9 @@ targets:
       - LiveSpike/LocalCall.swift
       - LiveSpike/LocalService.swift
       - LiveSpike/LocalLifecycleTests.swift
+      - Thoughtjar/AppModel.swift
+      - Thoughtjar/Recorder.swift
+      - Thoughtjar/KeychainSession.swift
     dependencies:
       - package: ThoughtjarCore
       - framework: LiveSpike/WebRTC.xcframework

@@ -13,9 +13,14 @@ import Foundation
 @MainActor public final class APIClient: MemoTransport, MemoDiscardTransport {
     public let baseURL: URL
     public var token: String? {
-        didSet { if oldValue != token { authorizationID = UUID() } }
+        didSet {
+            guard oldValue != token else { return }
+            authorizationID = UUID()
+            authorizationChanged?()
+        }
     }
-    private var authorizationID = UUID()
+    public var authorizationChanged: (() -> Void)?
+    private(set) var authorizationID = UUID()
     #if DEBUG
     public var pauseNextUpload = false
     public var uploadPauseChanged: ((URLSessionTask?, Int64, Int64) -> Void)?

@@ -13,24 +13,20 @@ import ThoughtjarCore
     var voice = PipVoice.marin
     private var peers: LocalPeers?
     private var lease: MicrophoneCoordinator.Lease?
-    private var service: URLSession?
+    weak var model: AppModel?
+    var connectionTimeout: Duration = .seconds(15)
+    private var deadline: Task<Void, Never>?
     private var setup: Task<Void, Never>?
     private var timestamp = 0
-    private let notifications: NotificationCenter
+    var notifications: NotificationCenter = .default
     private var observers = Set<AnyCancellable>()
     private var attempt: UUID?
-
-    init(notifications: NotificationCenter = .default) {
-        self.notifications = notifications
-    }
 
     func sceneChanged(_ phase: ScenePhase) {
         if phase != .active { end() }
     }
 
-    private func observeAudio() {
-        let id = UUID()
-        attempt = id
+    private func observeAudio(_ id: UUID) {
         for name in [AVAudioSession.interruptionNotification, AVAudioSession.routeChangeNotification,
                      AVAudioSession.mediaServicesWereLostNotification, AVAudioSession.mediaServicesWereResetNotification] {
             notifications.publisher(for: name).sink { @Sendable [weak self] event in
@@ -64,8 +60,22 @@ import ThoughtjarCore
 
     func start() {
         guard setup == nil, live == nil else { return }
+        guard let model, model.account?.verified == true, !model.busy,
+              let client = model.api, let token = client.token,
+              !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            failure = "Sign in again to talk to Pip."
+            return
+        }
         failure = nil
-        observeAudio()
+        let id = UUID()
+        attempt = id
+        observeAudio(id)
+        let expires = ContinuousClock.now + connectionTimeout
+        deadline = Task { [weak self] in
+            do { try await Task.sleep(until: expires, clock: .continuous) } catch { return }
+            guard let self, self.attempt == id, !Task.isCancelled else { return }
+            self.disconnect("Connection timed out. Try again.")
+        }
         setup = Task {
             do {
                 try Task.checkCancellation()
@@ -79,13 +89,10 @@ import ThoughtjarCore
                 let pair = try LocalPeers()
                 peers = pair
                 LocalService.peers = pair
-                let config = URLSessionConfiguration.ephemeral
-                config.protocolClasses = [LocalService.self]
-                let session = URLSession(configuration: config)
-                service = session
-                let client = try APIClient(baseURL: URL(string: "https://local.invalid")!,
-                                           token: pair.id, session: session)
-                let conversation = PipLiveConversation(voice: voice, client: client) { [weak pair] data in
+                let conversation = PipLiveConversation(voice: voice, client: client, authorizationFailed: { [weak self] error in
+                    guard let self, self.attempt == id else { return }
+                    self.model?.handleAuthorization(error)
+                }) { [weak pair] data in
                     guard let pair else { return }
                     try? pair.send(String(decoding: data, as: UTF8.self), on: pair.events)
                 }
@@ -93,6 +100,10 @@ import ThoughtjarCore
                 pair.client.receive = { [weak self, weak conversation] data in
                     guard let conversation, self?.live === conversation else { return }
                     conversation.receive(data)
+                    if conversation.call.phase == .listening {
+                        self?.deadline?.cancel()
+                        self?.deadline = nil
+                    }
                     if conversation.call.session == nil { self?.end() }
                 }
                 pair.server.receive = { [weak self, weak pair] data in
@@ -111,9 +122,15 @@ import ThoughtjarCore
                 guard response.session.id == pair.id else { throw LocalPeers.Failure.setup }
                 try await pair.accept(response.transport.sdp)
                 try pair.send(#"{"type":"session.started"}"#, on: pair.server.channel)
-                try await pair.wait { conversation.call.phase == .listening }
             } catch {
-                if !Task.isCancelled { disconnect((error as? APIError)?.message) }
+                guard !Task.isCancelled, attempt == id else { return }
+                if let error = error as? APIError, error.status == 401 || error.status == 403 {
+                    model.handleAuthorization(error)
+                } else if case LocalPeers.Failure.timeout = error {
+                    disconnect("Connection timed out. Try again.")
+                } else {
+                    disconnect((error as? APIError)?.message)
+                }
             }
         }
     }
@@ -151,8 +168,8 @@ import ThoughtjarCore
         setup = nil
         live?.end()
         live = nil
-        service?.invalidateAndCancel()
-        service = nil
+        deadline?.cancel()
+        deadline = nil
         if let lease {
             MicrophoneCoordinator.shared.release(lease) {
                 LocalService.peers = nil

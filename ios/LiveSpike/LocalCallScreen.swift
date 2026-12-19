@@ -3,6 +3,7 @@ import SwiftUI
 import ThoughtjarCore
 
 struct LocalCallEntry: View {
+    let local: LocalCall
     @State private var showing = false
 
     var body: some View {
@@ -13,7 +14,7 @@ struct LocalCallEntry: View {
                 Label("Talk to Pip", systemImage: "phone.fill").foregroundStyle(JarStyle.page)
             }.buttonStyle(.borderedProminent).controlSize(.large)
         }.jarCard()
-        .fullScreenCover(isPresented: $showing) { LocalCallScreen() }
+        .fullScreenCover(isPresented: $showing) { LocalCallScreen(local: local) }
         Text("Sample memos").font(JarStyle.heading())
         ForEach(LocalMemo.library, id: \.id) { memo in
             Text(memo.transcript).jarCard()
@@ -22,7 +23,7 @@ struct LocalCallEntry: View {
 }
 
 private struct LocalCallScreen: View {
-    @State private var local = LocalCall()
+    @Bindable var local: LocalCall
     @State private var source: PipAnswer.Source?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
@@ -67,7 +68,7 @@ private struct LocalCallScreen: View {
             if scenePhase != .active { source = nil }
             local.sceneChanged(scenePhase)
         }
-        .onChange(of: local.live == nil) { if local.live == nil { source = nil } }
+        .onChange(of: local.live?.call.session) { source = nil }
         .onDisappear { local.end() }
     }
 }

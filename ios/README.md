@@ -309,7 +309,7 @@ Run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --pip` fro
 
 ## Try Talk to Pip inside Thoughtjar (#16)
 
-Opt in by generating the **Debug-only** project below. It includes the existing Thoughtjar target and call screen with a separate bundle ID. The local home screen replaces sign-in and storage with two sample memos; it never loads the Keychain or real recordings. No launch arguments, account, backend or provider required.
+Opt in by generating the **Debug-only** project below. It includes the existing Thoughtjar target and call screen with a separate bundle ID. The local home screen starts signed in to a synthetic account with two sample memos; it never loads the Keychain or real recordings. No launch arguments, account, backend or provider required.
 
 ```sh
 cd ios
@@ -333,7 +333,9 @@ swift run --package-path ThoughtjarCore ThoughtjarCoreChecks --pip
 swift run --package-path ThoughtjarCore ThoughtjarCoreChecks --microphone
 ```
 
-**Injected checks, not device evidence:** append `-only-testing:LocalLifecycleTests` to the Xcode command for local peer tests only. They post private audio notifications and pass scene phases directly. Memo ownership uses the recorder's coordinator with an empty start closure, not an audio file. Pip only releases its own lease; the recorder still handles genuine interruptions and input loss independently.
+**Connection and session checks:** the 15-second deadline runs from Start call through the first Listening event. Timeout releases the microphone lease and waits for a new Start call. Sign-out, changing account or token, or a 401/403 from setup, refresh or lookup ends the call and clears pending answers, captions and citations. After expiry, use **Sign in to sample account** and start explicitly. No automatic retry or session polling.
+
+**Injected checks, not device evidence:** append `-only-testing:LocalLifecycleTests` to the Xcode command for local peer tests only. The tests shorten the deadline to two seconds against a stalled offer, revoke a session during setup or lookup, and retry after switching accounts. They also post private audio notifications and pass scene phases directly. Memo ownership uses the recorder's coordinator with an empty start closure, not an audio file. Pip only releases its own lease; the recorder still handles genuine interruptions and input loss independently.
 
 **Physical iPhone checklist (not run):** use the local Debug project above, audio off, with a fresh call for each case.
 
