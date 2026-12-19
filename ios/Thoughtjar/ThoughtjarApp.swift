@@ -116,7 +116,8 @@ struct ContentView: View {
     @AppStorage("thoughtjar.appearance") private var appearance = AppAppearance.system
     @State private var email = ""
     @State private var password = ""
-    private enum SignInField { case email, password }
+    @State private var showPassword = false
+    private enum SignInField { case email, password, visiblePassword }
     @FocusState private var focusedField: SignInField?
     @State private var signInError = ""
     @State private var showingSignInError = false
@@ -224,6 +225,7 @@ struct ContentView: View {
 
     private func submitSignIn() {
         guard canSignIn else { return }
+        showPassword = false
         focusedField = nil
         guard let address = validatedSignInEmail(email) else {
             signInError = "Enter a valid email address, like you@example.com."
@@ -249,6 +251,7 @@ struct ContentView: View {
 
     private func openSignup(verifying: Bool) {
         guard let api = model.api, !accountLocked, model.account == nil else { return }
+        showPassword = false
         focusedField = nil
         password = ""
         signup = SignupForm(api: api, email: email, verifying: verifying)
@@ -256,11 +259,53 @@ struct ContentView: View {
 
     private var sampleButton: some View {
         Button {
+            showPassword = false
             focusedField = nil
             showSample = true
         } label: {
             Label("Explore a sample memo", systemImage: "waveform").frame(minHeight: 44)
         }.disabled(accountLocked)
+    }
+
+    private var passwordFocus: SignInField { showPassword ? .visiblePassword : .password }
+
+    private var passwordField: some View {
+        HStack(spacing: 4) {
+            Group {
+                if showPassword {
+                    TextField("Password", text: $password)
+                        .accessibilityValue("Visible")
+                        .focused($focusedField, equals: .visiblePassword)
+                } else {
+                    SecureField("Password", text: $password)
+                        .focused($focusedField, equals: .password)
+                }
+            }
+            .privacySensitive()
+            .textContentType(.password)
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .submitLabel(.go)
+            .onSubmit(submitSignIn)
+            .padding(.vertical, 14)
+
+            Button {
+                showPassword.toggle()
+                if focusedField == .password || focusedField == .visiblePassword {
+                    focusedField = passwordFocus
+                }
+            } label: {
+                Image(systemName: showPassword ? "eye.slash" : "eye")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(showPassword ? "Hide password" : "Show password")
+        }
+        .padding(.leading, 14).padding(.trailing, 4)
+        .background(JarStyle.page, in: RoundedRectangle(cornerRadius: 8))
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { showPassword = false }
+        }
+        .onDisappear { showPassword = false }
     }
 
     private var signIn: some View {
@@ -275,14 +320,10 @@ struct ContentView: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .focused($focusedField, equals: .email)
                         .submitLabel(.next)
-                        .onSubmit { focusedField = .password }
+                        .onSubmit { focusedField = passwordFocus }
                         .padding(14).background(JarStyle.page, in: RoundedRectangle(cornerRadius: 8))
                     Text("Password").font(.subheadline.weight(.semibold))
-                    SecureField("Password", text: $password).textContentType(.password)
-                        .focused($focusedField, equals: .password)
-                        .submitLabel(.go)
-                        .onSubmit(submitSignIn)
-                        .padding(14).background(JarStyle.page, in: RoundedRectangle(cornerRadius: 8))
+                    passwordField
                 }.disabled(model.busy)
                 Button(action: submitSignIn) {
                     Text("Sign in").font(.headline).foregroundStyle(JarStyle.page).frame(maxWidth: .infinity).padding(.vertical, 10)
