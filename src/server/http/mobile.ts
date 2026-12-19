@@ -1,6 +1,7 @@
 import "server-only";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { actionKind } from "~/lib/memo";
 import { createCaller } from "~/server/api/root";
 import { getSession, SESSION_COOKIE } from "~/lib/session";
 import { authAction } from "~/server/services/auth";
@@ -195,11 +196,23 @@ export async function serveMobile(request: Request) {
         await caller.memos.deleteDraft({ id: draft[1]!, draftId: draft[2]! }),
       );
     const memo =
-      /^\/memos\/([^/]+)(\/confirm|\/audio|\/discard|\/reminder|\/share|\/email|\/delete)?$/.exec(path);
+      /^\/memos\/([^/]+)(\/confirm|\/audio|\/discard|\/reminder|\/share|\/email|\/delete|\/drafts)?$/.exec(
+        path,
+      );
     if (memo) {
       const id = z.string().uuid().parse(memo[1]);
       if (!memo[2] && request.method === "GET")
         return json(await caller.memos.byId({ id }));
+      if (memo[2] === "/drafts" && request.method === "POST") {
+        const input = z
+          .object({
+            kind: actionKind,
+            requestId: z.string().uuid().toLowerCase(),
+          })
+          .strict()
+          .parse(await body(request));
+        return json(await caller.memos.turnInto({ id, ...input }));
+      }
       if (memo[2] === "/delete" && request.method === "POST")
         return json(await caller.memos.delete({ id }));
       if (memo[2] === "/email" && request.method === "POST") {
