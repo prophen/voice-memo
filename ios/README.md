@@ -177,11 +177,13 @@ Turn on Airplane Mode with Wi-Fi off, then tap **Resume sync**. Expect a network
 
 ### Interrupted audio transfer check (Debug only)
 
-Leave **Pause next sync after upload** off and enable **Pause next upload partway through**. Record a new sample (a minute or longer gives the transfer more room), then save. The debug URLSession delegate suspends the transfer only when progress reports more than zero but fewer than all bytes sent. The screen shows the byte counts and **Resume upload**. If the upload finishes too quickly, the app says this attempt did not test interruption; do not mark it passed. Progress describes bytes reported by URLSession, not proof of what Storage has committed.
+1. Start online with an empty sync queue. In **Sync testing · Debug build**, leave **Pause next sync after upload** off and enable **Pause next upload partway through**. Save a short recording. No timing or long recording is needed.
+2. Wait for **Paused during upload** and note the byte counts. Debug supplies only the first half (at most 256 KiB) of the signed PUT and holds the rest until **Resume upload**. The pause requires URLSession to report that prefix sent, not just buffered by the app. This does not prove Storage committed any bytes.
+3. Turn on Airplane Mode and disable Wi-Fi. Tap **Resume upload** if still paused. Wait for a network error before reconnecting (request timeout: 180 seconds). Verify the recording stays on the phone. Reconnect, allow foreground sync or tap **Sync saved recordings**, and verify exactly one memo with complete audio and transcript.
 
-While paused, turn on Airplane Mode and disable Wi-Fi. Tap **Resume upload** and wait for a network error before reconnecting (the request timeout is 180 seconds). Verify the local recording remains, reconnect, and retry sync if foreground sync does not do so automatically. Check for one memo with its complete transcript/audio. **Cancel test upload** releases a suspended task if you need to abandon the attempt, but cancellation alone does not prove physical network-loss recovery. The toggle is one-shot, off by default, and both test modes are excluded from Release builds.
+No partial count, an already finished upload, a timeout while still online, or **Cancel test upload** is not a pass. Both debug toggles are one-shot, off by default and excluded from Release. Normal uploads and retries use the original file transfer.
 
-Automated coverage also verifies that an upload network error leaves the local file and pending metadata intact, skips confirmation, and retries the same memo UUID after reopening storage. Physical transfer interruption remains pending until confirmed on the phone.
+Local check: `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --upload`. This exercises the byte stream with simulated progress and tests retry with a simulated network error. Physical mid-transfer network loss remains unverified; the separate post-upload confirmation check already passed.
 
 ## Next milestones
 
