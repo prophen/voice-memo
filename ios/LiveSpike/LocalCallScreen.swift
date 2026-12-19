@@ -5,27 +5,58 @@ import ThoughtjarCore
 struct LocalCallEntry: View {
     let local: LocalCall
     @State private var showing = false
+    @State private var selected: LocalMemo?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Ask Pip").font(JarStyle.heading())
-            Text("Local practice · Sample memos only. No microphone or spoken audio.")
-            Button { showing = true } label: {
-                Label("Talk to Pip", systemImage: "phone.fill").foregroundStyle(JarStyle.page)
-            }.buttonStyle(.borderedProminent).controlSize(.large)
-        }.jarCard()
-        .fullScreenCover(isPresented: $showing) { LocalCallScreen(local: local) }
-        Text("Sample memos").font(JarStyle.heading())
-        ForEach(LocalMemo.library, id: \.id) { memo in
-            Text(memo.transcript).jarCard()
+        VStack(alignment: .leading) {
+            if local.live?.call.minimized == true {
+                PipCallView(local: local, openSource: { _ in }) { EmptyView() }
+            } else {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Ask Pip").font(JarStyle.heading())
+                    Text("Local practice · Sample memos only. No microphone or spoken audio.")
+                    Button { showing = true } label: {
+                        Label("Talk to Pip", systemImage: "phone.fill").foregroundStyle(JarStyle.page)
+                    }.buttonStyle(.borderedProminent).controlSize(.large)
+                }.jarCard()
+            }
         }
+        .onChange(of: local.live?.call.minimized) { _, minimized in
+            if let minimized { showing = !minimized }
+        }
+        .fullScreenCover(isPresented: $showing) {
+            LocalCallScreen(local: local).interactiveDismissDisabled()
+        }
+        Text("Sample memos").font(JarStyle.heading())
+        ForEach(LocalMemo.library) { memo in
+            Button { selected = memo } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(memo.title, systemImage: "doc.text").font(.headline)
+                    Text(memo.transcript).foregroundStyle(JarStyle.ink)
+                }.multilineTextAlignment(.leading).jarCard()
+            }.accessibilityLabel(memo.title)
+        }
+        .sheet(item: $selected) { LocalMemoDetail(memo: $0) }
+    }
+}
+
+private struct LocalMemoDetail: View {
+    let memo: LocalMemo
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Text(memo.transcript).jarCard().padding()
+                .navigationTitle(memo.title)
+                .toolbar { Button("Close memo") { dismiss() } }
+        }
+        .presentationDetents([.medium])
     }
 }
 
 private struct LocalCallScreen: View {
     @Bindable var local: LocalCall
-    @State private var source: PipAnswer.Source?
-    @Environment(\.scenePhase) private var scenePhase
+    @State private var source: LocalMemo?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -35,7 +66,9 @@ private struct LocalCallScreen: View {
                 Spacer()
                 Button("Done") { local.end(); dismiss() }
             }.padding(.horizontal)
-            PipCallView(local: local, openSource: { source = $0 }) {
+            PipCallView(local: local, openSource: { citation in
+                source = LocalMemo.library.first { $0.id == citation.id }
+            }) {
                 if let live = local.live {
                     Text("Simulate speech").font(.caption)
                     HStack {
@@ -55,21 +88,8 @@ private struct LocalCallScreen: View {
             }
         }
         .background(JarStyle.page.ignoresSafeArea())
-        .sheet(item: $source) { citation in
-            if let memo = LocalMemo.library.first(where: { $0.id == citation.id }) {
-                NavigationStack {
-                    Text(memo.transcript).jarCard().padding()
-                        .navigationTitle(memo.title)
-                        .toolbar { Button("Close memo") { source = nil } }
-                }.presentationDetents([.medium])
-            }
-        }
-        .onChange(of: scenePhase) {
-            if scenePhase != .active { source = nil }
-            local.sceneChanged(scenePhase)
-        }
+        .sheet(item: $source) { LocalMemoDetail(memo: $0) }
         .onChange(of: local.live?.call.session) { source = nil }
-        .onDisappear { local.end() }
     }
 }
 #endif

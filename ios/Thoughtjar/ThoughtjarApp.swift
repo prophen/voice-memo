@@ -139,6 +139,9 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in model.pip.updateDay() }
             .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in model.pip.updateDay() }
             .onChange(of: scenePhase) { _, phase in
+                #if DEBUG && LOCAL_PIP
+                model.localCall.sceneChanged(phase)
+                #endif
                 if phase == .active {
                     model.pip.updateDay()
                     Task { await model.refresh(); await model.sync() }
