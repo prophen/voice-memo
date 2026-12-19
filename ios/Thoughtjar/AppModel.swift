@@ -365,6 +365,7 @@ import ThoughtjarCore
 /// to disk, and is keyed by server/account/memo plus the current session token.
 @MainActor @Observable final class MemoPlayback: NSObject, AVAudioPlayerDelegate {
     enum Item: Equatable {
+        case sample
         case memo(UUID)
         case preview(PipVoice)
         case speech(UUID, PipVoice)
@@ -375,7 +376,7 @@ import ThoughtjarCore
         return nil
     }
     func stopPip() {
-        if item != nil && memoID == nil { stop() }
+        if item != nil && item != .sample && memoID == nil { stop() }
     }
     private(set) var loading = false
     private(set) var playing = false
@@ -426,6 +427,12 @@ import ThoughtjarCore
         player.currentTime = min(max(0, seconds), duration); elapsed = player.currentTime
     }
     func toggle(_ selection: Item, local: URL? = nil, text: String? = nil, api: APIClient, owner: String, onFailure: @escaping (Error) -> Void) {
+        togglePlayback(selection, local: local, text: text, api: api, owner: owner, onFailure: onFailure)
+    }
+    func toggleSample() {
+        togglePlayback(.sample, local: nil, text: nil, api: nil, owner: nil) { _ in }
+    }
+    private func togglePlayback(_ selection: Item, local: URL?, text: String?, api: APIClient?, owner: String?, onFailure: @escaping (Error) -> Void) {
         guard !blocked else { return }
         if item == selection, let player {
             if playing { pause() } else { start(player) }
@@ -438,17 +445,23 @@ import ThoughtjarCore
             do {
                 let audio: AVAudioPlayer
                 switch selection {
+                case .sample:
+                    guard let url = Bundle.main.url(forResource: "sample-memo", withExtension: "m4a") else {
+                        throw APIError(status: 0, message: "Sample audio is unavailable.")
+                    }
+                    audio = try AVAudioPlayer(contentsOf: url)
                 case .preview(let voice):
                     guard let url = Bundle.main.url(forResource: voice.rawValue, withExtension: "mp3") else {
                         throw APIError(status: 0, message: "This preview is unavailable.")
                     }
                     audio = try AVAudioPlayer(contentsOf: url)
                 case .speech(_, let voice):
-                    guard let text else { throw PlaybackFailure.preparation }
+                    guard let api, let text else { throw PlaybackFailure.preparation }
                     let data = try await api.speech(text, voice: voice)
                     try Task.checkCancellation()
                     audio = try AVAudioPlayer(data: data)
                 case .memo(let id):
+                    guard let api, let owner else { throw PlaybackFailure.preparation }
                     let saved = local.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
                     if let local = saved, !["webm", "ogg"].contains(local.pathExtension) {
                         audio = try AVAudioPlayer(contentsOf: local)
