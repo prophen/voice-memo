@@ -114,6 +114,16 @@ Remaining device acceptance before the first TestFlight build:
 
 - Interrupt the audio transfer itself and retry; check that one memo is created. Recovery between upload and confirmation has passed.
 
+### Offline QA: saved recording progress
+
+From the repo root on a Mac, run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --recording-progress`. The check uses temporary synthetic audio and a fake transport. No account, network, microphone or Simulator is needed.
+
+- Check **On this iPhone** counts: two waiting, then one syncing and one waiting. An interrupted upload should flag only the attempted row and suggest **Sync saved recordings** or **Export audio**.
+- A lost confirmation should flag the uploaded row. Retry should reconcile the same ID without another upload, retain the bytes and remove the synced row from the counts.
+- Failure hints are session-only. A fresh session shows the saved upload or processing phase until another attempt. Pending discards have separate wording.
+
+The check exercises the labels and sync logic, not SwiftUI rendering.
+
 ### Repeatable interrupted-confirmation check (Debug only)
 
 Enable **Pause next sync after upload** in **Sync testing · Debug build**, then record and save a short sample. Wait for **Paused after upload**. The audio and uploaded metadata are durable at this point, and the confirmation request that starts transcript processing has not been sent. Foreground auto-sync stays paused too.

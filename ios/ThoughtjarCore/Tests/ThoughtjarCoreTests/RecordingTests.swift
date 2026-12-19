@@ -44,6 +44,71 @@ import ThoughtjarCore
         return memo
     }
 }
+@MainActor private func recordingProgressChecks() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try RecordingStore(root: root)
+    let api = Transport()
+    let sync = RecordingSync(store: store, api: api)
+    let progress = RecordingProgress()
+    let server = "https://example.invalid"
+    var item = LocalRecording(ownerID: "alice", server: server)
+    item.phase = .pending
+    item.durationMs = 1000
+    try store.save(item)
+    let audio = Data("synthetic".utf8)
+    try audio.write(to: store.audioURL(item.id))
+    var queued = LocalRecording(ownerID: "alice", server: server)
+    queued.phase = .pending
+    try check(progress.summary([item, queued]) == "Waiting: 2")
+
+    api.interruptUpload = true
+    do {
+        try await progress.track(item.id) {
+            try check(progress.summary([item, queued]) == "Syncing: 1 · Waiting: 1")
+            try check(progress.status(item).contains("Syncing"))
+            try await sync.sync(item, ownerID: "alice", server: server)
+        }
+        throw CheckFailure("Expected interrupted upload")
+    } catch let error as URLError { try check(error.code == .networkConnectionLost) }
+    try check(progress.summary([item, queued]) == "Needs attention: 1 · Waiting: 1")
+    try check(progress.status(item).contains("export"))
+    try check(progress.status(queued).contains("waiting to upload"))
+    try check(RecordingProgress().summary([item]) == "Waiting: 1")
+
+    api.interruptUpload = false
+    api.loseConfirmation = true
+    do {
+        try await progress.track(item.id) {
+            try check(progress.summary([item]) == "Syncing: 1")
+            try await sync.sync(item, ownerID: "alice", server: server)
+        }
+        throw CheckFailure("Expected lost confirmation")
+    } catch let error as URLError { try check(error.code == .networkConnectionLost) }
+    let uploaded = try require(store.recordings(ownerID: "alice", server: server).first)
+    try check(uploaded.phase == .uploaded && progress.status(uploaded).contains("Sync failed"))
+    try check(RecordingProgress().status(uploaded).contains("waiting for processing"))
+    try await progress.track(item.id) {
+        try await sync.sync(uploaded, ownerID: "alice", server: server)
+    }
+    let retained = try require(store.recordings(ownerID: "alice", server: server).first)
+    try check(retained.phase == .synced && progress.summary([retained]).isEmpty)
+    try check(progress.summary([uploaded]) == "Waiting: 1")
+    try check(api.uploadIDs == [item.id, item.id])
+    try check(Data(contentsOf: store.audioURL(item.id)) == audio)
+    queued.phase = .discarding
+    try check(progress.status(queued).contains("Discard pending"))
+    try await progress.track(queued.id) {
+        try check(progress.status(queued) == "Finishing discard…")
+    }
+    #if DEBUG
+    do { try await progress.track(item.id) { throw DebugSyncPause() } }
+    catch is DebugSyncPause { }
+    try check(progress.summary([uploaded]) == "Waiting: 1")
+    #endif
+    print("Passed recording progress, interruption and same-ID recovery checks.")
+}
+
 @MainActor func memoDeletionChecks() async throws {
     for failure in [Transport.DeletionFailure.rejected, .lostResponse] {
         try await checkDeletionRetry(failure)
@@ -387,6 +452,10 @@ func signInEmailChecks() throws {
 }
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--recording-progress"] {
+            try await recordingProgressChecks()
+            if CommandLine.arguments.dropFirst() == ["--recording-progress"] { return }
+        }
         if CommandLine.arguments.dropFirst() == ["--pip"] {
             try await pipChecks()
             try await privateAudioContract()
