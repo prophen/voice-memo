@@ -530,7 +530,7 @@ struct ContentView: View {
                 Button("Load more memos") {
                     Task { await model.browse(model.library.filter, more: true) }
                 }.frame(maxWidth: .infinity, minHeight: 44)
-                    .disabled(accountLocked || model.library.loading)
+                    .disabled(model.browseBlocked || model.library.loading)
             }
         }
     }
@@ -670,7 +670,7 @@ private struct LibraryFilters: View {
                 Text("Apply filters to update results.").font(.caption)
             }
         }.jarCard()
-        .disabled(model.audioBlocked || model.isSyncing)
+        .disabled(model.browseBlocked)
         .onAppear {
             draft = MemoFilterDraft(model.library.filter)
         }

@@ -254,7 +254,7 @@ import ThoughtjarCore
         refreshWarning = "Could not refresh your library: \(error.localizedDescription) Your saved recordings are still on this iPhone. Pull to refresh to try again."
     }
     func browse(_ filter: MemoFilter, more: Bool = false) async {
-        guard !audioBlocked, !isSyncing, let owner = account?.id, let api else { return }
+        guard !browseBlocked, let owner = account?.id, let api else { return }
         do {
             try await library.load(filter: filter, more: more) { try await api.list(filter: $0, offset: $1) }
             if owner == account?.id && !library.failed {
@@ -300,7 +300,9 @@ import ThoughtjarCore
         }
         refreshWarning = nil
     }
-    var audioBlocked: Bool { callActive || busy || recorder?.isRecording == true || recorder?.isFinalizing == true }
+    private var busyOrRecording: Bool { busy || recorder?.isRecording == true || recorder?.isFinalizing == true }
+    var audioBlocked: Bool { callActive || busyOrRecording }
+    var browseBlocked: Bool { isSyncing || busyOrRecording }
     func playbackURL(for item: LocalRecording) -> URL? {
         guard let account else { return nil }
         return store?.playbackURL(for: item, ownerID: account.id, server: server)
