@@ -10,7 +10,10 @@ import Foundation
     func memo(id: UUID) async throws -> Memo
     func discard(id: UUID) async throws
 }
-@MainActor public final class APIClient: MemoTransport, MemoDiscardTransport {
+@MainActor public protocol MemoDeleteTransport {
+    func deleteMemo(id: UUID) async throws
+}
+@MainActor public final class APIClient: MemoTransport, MemoDiscardTransport, MemoDeleteTransport {
     public let baseURL: URL
     public var token: String? {
         didSet {
@@ -148,6 +151,11 @@ import Foundation
         #endif
         let (data, response) = try await session.upload(for: request, fromFile: file)
         try Self.validate(data, response)
+    }
+    public func deleteMemo(id: UUID) async throws {
+        struct OK: Decodable { let ok: Bool }
+        let result: OK = try await call("memos/\(id.uuidString.lowercased())/delete", method: "POST")
+        guard result.ok else { throw URLError(.badServerResponse) }
     }
     public func discard(id: UUID) async throws {
         struct OK: Decodable { let ok: Bool }

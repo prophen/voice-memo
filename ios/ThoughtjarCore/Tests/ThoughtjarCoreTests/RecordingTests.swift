@@ -1,7 +1,14 @@
 import Foundation
 import ThoughtjarCore
 
-@MainActor private final class Transport: MemoTransport, MemoDiscardTransport {
+@MainActor private final class Transport: MemoTransport, MemoDiscardTransport, MemoDeleteTransport {
+    var deletionIDs: [UUID] = []
+    var loseDeletion = false
+    func deleteMemo(id: UUID) async throws {
+        deletionIDs.append(id)
+        if remote?.id == id.uuidString { remote = nil }
+        if loseDeletion { throw URLError(.networkConnectionLost) }
+    }
     var remote: Memo?
     var uploaded = 0
     var confirmations = 0
@@ -33,6 +40,69 @@ import ThoughtjarCore
         return memo
     }
 }
+@MainActor func memoDeletionChecks() async throws {
+    let server = "https://example.invalid"
+    for phase in [LocalRecording.Phase.pending, .uploaded, .synced, .discarding] {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try RecordingStore(root: root)
+        var item = LocalRecording(ownerID: "alice", server: server)
+        item.phase = phase; item.durationMs = 1000
+        let other = LocalRecording(ownerID: "alice", server: server)
+        let bob = LocalRecording(ownerID: "bob", server: server)
+        let bytes = Data("disposable audio".utf8)
+        for recording in [item, other, bob] {
+            try store.save(recording)
+            try bytes.write(to: store.audioURL(recording.id))
+        }
+        let api = Transport()
+        _ = try await api.confirm(id: item.id)
+        let target = MemoDeletion(id: item.id, ownerID: "alice", server: server, title: "Synthetic")
+        var prompt = MemoDeletionPrompt()
+        prompt.present(target)
+        prompt.cancel()
+        try check(prompt.confirm() == nil)
+        try check(api.deletionIDs.isEmpty && api.remote != nil)
+        try check(try store.pendingDeletions(ownerID: "alice", server: server).isEmpty)
+        try check(try store.recordings(ownerID: "alice", server: server).contains(item))
+        prompt.present(target)
+        let selected = try require(prompt.confirm())
+        try check(prompt.confirm() == nil)
+        for (owner, origin) in [("bob", server), ("alice", "https://other.invalid")] {
+            do {
+                try await selected.confirm(ownerID: owner, server: origin, store: store, api: api)
+                throw CheckFailure("Wrong scope accepted")
+            } catch let error as APIError { try check(error.status == 409) }
+        }
+        try check(api.deletionIDs.isEmpty)
+        api.loseDeletion = true
+        do {
+            try await selected.confirm(ownerID: "alice", server: server, store: store, api: api)
+            throw CheckFailure("Expected lost deletion response")
+        } catch is URLError { }
+        try check(api.remote == nil && api.deletionIDs == [item.id])
+        let reopened = try RecordingStore(root: root)
+        try check(try Data(contentsOf: reopened.audioURL(item.id)) == bytes)
+        try check(try reopened.pendingDeletions(ownerID: "bob", server: server).isEmpty)
+        try check(try reopened.pendingDeletions(ownerID: "alice", server: "https://other.invalid").isEmpty)
+        try check(try reopened.recordings(ownerID: "alice", server: server) == [other])
+        let sync = RecordingSync(store: reopened, api: api)
+        try await sync.sync(item, ownerID: "alice", server: server)
+        let retry = try require(reopened.pendingDeletions(ownerID: "alice", server: server).first)
+        api.loseDeletion = false
+        try await retry.confirm(ownerID: "alice", server: server, store: reopened, api: api)
+        let finalStore = try RecordingStore(root: root)
+        try await RecordingSync(store: finalStore, api: api).sync(item, ownerID: "alice", server: server)
+        try check(api.deletionIDs == [item.id, item.id] && api.uploadIDs.isEmpty && api.confirmations == 1)
+        try check(!FileManager.default.fileExists(atPath: finalStore.audioURL(item.id).path))
+        try check(try finalStore.pendingDeletions(ownerID: "alice", server: server).isEmpty)
+        try check(try finalStore.recordings(ownerID: "alice", server: server) == [other])
+        try check(try finalStore.recordings(ownerID: "bob", server: server) == [bob])
+        for kept in [other, bob] { try check(try Data(contentsOf: finalStore.audioURL(kept.id)) == bytes) }
+    }
+    print("Passed synthetic deletion: cancel, scope mismatch, lost response, retry, stale sync and relaunch.")
+}
+
 @MainActor func durableAccountIsolation() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -302,6 +372,8 @@ func signInEmailChecks() throws {
             print("Passed bearer audio and Pip speech checks.")
             return
         }
+        try await memoDeletionChecks()
+        if CommandLine.arguments.dropFirst() == ["--deletion"] { return }
         try await microphoneChecks()
         try failedStartsLeaveNoInterruptedRecording()
         print("Passed microphone ownership and recording startup checks.")

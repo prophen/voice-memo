@@ -83,9 +83,7 @@ export async function serveMobile(request: Request) {
       return json(await caller.auth.logout());
     if (path === "/live" && request.method === "POST") {
       const user = await caller.auth.me();
-      const input = liveInput
-        .strict()
-        .parse(await body(request, liveBodyLimit));
+      const input = liveInput.strict().parse(await body(request, liveBodyLimit));
       return json(await createLiveSession(user.id, input, request.signal), 201);
     }
     if (path === "/memos" && request.method === "GET") {
