@@ -1,0 +1,54 @@
+name: SampleHost
+configs:
+  Debug: debug
+options:
+  deploymentTarget:
+    iOS: '17.0'
+packages:
+  ThoughtjarCore:
+    path: ../ThoughtjarCore
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    GENERATE_INFOPLIST_FILE: YES
+    SUPPORTED_PLATFORMS: iphonesimulator
+targets:
+  SampleHost:
+    type: application
+    platform: iOS
+    sources:
+      - SampleHost.swift
+      - ../Thoughtjar/SampleMemoView.swift
+      - ../Thoughtjar/sample-memo.json
+      - ../Thoughtjar/JarStyle.swift
+      - ../Thoughtjar/AppModel.swift
+      - ../Thoughtjar/Recorder.swift
+      - ../Thoughtjar/KeychainSession.swift
+      - ../Thoughtjar/OfflineAudioExport.swift
+    dependencies:
+      - package: ThoughtjarCore
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.SampleHost
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  SampleHostTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [SampleHostTests.swift]
+    dependencies:
+      - target: SampleHost
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.SampleHostTests
+schemes:
+  SampleHost:
+    build:
+      targets:
+        SampleHost: all
+    test:
+      config: Debug
+      targets: [SampleHostTests]
+    run:
+      config: Debug
+    profile:
+      config: Debug
+    archive:
+      config: Debug
