@@ -93,19 +93,17 @@ import ThoughtjarCore
             }
         } catch { message = error.localizedDescription }
     }
-    func login(email: String, password: String) async {
+    func login(email: String, password: String) async throws {
         guard let api, !busy, !isSyncing else { return }
         busyReason = "Signing in…"; defer { busyReason = nil }
-        do {
-            let session = try await api.login(email: email, password: password)
-            try KeychainSession.save(session, server: server)
-            playback.stop(clearCache: true)
-            api.token = session.token; account = session.user; message = nil
-            busyReason = "Loading memos…"
-            reloadLocal()
-            do { try await loadLibrary() }
-            catch { reportRefreshFailure(error) }
-        } catch { message = error.localizedDescription }
+        let session = try await api.login(email: email, password: password)
+        try KeychainSession.save(session, server: server)
+        playback.stop(clearCache: true)
+        api.token = session.token; account = session.user; message = nil
+        busyReason = "Loading memos…"
+        reloadLocal()
+        do { try await loadLibrary() }
+        catch { reportRefreshFailure(error) }
     }
     func logout() async {
         guard let api, !busy, !isSyncing, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
@@ -331,15 +329,13 @@ import ThoughtjarCore
                     cacheKey = key; cached = data
                 }
                 guard generation == request, !blocked, !Task.isCancelled else { return }
-                guard audio.prepareToPlay() else {
-                    throw APIError(status: 0, message: "This audio format could not be played on this iPhone. Older WebM/Ogg recordings may need conversion; open Thoughtjar in a compatible browser to listen. Your original is preserved.")
-                }
+                guard audio.prepareToPlay() else { throw PlaybackFailure.preparation }
                 player = audio; audio.delegate = self; duration = audio.duration; loading = false
                 start(audio)
             } catch {
                 guard generation == request, !Task.isCancelled else { return }
                 loading = false; cached = nil; cacheKey = nil
-                self.error = (error is APIError || error is URLError || error is WebMPlayback.Failure) ? error.localizedDescription : "This audio format could not be played on this iPhone. Older WebM/Ogg recordings may need conversion; open Thoughtjar in a compatible browser to listen. Your original is preserved."
+                self.error = PlaybackFailure.message(for: error)
                 onFailure(error)
             }
         }

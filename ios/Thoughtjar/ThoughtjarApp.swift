@@ -93,6 +93,10 @@ struct ContentView: View {
     @AppStorage("thoughtjar.appearance") private var appearance = AppAppearance.system
     @State private var email = ""
     @State private var password = ""
+    private enum SignInField { case email, password }
+    @FocusState private var focusedField: SignInField?
+    @State private var signInError = ""
+    @State private var showingSignInError = false
     @State private var showAccount = false
     private var recording: Bool { model.recorder?.isRecording == true }
     private var accountLocked: Bool { model.busy || model.isSyncing || recording || model.recorder?.isFinalizing == true }
@@ -155,6 +159,33 @@ struct ContentView: View {
         .preferredColorScheme(appearance.colorScheme)
     }
 
+    private var canSignIn: Bool {
+        !model.busy && !model.isSyncing && model.api != nil && !email.isEmpty && !password.isEmpty
+    }
+
+    private func submitSignIn() {
+        guard canSignIn else { return }
+        focusedField = nil
+        guard let address = validatedSignInEmail(email) else {
+            signInError = "Enter a valid email address, like you@example.com."
+            showingSignInError = true
+            return
+        }
+        Task {
+            do {
+                try await model.login(email: address, password: password)
+                password = ""
+            } catch {
+                if let error = error as? APIError, error.status == 400 {
+                    signInError = "Check your email and password, or reset your password."
+                } else {
+                    signInError = error.localizedDescription
+                }
+                showingSignInError = true
+            }
+        }
+    }
+
     private var signIn: some View {
         VStack(spacing: 24) {
             VStack(alignment: .leading, spacing: 16) {
@@ -165,18 +196,31 @@ struct ContentView: View {
                     TextField("you@example.com", text: $email)
                         .textContentType(.username).keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($focusedField, equals: .email)
+                        .submitLabel(.next)
+                        .onSubmit { focusedField = .password }
                         .padding(14).background(JarStyle.page, in: RoundedRectangle(cornerRadius: 8))
                     Text("Password").font(.subheadline.weight(.semibold))
                     SecureField("Password", text: $password).textContentType(.password)
+                        .focused($focusedField, equals: .password)
+                        .submitLabel(.go)
+                        .onSubmit(submitSignIn)
                         .padding(14).background(JarStyle.page, in: RoundedRectangle(cornerRadius: 8))
-                }
-                Button { Task { await model.login(email: email, password: password); password = "" } } label: {
+                }.disabled(model.busy)
+                Button(action: submitSignIn) {
                     Text("Sign in").font(.headline).foregroundStyle(JarStyle.page).frame(maxWidth: .infinity).padding(.vertical, 10)
                 }.buttonStyle(.borderedProminent)
-                    .disabled(model.busy || model.api == nil || email.isEmpty || password.isEmpty)
+                    .disabled(!canSignIn)
                 Link("Create an account or reset your password", destination: URL(string: "https://thoughtjar.app/login")!)
                     .font(JarStyle.body(15, relativeTo: .subheadline)).frame(minHeight: 44)
             }.jarCard()
+        }
+        .alert("Couldn’t sign in", isPresented: $showingSignInError) {
+            Button("OK") {
+                if validatedSignInEmail(email) == nil { focusedField = .email }
+            }
+        } message: {
+            Text(signInError)
         }
     }
 

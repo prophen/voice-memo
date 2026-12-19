@@ -15,6 +15,16 @@ import Foundation
         let data = try JSONEncoder().encode(recording)
         try data.write(to: root.appendingPathComponent(recording.id.uuidString).appendingPathExtension("json"), options: .atomic)
     }
+    public func startRecording<Recorder>(ownerID: String, server: String, start: (URL) throws -> Recorder) throws -> (LocalRecording, Recorder) {
+        let item = LocalRecording(ownerID: ownerID, server: server)
+        try save(item) // Persist ownership before opening the microphone.
+        do {
+            return (item, try start(audioURL(item.id)))
+        } catch {
+            try remove(item)
+            throw error
+        }
+    }
     public func remove(_ item: LocalRecording) throws {
         // Remove audio first: a failed cleanup leaves a durable discarding marker.
         let audio = audioURL(item.id)

@@ -104,6 +104,11 @@ export function MemoDetail({ id }: { id: string }) {
     }
   }
   const audioUrl = playback.data?.url ?? null;
+  const playbackKey = `${id}:${audioUrl}:${playbackAttempt}`;
+  const [measured, setMeasured] = useState<{
+    key: string;
+    durationMs: number;
+  } | null>(null);
   const transcriptDetails = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (
@@ -162,7 +167,11 @@ export function MemoDetail({ id }: { id: string }) {
               </time>
               {" · "}
               <span className="sr-only">Length </span>
-              {durationLabel(data.durationMs)}
+              {durationLabel(
+                measured?.key === playbackKey
+                  ? measured.durationMs
+                  : data.durationMs,
+              )}
               {data.mood && (
                 <>
                   {" "}
@@ -186,11 +195,14 @@ export function MemoDetail({ id }: { id: string }) {
             </h2>
             {audioUrl && (
               <AudioPlayer
-                key={`${audioUrl}:${playbackAttempt}`}
+                key={playbackKey}
                 src={audioUrl}
                 contentType={data.audioContentType}
                 durationMs={data.durationMs}
                 label="Original audio"
+                onDurationChange={(durationMs) =>
+                  setMeasured({ key: playbackKey, durationMs })
+                }
                 onError={() => setPlaybackFailed(true)}
               />
             )}

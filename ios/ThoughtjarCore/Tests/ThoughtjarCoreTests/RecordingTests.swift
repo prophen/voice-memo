@@ -44,6 +44,31 @@ import ThoughtjarCore
     try check(try reopened.recordings(ownerID: "bob", server: recording.server).isEmpty)
     try check(try reopened.recordings(ownerID: "alice", server: "https://other.example").isEmpty)
 }
+@MainActor func failedStartsLeaveNoInterruptedRecording() throws {
+    enum StartFailure: Error { case microphoneUnavailable }
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try RecordingStore(root: root)
+    let server = "https://example.com"
+    let (existing, audio) = try store.startRecording(ownerID: "alice", server: server) { url in
+        try check(try store.recordings(ownerID: "alice", server: server).count == 1)
+        try Data("audio".utf8).write(to: url)
+        return url
+    }
+    for createsPartialAudio in [false, true] {
+        do {
+            _ = try store.startRecording(ownerID: "alice", server: server) { url in
+                if createsPartialAudio { try Data("header".utf8).write(to: url) }
+                throw StartFailure.microphoneUnavailable
+            }
+            throw CheckFailure("Expected recording startup failure")
+        } catch StartFailure.microphoneUnavailable { }
+        let reopened = try RecordingStore(root: root)
+        try check(try reopened.recordings(ownerID: "alice", server: server) == [existing])
+        try check(try Data(contentsOf: audio) == Data("audio".utf8))
+        try check(try FileManager.default.contentsOfDirectory(atPath: root.path).count == 2)
+    }
+}
 @MainActor func lostConfirmationDoesNotDuplicateUpload() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -231,13 +256,26 @@ func recordControlReadiness() throws {
     try check(!saving.enabled && saving.label == "Saving…")
 }
 
+func signInEmailChecks() throws {
+    for address in ["", "not-an-email", "a@b", "a..b@example.com", "a b@example.com", "@example.com"] {
+        try check(validatedSignInEmail(address) == nil)
+    }
+    let address = "QA+test.1@example.invalid"
+    try check(validatedSignInEmail("  \(address)\n") == address)
+    let limit = String(repeating: "a", count: 242) + "@example.com"
+    try check(validatedSignInEmail(limit) == limit)
+    try check(validatedSignInEmail("x" + limit) == nil)
+}
 @main struct CoreChecks {
     @MainActor static func main() async throws {
         try recordControlReadiness()
         print("Passed Record control readiness checks.")
+        try signInEmailChecks()
         try memoLibraryStates()
         print("Passed memo library state checks.")
         try await pipChecks()
+        try failedStartsLeaveNoInterruptedRecording()
+        try playbackFailureChecks()
         try await webMPlaybackChecks()
         try memoMetadataAndQuotes()
         try await discardSurvivesFailureAndCannotResurrect()
