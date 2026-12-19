@@ -73,6 +73,8 @@ private func silence(frames: Int, bytes: Int? = nil) -> Data {
     try check(try FileManager.default.contentsOfDirectory(atPath: storage.path).isEmpty)
 
     if let fixtures {
+        let gap = URL(fileURLWithPath: fixtures).appendingPathComponent("gap.webm")
+        try await reject(Data(contentsOf: gap), "webm", .invalid)
         for format in RecordingFormat.allCases {
             let source = URL(fileURLWithPath: fixtures).appendingPathComponent("tone." + format.rawValue)
             let bytes = try Data(contentsOf: source)

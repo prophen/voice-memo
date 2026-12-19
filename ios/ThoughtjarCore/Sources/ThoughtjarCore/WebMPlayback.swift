@@ -18,7 +18,7 @@ public enum WebMPlayback {
         let ogg = data.starts(with: "OggS".utf8)
         guard ogg || data.starts(with: [0x1a, 0x45, 0xdf, 0xa3]) else { return data }
         guard data.count <= 15 * 1024 * 1024 else { throw Failure.malformed }
-        var reader = Reader(bytes: Array(data))
+        var reader = Reader(bytes: Array(data), validatingImport: requireWebMHeader)
         if ogg {
             try reader.parseOgg()
         } else {
@@ -30,6 +30,7 @@ public enum WebMPlayback {
 
     private struct Reader {
         let bytes: [UInt8]
+        let validatingImport: Bool
         var track: UInt64?
         var header: [UInt8] = []
         var packets: [Range<Int>] = []
@@ -74,7 +75,8 @@ public enum WebMPlayback {
             guard segments == 1, track != nil, !packets.isEmpty else { throw Failure.unsupported }
         }
         // Unknown lengths are permitted only for Segment and Cluster, as used by MediaRecorder.
-        mutating func elements(_ cursor: inout Int, end: Int, parent: UInt64) throws {
+        mutating func elements(_ cursor: inout Int, end: Int, parent: UInt64, cluster: Int? = nil) throws {
+            var timestamp = cluster
             while cursor < end {
                 try Task.checkCancellation()
                 let start = cursor
@@ -92,6 +94,16 @@ public enum WebMPlayback {
                     guard parent == 0 else { throw Failure.malformed }
                     segments += 1; guard segments == 1 else { throw Failure.unsupported }
                     try elements(&cursor, end: limit, parent: id)
+                case 0x1549a966 where validatingImport:
+                    guard parent == 0x18538067 else { throw Failure.malformed }
+                    try elements(&cursor, end: limit, parent: id)
+                case 0x2ad7b1 where validatingImport:
+                    guard parent == 0x1549a966, try number(payload) == 1_000_000 else { throw Failure.unsupported }
+                    cursor = limit
+                case 0xe7 where validatingImport:
+                    let value = try number(payload)
+                    guard parent == 0x1f43b675, value <= 932_768 else { throw Failure.unsupported }
+                    timestamp = Int(value); cursor = limit
                 case 0x1654ae6b, 0x1f43b675:
                     guard parent == 0x18538067 else { throw Failure.malformed }
                     try elements(&cursor, end: limit, parent: id)
@@ -100,10 +112,10 @@ public enum WebMPlayback {
                     try readTrack(payload); cursor = limit
                 case 0xa0:
                     guard parent == 0x1f43b675 else { throw Failure.malformed }
-                    try elements(&cursor, end: limit, parent: id)
+                    try elements(&cursor, end: limit, parent: id, cluster: timestamp)
                 case 0xa3, 0xa1:
                     guard parent == (id == 0xa3 ? 0x1f43b675 : 0xa0) else { throw Failure.malformed }
-                    try block(payload); cursor = limit
+                    try block(payload, cluster: timestamp); cursor = limit
                 case 0x75a2: // Signed nanoseconds of discard padding (negative=start trim unsupported).
                     guard parent == 0xa0, endTrim == 0, !payload.isEmpty, bytes[payload.lowerBound] & 0x80 == 0 else { throw Failure.unsupported }
                     let nanoseconds = try number(payload)
@@ -140,11 +152,17 @@ public enum WebMPlayback {
                   (1...2).contains(header[9]), header[16] == 0, header[17] == 0, header[18] == 0
             else { throw Failure.unsupported }
         }
-        mutating func block(_ range: Range<Int>) throws {
+        mutating func block(_ range: Range<Int>, cluster: Int?) throws {
             guard endTrim == 0 else { throw Failure.unsupported } // Padding must be on the last block.
             var cursor = range.lowerBound
             let (blockTrack, unknown) = try vint(&cursor, end: range.upperBound)
             guard !unknown, let track, blockTrack == track, range.upperBound - cursor >= 3 else { throw Failure.malformed }
+            if validatingImport {
+                // CAF concatenates packets. Reject gaps/overlaps rather than silently
+                // shortening an import; allow millisecond timestamp rounding.
+                let offset = Int(Int16(bitPattern: UInt16(bytes[cursor]) << 8 | UInt16(bytes[cursor + 1])))
+                guard let cluster, abs((cluster + offset) * 48 - totalFrames) <= 96 else { throw Failure.unsupported }
+            }
             let flags = bytes[cursor + 2]; cursor += 3
             // MediaRecorder writes unlaced blocks. Reject other lacing rather than misreading packets.
             guard flags & 0x06 == 0 else { throw Failure.unsupported }
