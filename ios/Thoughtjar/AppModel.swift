@@ -42,7 +42,7 @@ import ThoughtjarCore
     private(set) var busyReason: String?
     var busy: Bool { busyReason != nil }
     private(set) var isSyncing = false
-    private(set) var syncingRecordingID: UUID?
+    private(set) var recordingProgress = RecordingProgress()
     private var syncRequested = false
     #if DEBUG
     var pauseNextUpload = false {
@@ -157,6 +157,7 @@ import ThoughtjarCore
         #if DEBUG
         syncPaused = false; pauseNextSync = false; pauseNextUpload = false
         #endif
+        recordingProgress = RecordingProgress()
         api?.token = nil; account = nil; recordings = []; message = nil; refreshWarning = nil
     }
     func reloadLocal() {
@@ -270,7 +271,9 @@ import ThoughtjarCore
         guard !busy, !isSyncing, let api else { throw APIError(status: 409, message: "Wait for the current sync to finish.") }
         busyReason = "Retrying memo…"; defer { busyReason = nil; reloadLocal() }
         if let item = recordings.first(where: { $0.id == id }), item.phase == .pending || item.phase == .uploaded {
-            try await syncer?.sync(item, ownerID: item.ownerID, server: server)
+            try await recordingProgress.track(item.id) {
+                try await syncer?.sync(item, ownerID: item.ownerID, server: server)
+            }
             return try await api.memo(id: id)
         }
         return try await api.confirm(id: id)
@@ -313,7 +316,7 @@ import ThoughtjarCore
         reloadLocal()
         guard recordings.contains(where: { $0.phase == .pending || $0.phase == .uploaded || $0.phase == .discarding }) else { return }
         isSyncing = true
-        defer { isSyncing = false; syncingRecordingID = nil; reloadLocal() }
+        defer { isSyncing = false; reloadLocal() }
         message = nil
         do {
             repeat {
@@ -322,12 +325,12 @@ import ThoughtjarCore
                 let pending = recordings.filter { $0.phase == .pending || $0.phase == .uploaded || $0.phase == .discarding }
                 for item in pending {
                     guard self.account?.id == account.id else { return }
-                    syncingRecordingID = item.id
-                    if item.phase == .discarding { try await finishDiscard(id: item.id) }
-                    else { try await syncer.sync(item, ownerID: account.id, server: server) }
+                    try await recordingProgress.track(item.id) {
+                        if item.phase == .discarding { try await finishDiscard(id: item.id) }
+                        else { try await syncer.sync(item, ownerID: account.id, server: server) }
+                    }
                     reloadLocal()
                 }
-                syncingRecordingID = nil
                 try await loadLibrary()
             } while syncRequested
         } catch {

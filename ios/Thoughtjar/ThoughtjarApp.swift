@@ -52,6 +52,29 @@ private struct ThoughtJar: View {
     }
 }
 
+private struct RecordingMeter: View {
+    let recorder: Recorder
+
+    var body: some View {
+        let feedback = recorder.feedback
+        VStack(alignment: .leading, spacing: 8) {
+            ProgressView(value: feedback.level) {
+                Text("Microphone level").font(.caption)
+            }
+            .tint(JarStyle.link)
+            .accessibilityValue(feedback.level.formatted(.percent.precision(.fractionLength(0))))
+            if let seconds = feedback.finalSeconds {
+                Label("Auto-save in \(seconds / 60):\(seconds % 60, specifier: "%02d")", systemImage: "timer")
+                    .monospacedDigit()
+            }
+            if feedback.isQuiet {
+                Label("Very little sound. Move closer to the microphone or check that it isn’t muted.", systemImage: "exclamationmark.triangle")
+            }
+        }
+        .font(.subheadline)
+    }
+}
+
 private enum AppAppearance: String, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
@@ -247,6 +270,7 @@ struct ContentView: View {
                     Label(recorder.activeMicrophone ?? "Checking input…", systemImage: "mic.fill")
                         .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted)
                         .accessibilityLabel("Microphone: \(recorder.activeMicrophone ?? "Checking input")")
+                    RecordingMeter(recorder: recorder)
                 }
             }
             if control.enabled {
@@ -309,7 +333,7 @@ struct ContentView: View {
                         ForEach(model.recordings) { item in
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(item.createdAt, format: .dateTime.year().month(.abbreviated).day().hour().minute().second()).font(.subheadline.weight(.semibold))
-                                Text(item.id == model.syncingRecordingID ? "Saved on iPhone · Syncing…" : localStatus(item.phase))
+                                Text(model.recordingProgress.status(item))
                                     .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted)
                                 if let file = model.playbackURL(for: item) {
                                     PlaybackControls(id: item.id, model: model, durationMs: item.durationMs)
@@ -331,8 +355,14 @@ struct ContentView: View {
                         }
                     }.padding(.top, 16)
                 } label: {
-                    Label("On this iPhone (\(model.recordings.count))", systemImage: "iphone")
-                        .font(.headline).foregroundStyle(JarStyle.ink)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("On this iPhone (\(model.recordings.count))", systemImage: "iphone")
+                            .font(.headline).foregroundStyle(JarStyle.ink)
+                        let summary = model.recordingProgress.summary(model.recordings)
+                        if !summary.isEmpty {
+                            Text(summary).font(.subheadline).foregroundStyle(JarStyle.muted)
+                        }
+                    }
                 }.jarCard()
                 Button { Task { await model.sync() } } label: {
                     Label(model.isSyncing ? "Syncing saved recordings…" : "Sync saved recordings", systemImage: "arrow.triangle.2.circlepath").frame(minHeight: 44)
@@ -406,15 +436,6 @@ struct ContentView: View {
     private func notice(_ text: String, icon: String) -> some View {
         Label(text, systemImage: icon).font(JarStyle.body(15, relativeTo: .subheadline)).foregroundStyle(JarStyle.muted).jarCard()
             .accessibilityLabel("Status: \(text)")
-    }
-    private func localStatus(_ phase: LocalRecording.Phase) -> String {
-        switch phase {
-        case .recording: "Interrupted recording — recovery pending"
-        case .discarding: "Discard pending · Retry sync to finish"
-        case .pending: "Saved on device · waiting to upload"
-        case .uploaded: "Audio uploaded · processing pending"
-        case .synced: "Synced · local copy retained"
-        }
     }
     #if DEBUG
     private var debugControls: some View {
