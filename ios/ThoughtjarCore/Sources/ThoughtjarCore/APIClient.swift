@@ -71,10 +71,32 @@ import Foundation
             throw APIError(status: response.statusCode, message: message)
         }
     }
-    public func login(email: String, password: String) async throws -> Session {
-        try await call("login", method: "POST", body: JSONEncoder().encode(["email": email, "password": password]))
+    private func signedOutPost<T: Decodable>(_ path: String, fields: [String: String]) async throws -> T {
+        var request = URLRequest(url: baseURL.appending(path: "api/mobile/v1/" + path))
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(fields)
+        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        try Self.validate(data, response)
+        return try JSONDecoder().decode(T.self, from: data)
     }
-    public func account() async throws -> Account { try await call("session") }
+    func submit(_ request: SignupRequest) async throws {
+        struct Ack: Decodable { let ok: Bool }
+        let result: Ack = try await signedOutPost(request.path, fields: request.fields)
+        guard result.ok else { throw URLError(.badServerResponse) }
+    }
+    public func login(email: String, password: String) async throws -> Session {
+        let result: Session = try await signedOutPost("login", fields: ["email": email, "password": password])
+        guard result.user.verified else { throw Self.unverified }
+        return result
+    }
+    private static let unverified = APIError(status: 403, message: "Verify your email before signing in.")
+    public func account() async throws -> Account {
+        let user: Account = try await call("session")
+        guard user.verified else { throw Self.unverified }
+        return user
+    }
     public func logout() async throws {
         struct OK: Decodable { let ok: Bool }
         let _: OK = try await call("logout", method: "POST")
