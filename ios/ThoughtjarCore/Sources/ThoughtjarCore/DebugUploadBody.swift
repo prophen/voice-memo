@@ -29,8 +29,10 @@ import Foundation
     }
 
     package func observe(sent: Int64) -> Bool {
-        guard phase == .sendingPrefix, sent == Int64(prefixSize), offset == prefixSize else { return false }
+        guard phase == .sendingPrefix, sent > 0, sent <= Int64(offset) else { return false }
         phase = .paused
+        retry?.invalidate()
+        retry = nil
         return true
     }
 
@@ -49,7 +51,7 @@ import Foundation
     }
 
     private func writeAvailable() {
-        guard phase != .closed else { return }
+        guard phase == .sendingPrefix || phase == .resumed else { return }
         let limit = phase == .resumed ? audio.count : prefixSize
         while offset < limit && output.hasSpaceAvailable {
             let written = audio.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
@@ -72,15 +74,21 @@ import Foundation
     }
 }
 
-final class DebugUploadProgress: NSObject, URLSessionTaskDelegate, Sendable {
-    private let report: @MainActor @Sendable (URLSessionTask, Int64) -> Void
-    init(report: @escaping @MainActor @Sendable (URLSessionTask, Int64) -> Void) {
+final class DebugUploadProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var latest: DebugUploadBytes?
+    var snapshot: DebugUploadBytes? { lock.withLock { latest } }
+    private let report: @MainActor @Sendable (URLSessionTask, DebugUploadBytes) -> Void
+    init(report: @escaping @MainActor @Sendable (URLSessionTask, DebugUploadBytes) -> Void) {
         self.report = report
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
                     totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        Task { @MainActor in report(task, totalBytesSent) }
+        let bytes = DebugUploadBytes(sent: totalBytesSent, expected: totalBytesExpectedToSend)
+        // Completion can reach the main actor before the queued UI update.
+        lock.withLock { latest = bytes }
+        Task { @MainActor in report(task, bytes) }
     }
 }
 #endif

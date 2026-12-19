@@ -245,13 +245,15 @@ Turn on Airplane Mode with Wi-Fi off, then tap **Resume sync**. Expect a network
 
 ### Interrupted audio transfer check (Debug only)
 
-1. Start online with an empty sync queue. In **Sync testing · Debug build**, leave **Pause next sync after upload** off and enable **Pause next upload partway through**. Save a short recording. No timing or long recording is needed.
-2. Wait for **Paused during upload** and note the byte counts. Debug supplies only the first half (at most 256 KiB) of the signed PUT and holds the rest until **Resume upload**. The pause requires URLSession to report that prefix sent, not just buffered by the app. This does not prove Storage committed any bytes.
+1. Start online with an empty sync queue (do not delete saved recordings). Under the recorder in **Sync testing · Debug build**, leave **Pause next sync after upload** off and enable **Pause next upload partway through**. Check for **Upload pause armed**, then save a short recording.
+2. Watch the sync stage above the recorder. Wait for **Paused during upload** and note the byte counts. Debug supplies at most half the signed PUT (capped at 256 KiB) and stops writing on the first positive URLSession report within that prefix. Bytes already buffered may still drain; the remainder stays withheld until **Resume upload**. Counts come from URLSession, not proof of storage receipt. An unknown total or absent callback is labeled, never inferred from local writes.
 3. Turn on Airplane Mode and disable Wi-Fi. Tap **Resume upload** if still paused. Wait for a network error before reconnecting (request timeout: 180 seconds). Verify the recording stays on the phone. Reconnect, allow foreground sync or tap **Sync saved recordings**, and verify exactly one memo with complete audio and transcript.
 
 No partial count, an already finished upload, a timeout while still online, or **Cancel test upload** is not a pass. Both debug toggles are one-shot, off by default and excluded from Release. Normal uploads and retries use the original file transfer.
 
-Local check: `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --upload`. This exercises the byte stream with simulated progress and tests retry with a simulated network error. Physical mid-transfer network loss remains unverified; the separate post-upload confirmation check already passed.
+If the pause does not appear, note the stage, failure and last byte report. Ordinary retries leave this evidence visible until rearming, sign-out or restart. A failure during lookup or signing precedes the audio PUT. On the iPhone 12 Pro Max at f772e81, the pause was not seen and no count survived. That build required an exact prefix callback, hid the status inside a disclosure below the library and cleared it on exit. The evidence cannot distinguish those possibilities from an earlier network failure.
+
+Local check: `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --mid-upload` on macOS exercises the byte stream and diagnostics with simulated progress and retries a simulated network failure without running the separate confirmation interruption test. Physical mid-transfer network loss remains **unverified and required before TestFlight**; the previous post-upload check does not count.
 
 ## Next milestones
 

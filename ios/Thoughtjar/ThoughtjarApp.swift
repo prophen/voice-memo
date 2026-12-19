@@ -160,15 +160,27 @@ struct ContentView: View {
                     }
                     #else
                     if model.account == nil { signIn } else {
+                        #if DEBUG
+                        if !model.uploadTest.paused && (model.pauseNextUpload || model.uploadTest.outcome != nil) {
+                            uploadStatus
+                        }
+                        #endif
                         recorderCard
-                        library
                         #if DEBUG
                         debugControls
                         #endif
+                        library
                     }
                     #endif
                 }.padding(16).frame(maxWidth: 720).frame(maxWidth: .infinity)
             }
+            #if DEBUG
+            .safeAreaInset(edge: .top) {
+                if model.uploadTest.paused {
+                    uploadStatus.padding(.horizontal).background(JarStyle.page)
+                }
+            }
+            #endif
             .background(JarStyle.page).foregroundStyle(JarStyle.ink)
             .navigationTitle("Thoughtjar")
             .navigationBarTitleDisplayMode(.inline)
@@ -563,16 +575,39 @@ struct ContentView: View {
             .accessibilityLabel("Status: \(text)")
     }
     #if DEBUG
+    private var uploadStatus: some View {
+        let test = model.uploadTest
+        return VStack(alignment: .leading, spacing: 8) {
+            if test.paused {
+                Label("Paused during upload", systemImage: "pause.circle.fill").font(.headline)
+            } else if model.pauseNextUpload && test.pauseBytes == nil {
+                Label("Upload pause armed", systemImage: "timer").font(.headline)
+            } else {
+                Text("Upload test · Debug").font(.headline)
+            }
+            if let stage = test.stage {
+                Text(stage.rawValue)
+                Text(test.bytes?.description ?? "URLSession: no byte report")
+                    .monospacedDigit()
+                if let pause = test.pauseBytes, !test.paused {
+                    Text("At pause: \(pause.description)").font(.caption).monospacedDigit()
+                }
+            }
+            if test.paused {
+                Text("Turn on Airplane Mode with Wi-Fi off, then resume. Wait for a network error before reconnecting.")
+                    .font(.caption)
+                Button("Resume upload") { model.resumeUpload() }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                Button("Cancel test upload", role: .destructive) { model.cancelPausedUpload() }
+            }
+            if let outcome = test.outcome { Text(outcome).bold() }
+        }.frame(maxWidth: .infinity, alignment: .leading).jarCard()
+    }
+
     private var debugControls: some View {
         DisclosureGroup("Sync testing · Debug build") {
             VStack(alignment: .leading, spacing: 14) {
-                if let progress = model.uploadPauseProgress {
-                    Text(progress)
-                    Text("Turn on Airplane Mode with Wi-Fi off, then resume. Wait for a network error before reconnecting.")
-                        .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(.secondary)
-                    Button("Resume upload") { model.resumeUpload() }
-                    Button("Cancel test upload", role: .destructive) { model.cancelPausedUpload() }
-                } else if model.syncPaused {
+                if model.syncPaused {
                     Text("Paused after upload. Audio is saved; transcript processing has not started.")
                     Text("Turn on Airplane Mode and turn Wi-Fi off, then resume to test recovery.")
                         .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(.secondary)
@@ -580,9 +615,9 @@ struct ContentView: View {
                         .disabled(model.busy || model.isSyncing)
                 } else {
                     Toggle("Pause next upload partway through", isOn: $model.pauseNextUpload)
-                        .disabled(model.isSyncing || model.pauseNextSync)
+                        .disabled(model.busy || model.isSyncing || model.pauseNextSync)
                     Toggle("Pause next sync after upload", isOn: $model.pauseNextSync)
-                        .disabled(model.isSyncing || model.pauseNextUpload)
+                        .disabled(model.busy || model.isSyncing || model.pauseNextUpload)
                     Text("Pauses once before transcript processing. Normal sync resumes after the test.")
                         .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(.secondary)
                 }

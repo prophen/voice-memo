@@ -48,17 +48,20 @@ import ThoughtjarCore
     private var syncRequested = false
     #if DEBUG
     var pauseNextUpload = false {
-        didSet { api?.pauseNextUpload = pauseNextUpload }
+        didSet {
+            api?.pauseNextUpload = pauseNextUpload
+            if pauseNextUpload { uploadTest = DebugUploadDiagnostics() }
+        }
     }
-    private(set) var uploadPauseProgress: String?
+    private(set) var uploadTest = DebugUploadDiagnostics()
     private var pausedUploadTask: URLSessionTask?
     func resumeUpload() {
-        pausedUploadTask = nil; uploadPauseProgress = nil
+        pausedUploadTask = nil; uploadTest.resume()
         api?.resumeDebugUpload()
     }
     func cancelPausedUpload() {
         let task = pausedUploadTask
-        pausedUploadTask = nil; uploadPauseProgress = nil
+        pausedUploadTask = nil; uploadTest.resume()
         task?.cancel()
     }
     var pauseNextSync = false
@@ -110,11 +113,21 @@ import ThoughtjarCore
             api = nil; store = nil; recorder = nil; message = error.localizedDescription
         }
         #if DEBUG
-        api?.uploadPauseChanged = { [weak self] task, sent, total in
+        syncer?.uploadStage = { [weak self] stage in
+            guard let self, self.pauseNextUpload else { return }
+            if stage == .lookup { self.uploadTest = DebugUploadDiagnostics() }
+            self.uploadTest.enter(stage)
+        }
+        api?.uploadProgress = { [weak self] bytes, task in
             guard let self else { task?.cancel(); return }
-            self.pauseNextUpload = false
-            self.pausedUploadTask = task
-            self.uploadPauseProgress = task == nil ? nil : "Paused during upload. URLSession reports: \(sent) of \(total) bytes sent."
+            if let task { self.pausedUploadTask = task }
+            self.uploadTest.report(bytes, didPause: task != nil)
+        }
+        syncer?.syncFinished = { [weak self] error in
+            guard let self, self.pauseNextUpload else { return }
+            self.pausedUploadTask = nil
+            self.uploadTest.finish(error: error)
+            if error != nil || self.api?.pauseNextUpload == false { self.pauseNextUpload = false }
         }
         syncer?.beforeConfirmation = { [weak self] in
             guard let self, self.pauseNextSync else { return }
@@ -175,6 +188,7 @@ import ThoughtjarCore
         #endif
         #if DEBUG
         syncPaused = false; pauseNextSync = false; pauseNextUpload = false
+        uploadTest = DebugUploadDiagnostics()
         #endif
         recordingProgress = RecordingProgress()
         api?.token = nil; account = nil; recordings = []; message = nil; refreshWarning = nil
