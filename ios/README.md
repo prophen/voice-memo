@@ -196,6 +196,14 @@ Discard uses **POST `/api/mobile/v1/memos/:id/discard`**, reusing the owner-scop
 
 **Deployment requirement:** the new discard adapter exists only in this source revision until a separately authorized backend release. Production deployment 227 does not expose it. Against that deployment, discard fails safely with local intent/audio retained; use it live only after the adapter release. Playback, metadata and confirmation use existing production endpoints. No push, deployment, device installation or physical acceptance is claimed for this implementation.
 
+### Offline QA: review a saved recording
+
+From the repository root on a Mac, run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --local-review`. This uses temporary files and a fake transport, not a microphone, audio output, sign-in or network. It checks local file selection, not decoding or audible playback.
+
+1. Under **On this iPhone**, pending and uploaded rows use the existing player and offer **Discard unfinished thought**. Review does not delay automatic upload. Cancel leaves the recording queued as before.
+2. Check that only the selected recording can be discarded. Stale selections, another account/server, interrupted capture, synced and already-discarding rows must not initiate local discard.
+3. The fake connection failure must leave the audio and **Discard pending** marker on reopen. A stale upload must do nothing. Successful retry removes only that row and its file; if processing won, the file stays.
+
 ### Codec outcome and remaining compatibility work
 
 A host AVFoundation probe used the bundled `public/thoughtjar/sample-memo.m4a` and two-second Opus WebM/Ogg derivatives generated locally with ffmpeg. AAC prepared successfully (42.921 seconds) and sought to one second. WebM initialization failed with OSStatus 1954115647. Ogg reported a two-second duration but `prepareToPlay()` returned false. The app checks preparation as well as initialization/play/decode errors and gives recovery guidance; originals are retained. This is macOS evidence, **not** verified iPhone codec support or a test of the user's existing WebM/Ogg library. Real iPhone WebM/Ogg acceptance remains open.

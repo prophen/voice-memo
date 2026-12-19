@@ -101,6 +101,7 @@ public struct LocalRecording: Codable, Identifiable, Equatable, Sendable {
     public let createdAt: Date
     public var durationMs: Int
     public var phase: Phase
+    public var canDiscard: Bool { phase == .pending || phase == .uploaded }
     public var importedFormat: RecordingFormat?
     public var format: RecordingFormat { importedFormat ?? .m4a }
     public init(ownerID: String, server: String) {

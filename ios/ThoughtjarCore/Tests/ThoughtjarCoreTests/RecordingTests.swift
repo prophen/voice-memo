@@ -21,8 +21,10 @@ import ThoughtjarCore
     var interruptUpload = false
     var uploadIDs: [UUID] = []
     var failDiscard = false
+    var discardIDs: [UUID] = []
     var retainRemoteOnDiscard = false
     func discard(id: UUID) async throws {
+        discardIDs.append(id)
         if failDiscard { throw URLError(.networkConnectionLost) }
         if !retainRemoteOnDiscard { remote = nil }
     }
@@ -356,6 +358,62 @@ func memoMetadataAndQuotes() throws {
     let absent = try decoder.decode(Memo.self, from: Data(#"{"id":"missing","createdAt":"today","status":"uploading","durationMs":0,"canRetry":true,"tags":null,"pullQuote":"Not in text","transcript":"Different words"}"#.utf8))
     try check(absent.quoteRange == nil && absent.isUnfinished)
 }
+@MainActor func localReviewChecks() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try RecordingStore(root: root)
+    let api = Transport()
+    let server = "https://example.invalid"
+    var item = LocalRecording(ownerID: "alice", server: server)
+    var sibling = LocalRecording(ownerID: "alice", server: server)
+    sibling.phase = .pending
+    sibling.importedFormat = .mp3
+    let other = LocalRecording(ownerID: "bob", server: server)
+    for recording in [item, sibling, other] {
+        try store.save(recording)
+        try Data(recording.id.uuidString.utf8).write(to: store.audioURL(recording))
+    }
+    for phase in [LocalRecording.Phase.recording, .discarding, .synced, .uploaded, .pending] {
+        item.phase = phase
+        try store.save(item)
+        try check(item.canDiscard == (phase == .pending || phase == .uploaded))
+        let url = store.playbackURL(for: item, ownerID: "alice", server: server)
+        try check(url == (phase == .recording || phase == .discarding ? nil : store.audioURL(item.id)))
+        if !item.canDiscard {
+            do {
+                try await RecordingDiscard.run(id: item.id, ownerID: "alice", server: server, store: store, api: api, localSelection: item)
+                throw CheckFailure("Accepted ineligible recording")
+            } catch let error as APIError { try check(error.status == 409) }
+        }
+    }
+    let reopened = try RecordingStore(root: root)
+    let file = try require(reopened.playbackURL(for: item, ownerID: "alice", server: server))
+    try check(try Data(contentsOf: file) == Data(item.id.uuidString.utf8))
+    for (owner, origin) in [("bob", server), ("alice", "https://other.invalid")] {
+        try check(reopened.playbackURL(for: item, ownerID: owner, server: origin) == nil)
+        do {
+            try await RecordingDiscard.run(id: item.id, ownerID: owner, server: origin, store: reopened, api: api, localSelection: item)
+            throw CheckFailure("Accepted wrong account or server")
+        } catch let error as APIError { try check(error.status == 409) }
+    }
+    var synced = item; synced.phase = .synced
+    try reopened.save(synced)
+    do {
+        try await RecordingDiscard.run(id: item.id, ownerID: "alice", server: server, store: reopened, api: api, localSelection: item)
+        throw CheckFailure("Accepted stale selection")
+    } catch let error as APIError { try check(error.status == 409) }
+    try check(api.discardIDs.isEmpty)
+    try reopened.save(item)
+    try await RecordingDiscard.run(id: item.id, ownerID: "alice", server: server, store: reopened, api: api, localSelection: item)
+    try check(api.discardIDs == [item.id] && !FileManager.default.fileExists(atPath: file.path))
+    for kept in [sibling, other] {
+        try check(try reopened.recordings(ownerID: kept.ownerID, server: server) == [kept])
+        try check(try Data(contentsOf: reopened.audioURL(kept)) == Data(kept.id.uuidString.utf8))
+    }
+    let imported = try require(reopened.playbackURL(for: sibling, ownerID: "alice", server: server))
+    try check(imported.pathExtension == "mp3" && imported == reopened.audioURL(sibling))
+}
+
 @MainActor func discardSurvivesFailureAndCannotResurrect() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -365,12 +423,13 @@ func memoMetadataAndQuotes() throws {
     try store.save(item); try Data("audio".utf8).write(to: store.audioURL(item.id))
     let api = Transport(); api.failDiscard = true
     do {
-        try await RecordingDiscard.run(id: item.id, ownerID: item.ownerID, server: item.server, store: store, api: api)
+        try await RecordingDiscard.run(id: item.id, ownerID: item.ownerID, server: item.server, store: store, api: api, localSelection: item)
         throw CheckFailure("Expected discard failure")
     } catch is URLError { }
     let reopened = try RecordingStore(root: root)
     let marked = try require(reopened.recordings(ownerID: item.ownerID, server: item.server).first)
     try check(marked.phase == .discarding)
+    try check(try Data(contentsOf: reopened.audioURL(item.id)) == Data("audio".utf8))
     try await RecordingSync(store: reopened, api: api).sync(marked, ownerID: item.ownerID, server: item.server)
     try await RecordingSync(store: reopened, api: api).sync(item, ownerID: item.ownerID, server: item.server)
     try check(api.uploaded == 0 && api.confirmations == 0)
@@ -454,6 +513,18 @@ func signInEmailChecks() throws {
 }
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--local-review"] {
+            try await localReviewChecks()
+            print("Passed local playback selection and scoped discard checks.")
+            if CommandLine.arguments.dropFirst() == ["--local-review"] {
+                try await discardSurvivesFailureAndCannotResurrect()
+                try await interruptedUploadRetainsAudioAndRetriesSameMemo()
+                try durableAccountIsolation()
+                try failedStartsLeaveNoInterruptedRecording()
+                print("Passed offline retention, recovery and discard retry checks.")
+                return
+            }
+        }
         if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--recording-progress"] {
             try await recordingProgressChecks()
             if CommandLine.arguments.dropFirst() == ["--recording-progress"] { return }
