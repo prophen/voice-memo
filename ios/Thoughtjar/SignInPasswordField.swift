@@ -8,10 +8,12 @@ struct SignInPasswordField: UIViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, UITextFieldDelegate {
         var parent: SignInPasswordField
+        var updatingVisibility = false
 
         init(_ parent: SignInPasswordField) { self.parent = parent }
 
         @objc func edited(_ field: UITextField) {
+            guard !updatingVisibility else { return }
             let value = field.text ?? ""
             if value != parent.text { parent.text = value }
         }
@@ -56,7 +58,9 @@ struct SignInPasswordField: UIViewRepresentable {
             field.isEnabled = context.environment.isEnabled
         }
         if field.text != text { field.text = text }
+        context.coordinator.updatingVisibility = true
         Self.setVisible(visible, on: field)
+        context.coordinator.updatingVisibility = false
         if focused && !field.isFirstResponder { field.becomeFirstResponder() }
         if !focused && field.isFirstResponder { field.resignFirstResponder() }
     }
@@ -68,10 +72,13 @@ struct SignInPasswordField: UIViewRepresentable {
         field.isSecureTextEntry = !visible
         field.accessibilityValue = visible ? "Visible" : nil
         // UIKit can replace prefilled secure text on the next keystroke.
-        // Reinsert it as an edit in the same responder before restoring the caret.
+        // End the edit with a disposable space so UIKit's last-key preview
+        // never shows a password character. Remove it before the next frame.
         if !visible && field.isFirstResponder && !value.isEmpty {
             field.text = ""
-            field.insertText(value)
+            field.insertText(value + " ")
+            field.deleteBackward()
+            if field.text != value { field.text = value }
         }
         if let selection { field.selectedTextRange = selection }
     }

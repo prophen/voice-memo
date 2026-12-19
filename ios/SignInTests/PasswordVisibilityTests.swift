@@ -24,11 +24,15 @@ final class PasswordVisibilityTests: XCTestCase {
         XCTAssertTrue(field.isFirstResponder)
         SignInPasswordField.setVisible(false, on: field)
         XCTAssertTrue(field.isSecureTextEntry)
+        XCTAssertEqual(field.text, "repeat")
         XCTAssertTrue(field.isFirstResponder)
         field.insertText("z")
         SignInPasswordField.setVisible(true, on: field)
         XCTAssertEqual(field.text, "repeatz")
         field.insertText("!")
         XCTAssertEqual(field.text, "repeatz!")
+        field.insertText("  ")
+        SignInPasswordField.setVisible(false, on: field)
+        XCTAssertEqual(field.text, "repeatz!  ")
     }
 }
