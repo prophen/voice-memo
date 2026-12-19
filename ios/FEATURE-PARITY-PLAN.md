@@ -4,9 +4,9 @@ Roadmap order: memo foundations → typed Ask Pip → speech and rewind → live
 
 Snapshot: December 19, 2026 · [main at 61b929c](https://github.com/prophen/voice-memo/tree/61b929c9e86636ea44856141183f7f334835b18b/ios). **In source** means present in that tree, not deployed, device-accepted or distributed. The phase checklists below describe the original acceptance criteria, not a queue of new implementations. Keep the native jar/firefly design, durable recording and existing [mobile bearer API](https://github.com/prophen/voice-memo/blob/61b929c9e86636ea44856141183f7f334835b18b/src/server/http/mobile.ts) with shared authorization, limits and retry semantics.
 
-## Local acceptance check in progress
+## Next acceptance gate: a physical iPhone
 
-**Memo detail: lose authorization while polling.** [#90](https://github.com/prophen/voice-memo/pull/90) covered a simulated 401, not 403. A separate offline Simulator replay is underway, not yet a pass. It returns 403 on the next detail GET for a processing memo. Check that the [authorization handler](https://github.com/prophen/voice-memo/blob/61b929c9e86636ea44856141183f7f334835b18b/ios/Thoughtjar/AppModel.swift#L305-L310) returns to sign-in, the old memo disappears and no further detail GET occurs over two four-second polling intervals. This checks client behavior, not live revocation. It is separate from playback cleanup in [#94](https://github.com/prophen/voice-memo/pull/94).
+**Interrupt an upload while bytes are still in flight.** Follow the [Debug partial PUT procedure](README.md#interrupted-audio-transfer-check-debug-only) against a matching service. Verify partial progress before disconnecting, local retention after failure and exactly one complete memo after reconnecting. Neither the post-upload pause nor offline discard recovery tests this path.
 
 The recorder jar, original audio export and password toggle are merged. Live Pip still needs real media and session integration (phase 4); the local peers are not a production call.
 
@@ -46,6 +46,7 @@ The recorder jar, original audio export and password toggle are merged. Live Pip
 
 ## Offline Simulator evidence on bb1a3eb
 
+- **Memo polling:** on iPhone 17 Simulator, a mock 403 on the next detail request after 4.06 seconds replaced a processing memo with an empty sign-in form without another tap. No further detail requests occurred during 10.466 seconds of inactivity. This passed for the client only; no live revocation, second account or 401 in this replay.
 - **Files import:** one synthetic WAV chosen through Files survived source removal and app relaunch offline. All 32,044 bytes were unchanged. This does not cover other formats, upload or physical playback.
 - **Filtered library:** one tap on **Load more** appended match 51 while retaining match 01. Mock pages returned 50 then 1; this was not a count of all rows in the UI or a live query.
 
@@ -133,7 +134,7 @@ For each phase: targeted Swift/core or backend tests for the changed behavior, D
 
 Backend adapter phases need a separate synchronized production release using `docs/EDGE-MIGRATION.md` before a native build can use them live. Keep route contract tests for bearer authentication, ownership, browser rejection, payload limits and safe errors. Verify the deployed revision separately; deployment 228 is evidence only for its own source.
 
-Before TestFlight, finish the still-pending physical network loss **during** upload check using the [Debug partial PUT procedure](README.md#interrupted-audio-transfer-check-debug-only); the completed post-upload/pre-confirmation test does not cover it. The [icon](https://github.com/prophen/voice-memo/pull/41) and [build metadata](https://github.com/prophen/voice-memo/pull/33) are in source. Verify the signed distribution archive, unique build number and accessibility on device. Watch, widgets, App Intents, background transfer scheduling and local-copy cleanup are separate native enhancements; they do not block web feature parity.
+Before TestFlight, complete the physical upload check above. The [icon](https://github.com/prophen/voice-memo/pull/41) and [build metadata](https://github.com/prophen/voice-memo/pull/33) are in source. Verify the signed distribution archive, unique build number and accessibility on device. Watch, widgets, App Intents, background transfer scheduling and local-copy cleanup are separate native enhancements; they do not block web feature parity.
 
 ## Source map
 
