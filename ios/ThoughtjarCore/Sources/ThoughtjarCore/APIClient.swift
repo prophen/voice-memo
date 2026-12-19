@@ -318,11 +318,19 @@ import Foundation
         try Self.validate(Data(), response)
         let limit = 15 * 1024 * 1024
         guard response.expectedContentLength <= limit else { throw APIError(status: 413, message: "Audio exceeds the 15 MB playback limit.") }
-        var data = Data()
-        for try await byte in bytes {
+        // A stalled body may never deliver another byte to check cancellation.
+        let transfer = bytes.task
+        let data = try await withTaskCancellationHandler {
+            var data = Data()
+            for try await byte in bytes {
+                try Task.checkCancellation()
+                guard data.count < limit else { throw APIError(status: 413, message: "Audio exceeds the 15 MB playback limit.") }
+                data.append(byte)
+            }
             try Task.checkCancellation()
-            guard data.count < limit else { throw APIError(status: 413, message: "Audio exceeds the 15 MB playback limit.") }
-            data.append(byte)
+            return data
+        } onCancel: {
+            transfer.cancel()
         }
         guard !data.isEmpty else { throw APIError(status: 0, message: "This audio file is empty.") }
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
