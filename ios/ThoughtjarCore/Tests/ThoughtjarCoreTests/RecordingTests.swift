@@ -280,13 +280,16 @@ func signInEmailChecks() throws {
             print("Passed bearer audio and Pip speech checks.")
             return
         }
+        try await microphoneChecks()
+        try failedStartsLeaveNoInterruptedRecording()
+        print("Passed microphone ownership and recording startup checks.")
+        if CommandLine.arguments.dropFirst() == ["--microphone"] { return }
         try recordControlReadiness()
         print("Passed Record control readiness checks.")
         try signInEmailChecks()
         try memoLibraryStates()
         print("Passed memo library state checks.")
         try await pipChecks()
-        try failedStartsLeaveNoInterruptedRecording()
         try playbackFailureChecks()
         try memoMetadataAndQuotes()
         try await discardSurvivesFailureAndCannotResurrect()
