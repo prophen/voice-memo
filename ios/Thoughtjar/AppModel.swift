@@ -74,6 +74,14 @@ import ThoughtjarCore
     private var syncer: RecordingSync?
     var server: String { api?.baseURL.absoluteString ?? "" }
     init() {
+        #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
+        if OfflineAudioExport.enabled {
+            api = OfflineAudioExport.makeClient()
+            store = nil; recorder = nil
+            account = OfflineAudioExport.account
+            return
+        }
+        #endif
         #if DEBUG && LOCAL_PIP
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [LocalService.self]

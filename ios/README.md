@@ -518,3 +518,15 @@ The question is a local button press; the answering peer sends a fixed sample, n
 **Decision:** keep [stasel/WebRTC M159](https://github.com/stasel/WebRTC/releases/tag/159.0.0) as a candidate only. This upstream milestone build provides native peer connections, data channels and manual audio gating. The download is 46,324,141 bytes across platforms; the arm64 iOS framework executable is 12,507,624 bytes (5,782,457 gzip, not an App Store size estimate). The normal Thoughtjar project links none of it. Before shipping, review upstream updates, redistribution notices and privacy requirements, and measure the thinned app.
 
 **Result:** Xcode 26.6 signed Debug XCTest passed on iPhone 17 Pro Simulator (iOS 26.5); unsigned iOS Release test bundle built. Physical iPhone not tested. With a development team selected, repeat the test on device, confirm no microphone indicator or permission prompt, and repeat after teardown. This does not prove audio, provider interoperability or call UI. Before enabling calls, verify recording exclusion, interruption/route/lock teardown and microphone release on device. A separate mobile bearer endpoint and backend release are required; do not use browser authentication or put provider credentials in the app.
+
+### Offline synced audio export (Debug Simulator only)
+
+Generate the normal Thoughtjar project and install its Debug build on the selected Simulator. From the repository root, with `UDID` set to that Simulator:
+
+```sh
+tone=ios/ThoughtjarCore/Tests/ThoughtjarCoreTests/Fixtures/tone.webm
+SIMCTL_CHILD_THOUGHTJAR_EXPORT_WEBM="$(base64 < "$tone" | tr -d '\n')" \
+  xcrun simctl launch --terminate-running-process "$UDID" app.thoughtjar.ios -offlineAudioExport
+```
+
+Expect **Offline export tone** in the real memo detail screen. The fixture skips Keychain and local storage, intercepts only this session’s requests, and fails unmatched requests locally. Tap **Save original audio to Files** and save to **On My iPhone**. Compare the saved WebM with `cmp "$tone" "$saved"` on the Mac (3,077 bytes, SHA-256 `5782d1607f1bc37cd7724aa9b8215f72bdba397d375b9a4c5ed414d85ab8f708`). Launch without the argument to return to normal behavior.

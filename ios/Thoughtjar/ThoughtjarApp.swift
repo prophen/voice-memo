@@ -26,7 +26,24 @@ import ThoughtjarCore
         }
     }
 
-    private var root: some View {
+    @ViewBuilder private var root: some View {
+        #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
+        if OfflineAudioExport.enabled {
+            if OfflineAudioExport.tone?.isEmpty == false {
+                NavigationStack { MemoView(memo: OfflineAudioExport.memo, model: model) }
+                    .tint(JarStyle.link).font(JarStyle.body())
+            } else {
+                Text("Missing offline export tone. Set THOUGHTJAR_EXPORT_WEBM before launch.")
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+
+    private var content: some View {
         ContentView(model: model).tint(JarStyle.link).font(JarStyle.body())
     }
 }
