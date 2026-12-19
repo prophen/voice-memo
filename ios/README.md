@@ -345,6 +345,9 @@ From the repository root on a Mac, run `swift run --package-path ios/ThoughtjarC
 1. Under **On this iPhone**, pending and uploaded rows use the existing player and offer **Discard unfinished thought**. Review does not delay automatic upload. Cancel leaves the recording queued as before.
 2. Check that only the selected recording can be discarded. Stale selections, another account/server, interrupted capture, synced and already-discarding rows must not initiate local discard.
 3. The fake connection failure must leave the audio and **Discard pending** marker on reopen. A stale upload must do nothing. Successful retry removes only that row and its file; if processing won, the file stays.
+4. In Debug, a separate process pauses a synthetic upload before confirmation, fails discard offline and exits. The check reads the saved intent and audio from disk, retries via a fresh mock transport, verifies the 404 lookup and checks that stale sync cannot re-upload or confirm before or after cleanup.
+
+This checks the core queue, not iOS startup or foreground scheduling. **Physical iPhone check still pending:** pause a disposable memo after upload, go offline, discard and force-quit. Reopen offline and verify **Discard pending**. Reconnect, tap **Resume sync** if still paused, then sync and refresh. Both lists must stay clear of that memo after another launch.
 
 ### Codec outcome and remaining compatibility work
 
