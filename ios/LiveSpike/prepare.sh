@@ -10,3 +10,4 @@ if [[ ! -d WebRTC.xcframework ]]; then
     mv "$tmp/WebRTC.xcframework" .
 fi
 xcodegen generate
+xcodegen generate --spec PeerDemo.yml

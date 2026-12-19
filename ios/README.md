@@ -299,16 +299,21 @@ Run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --pip` fro
 
 ## Live Talk to Pip — local transport experiment (#16)
 
-Run this **separate XCTest project**, not Thoughtjar. From the repo root:
+Run these **separate projects**, not Thoughtjar. PeerDemo has only a Debug configuration. From the repo root:
 
 ```sh
 cd ios/LiveSpike
 ./prepare.sh
-xcodebuild test -scheme LiveSpike -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5'
-xcodebuild build-for-testing -scheme LiveSpike -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+xcodebuild test -project PeerDemo.xcodeproj -scheme PeerDemo -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' -parallel-testing-enabled NO
+xcodebuild test -project LiveSpike.xcodeproj -scheme LiveSpike -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5'
+xcodebuild build-for-testing -project LiveSpike.xcodeproj -scheme LiveSpike -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
 ```
 
-Substitute an installed Simulator if needed. Preparation downloads the pinned binary once and verifies the [publisher's checksum](https://github.com/stasel/WebRTC/blob/159.0.0/Package.swift). The test uses no account, provider, microphone, STUN or TURN service. Two peers gather host ICE candidates and exchange SDP in memory using the web offer and answer shapes. They negotiate disabled audio tracks and exchange synthetic session.started and session.close over oai-events, then close. No SDP is logged by the test.
+Substitute an installed Simulator if needed. Preparation downloads the pinned binary once and verifies the [publisher's checksum](https://github.com/stasel/WebRTC/blob/159.0.0/Package.swift). The test uses no account, provider, microphone, STUN or TURN service. Two peers gather host ICE candidates and exchange SDP in memory using the web offer and answer shapes. They negotiate disabled audio tracks and exchange synthetic JSON session, lookup and caption events over oai-events, then close. The receiving delegate delivers text packets to PipCall on the main thread, scoped to the local session and turn. The test waits for actual delivery of stale packets after interruption, hangup and restart. No SDP is logged by the test.
+
+**Offline screen check:** After preparation, run the PeerDemo scheme in PeerDemo.xcodeproj on an iPhone Simulator. Start call → Listening → Ask about class. Interrupt Pip during “Your class”; the caption should stop advancing and Listening should return. Wait five seconds, then ask again and let the whole sentence arrive. End during another reply. Expect Call ended, no captions, and an empty screen on restart. Leaving the app should also end the call.
+
+The question is a local button press; the answering peer sends a fixed sample, not a memo search. Interrupt is local: the sender can continue, so late words exercise the receiver’s state guards. This does not use the mobile session endpoint, live provider event formats or device audio.
 
 **Decision:** keep [stasel/WebRTC M159](https://github.com/stasel/WebRTC/releases/tag/159.0.0) as a candidate only. This upstream milestone build provides native peer connections, data channels and manual audio gating. The download is 46,324,141 bytes across platforms; the arm64 iOS framework executable is 12,507,624 bytes (5,782,457 gzip, not an App Store size estimate). Thoughtjar links none of it. Before shipping, review upstream updates, redistribution notices and privacy requirements, and measure the thinned app.
 
