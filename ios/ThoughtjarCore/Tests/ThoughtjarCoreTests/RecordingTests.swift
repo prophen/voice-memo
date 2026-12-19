@@ -555,6 +555,10 @@ func signInEmailChecks() throws {
 
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--signup"] {
+            try await signupChecks()
+            if CommandLine.arguments.dropFirst() == ["--signup"] { return }
+        }
         #if DEBUG
         if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--upload"] {
             try debugUploadBodyChecks()

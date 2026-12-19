@@ -9,9 +9,35 @@ An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a sh
 3. From the repository root, run `xcodegen generate --spec ios/project.yml`. Open `ios/Thoughtjar.xcodeproj`.
 4. Select your signing team and, if necessary, a unique bundle identifier. Choose a physical iPhone and run the Thoughtjar scheme. A simulator can exercise screens but cannot prove lock-screen audio or interruption behavior.
 5. The configured server is `https://thoughtjar.app`. The `/api/mobile/v1` endpoints are live in production deployment 227 (source commit `678e10e5f7cad696cab1abaa2d08fb7af653846a`). To use a separate deployed development backend, change `ThoughtjarServerURL` in `project.yml` and regenerate. Only HTTPS origins are accepted; do not put service keys in the app.
-6. Sign in using an existing verified account. Signup, email verification, and password reset currently use the web application.
+6. Sign in using a verified account. **Create an account** and **Verify email** (including resend) require the [mobile signup service](https://github.com/prophen/voice-memo/pull/77) on the configured server. Password reset stays on the web.
 
 Generated Xcode project and Info.plist files are ignored. `project.yml` is the source of truth. Signing team settings are local. The AppIcon asset set uses a single opaque 1024×1024 PNG adapted from `public/icon.png`. Distribution configuration remains release work.
+
+## Signup — offline QA
+
+Contract: [mobile signup at 3703c4f](https://github.com/prophen/voice-memo/commit/3703c4f800a6db57c624698723936dd86a5a78d0).
+From the iPhone PR revision on macOS with Xcode 26 and XcodeGen installed:
+
+```sh
+git rev-parse HEAD
+swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --signup
+xcodegen generate --spec ios/project.yml
+xcodebuild -project ios/Thoughtjar.xcodeproj -scheme Thoughtjar -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+```
+
+The focused check intercepts every request with a local URLProtocol. Expect
+“Passed offline signup, verification, resend and verified sign-in checks.”
+It exercises invalid input, offline and malformed responses, wrong/expired
+codes, throttling, and retry with a leading-zero code. Signup and resend
+must give the same conditional notice. Verification returns to sign-in;
+only a verified login can supply a session. The build does not launch the
+app. Do not use a real account or send email for these checks.
+
+Source walkthrough: **Create an account** → show/hide password → **Create
+account** → **Resend code** or **Verify email** → **Continue to sign in**.
+Check the separate **Verify email** entry for returning users. Confirm that
+only the email carries back to sign-in and the sample and web reset remain
+available. This is not a layout, delivery or device test.
 
 ## First-use sample — offline QA
 
@@ -65,7 +91,21 @@ Every app build sets the bundled `CFBundleVersion` to the current UTC Unix times
 
 ## Native visual design
 
-The recorder, library, memo detail, sign-in, and account sheet now share the web app’s cream/amber palette and violet dark appearance. The jar is drawn in SwiftUI using the proportions and resting waveform from `src/components/mascot.tsx`; the firefly images and licensed Nunito ExtraBold font are bundled from the web assets. Body text uses the native system font. Headings scale with Dynamic Type, content scrolls at larger sizes, and the decorative artwork is hidden from VoiceOver. The jar waveform is decorative, not an audio-level meter.
+The recorder, library, memo detail, sign-in, and account sheet now share the web app’s cream/amber palette and violet dark appearance. The jar is drawn in SwiftUI using the proportions and resting waveform from `src/components/mascot.tsx`; the firefly images and licensed Nunito ExtraBold font are bundled from the web assets. Body text uses the native system font. Headings scale with Dynamic Type, content scrolls at larger sizes, and the decorative artwork is hidden from VoiceOver.
+
+### Recorder jar — offline Mac QA
+
+From the exact commit linked in the recorder jar PR, with Xcode 26 and XcodeGen installed, run from the repository root:
+
+```sh
+git rev-parse HEAD
+swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --microphone
+swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --library
+xcodegen generate --spec ios/project.yml
+xcodebuild -project ios/Thoughtjar.xcodeproj -scheme Thoughtjar -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+```
+
+Expect microphone and library checks to pass and the unsigned build to succeed. No launch, account, service, microphone or device is needed. The synthetic microphone checks cover silence, speech, clipping, invalid input, outward level history and reset. While recording, only the recorder jar replaces weekly fireflies with bars. Reduce Motion keeps those bars static; the separate accessible microphone meter stays live. On stop, including while saving, expect weekly fireflies or the resting logo for an empty week.
 
 **Record** focuses on capture, the elapsed timer, active microphone, and stop/save. **Library** holds memo cards and a collapsible **On this iPhone** section with the original local timestamps, statuses, audio export, and sync action. Account controls are in the top-right account button. Debug sync controls are collapsed below the screen content and remain compiled out of Release. No recorder, storage, authentication, or sync implementation was changed for this design pass.
 
