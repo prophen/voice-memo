@@ -129,11 +129,18 @@ export async function serveMobile(request: Request) {
         await caller.memos.deleteDraft({ id: draft[1]!, draftId: draft[2]! }),
       );
     const memo =
-      /^\/memos\/([^/]+)(\/confirm|\/audio|\/discard|\/reminder)?$/.exec(path);
+      /^\/memos\/([^/]+)(\/confirm|\/audio|\/discard|\/reminder|\/share)?$/.exec(path);
     if (memo) {
       const id = z.string().uuid().parse(memo[1]);
       if (!memo[2] && request.method === "GET")
         return json(await caller.memos.byId({ id }));
+      if (memo[2] === "/share" && request.method === "POST") {
+        const { enabled } = z
+          .object({ enabled: z.boolean() })
+          .strict()
+          .parse(await body(request));
+        return json(await caller.memos.share({ id, enabled }));
+      }
       if (memo[2] === "/reminder" && request.method === "POST")
         return json(await caller.memos.reminder({ id }));
       if (memo[2] === "/discard" && request.method === "POST")
