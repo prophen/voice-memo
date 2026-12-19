@@ -640,3 +640,16 @@ it.each([true, false])(
     }
   },
 );
+
+it("keeps public link changes separate from transcript sends", async () => {
+  const path = `/memos/${memoId}/share`;
+  for (const enabled of [true, false]) {
+    const token = enabled ? crypto.randomUUID() : null;
+    mocks.query
+      .mockResolvedValueOnce([{ status: "ready" }])
+      .mockResolvedValueOnce([{ share_token: token }]);
+    const response = await serveMobile(request(path, "POST", { enabled }));
+    expect(await response.json()).toEqual({ token });
+  }
+  expect(mocks.mail).not.toHaveBeenCalled();
+});
