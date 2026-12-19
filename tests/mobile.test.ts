@@ -28,6 +28,7 @@ vi.mock("~/lib/session", () => ({
   sessionCookie: () => "",
 }));
 import { serveMobile } from "~/server/http/mobile";
+import { DELETE } from "~/app/api/mobile/v1/[...path]/route";
 const user = { id: "alice", email: "alice@example.com", verified: true };
 function request(
   path: string,
@@ -179,6 +180,44 @@ it("never deletes on read, browser, invalid or unauthenticated requests", async 
   expect(mocks.query).not.toHaveBeenCalled();
   expect((await serveMobile(request(path, "POST"))).status).toBe(404);
   expect(mocks.deleteObject).not.toHaveBeenCalled();
+});
+
+it("requires a verified native session to delete a draft", async () => {
+  const path =
+    "/memos/ac8e387f-fb89-4a4e-94e0-12c53658c953/drafts/534356ab-e082-45b3-959f-27da4c402ca2";
+  const remove = (headers = {}) =>
+    DELETE(request(path, "DELETE", undefined, headers));
+  expect(
+    (
+      await remove({
+        authorization: "",
+        cookie: "memo_account=valid.test.token",
+      })
+    ).status,
+  ).toBe(401);
+  expect((await remove({ origin: "https://example.com" })).status).toBe(403);
+  mocks.session
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ ...user, verified: false });
+  expect((await remove()).status).toBe(401);
+  expect((await remove()).status).toBe(403);
+  expect(mocks.query).not.toHaveBeenCalled();
+});
+
+it("rejects malformed draft paths and unsupported methods before querying", async () => {
+  const id = "ac8e387f-fb89-4a4e-94e0-12c53658c953";
+  for (const path of [
+    `/memos/invalid/drafts/${id}`,
+    `/memos/${id}/drafts/invalid`,
+  ])
+    expect((await serveMobile(request(path, "DELETE"))).status).toBe(400);
+  expect(
+    (await serveMobile(request(`/memos/${id}/drafts/${id}`, "POST"))).status,
+  ).toBe(404);
+  expect(
+    (await serveMobile(request(`/memos/${id}/drafts`, "DELETE"))).status,
+  ).toBe(404);
+  expect(mocks.query).not.toHaveBeenCalled();
 });
 
 it("discards unfinished native uploads through owner-scoped cancellation markers", async () => {

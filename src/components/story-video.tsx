@@ -552,7 +552,8 @@ export function StoryVideo({
         ? captionsChecked
           ? "Checked"
           : "Needs a check"
-        : board.captions.length + " lines"
+        : board.captions.length +
+          (board.captions.length === 1 ? " line" : " lines")
       : "After planning",
     export:
       active?.phase === "render"

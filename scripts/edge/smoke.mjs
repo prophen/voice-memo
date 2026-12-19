@@ -543,6 +543,25 @@ try {
   // A newer matching memo owned by someone else must never win the citation.
   db.prepare("UPDATE memos SET owner_id='bob', created_at='2099-01-01T00:00:00Z' WHERE id=?").run(old);
   assert.equal((await dispatch(`/api/mobile/v1/memos/${old}`, { headers: mobileHeaders })).status, 404);
+  const selected = randomUUID(), sibling = randomUUID(), foreign = randomUUID();
+  const now = new Date().toISOString();
+  const addDraft = db.prepare("INSERT INTO memo_actions (id, memo_id, kind, content, created_at) VALUES (?, ?, 'todo', ?, ?)");
+  addDraft.run(selected, nativeID, 'Remove this', now);
+  addDraft.run(sibling, nativeID, 'Keep this', now);
+  addDraft.run(foreign, old, 'Private', now);
+  const deleteDraft = (memoId, draftId) => dispatch(`/api/mobile/v1/memos/${memoId}/drafts/${draftId}`, { method: 'DELETE', headers: mobileHeaders });
+  assert.equal((await deleteDraft(old, foreign)).status, 404);
+  assert.equal((await deleteDraft(nativeID, foreign)).status, 200);
+  assert.equal(db.prepare('SELECT content FROM memo_actions WHERE id=?').get(foreign).content, 'Private');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const removed = await deleteDraft(nativeID, selected);
+    assert.equal(removed.status, 200);
+    assert.deepEqual(await removed.json(), { ok: true });
+    const detail = await (await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders })).json();
+    assert.equal(detail.transcript, transcript);
+    assert.deepEqual(detail.actions.map(action => action.id), [sibling]);
+    assert.equal(detail.actions[0].content, 'Keep this');
+  }
   const mobileAsk = await dispatch('/api/mobile/v1/memos/ask', { method: 'POST', headers: mobileHeaders, body: JSON.stringify({ question: 'What about the demo?', timezone: 'UTC' }) });
   assert.equal(mobileAsk.status, 200);
   const [citation] = (await mobileAsk.json()).sources;

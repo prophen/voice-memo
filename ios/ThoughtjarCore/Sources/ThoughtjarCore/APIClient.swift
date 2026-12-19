@@ -157,6 +157,27 @@ import Foundation
         let result: OK = try await call("memos/\(id.uuidString.lowercased())/delete", method: "POST")
         guard result.ok else { throw URLError(.badServerResponse) }
     }
+    public func deleteDraft(_ draft: SavedDraft, from memo: Memo) async throws -> Memo {
+        guard let memoID = UUID(uuidString: memo.id), let draftID = UUID(uuidString: draft.id),
+              memo.savedDrafts.contains(draft) else {
+            throw APIError(status: 400, message: "Refresh this memo before deleting the draft.")
+        }
+        guard let token, !token.isEmpty else { throw APIError(status: 401, message: "Sign in again.") }
+        let authorization = authorizationID
+        let path = "api/mobile/v1/memos/\(memoID.uuidString.lowercased())/drafts/\(draftID.uuidString.lowercased())"
+        var request = URLRequest(url: baseURL.appending(path: path))
+        request.httpMethod = "DELETE"
+        request.httpShouldHandleCookies = false
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        guard authorization == authorizationID else { throw CancellationError() }
+        try Self.validate(data, response)
+        struct Result: Decodable { let ok: Bool }
+        guard try JSONDecoder().decode(Result.self, from: data).ok else { throw URLError(.badServerResponse) }
+        var updated = memo
+        updated.actions?.removeAll { $0.id == draft.id }
+        return updated
+    }
     public func discard(id: UUID) async throws {
         struct OK: Decodable { let ok: Bool }
         let _: OK = try await call("memos/\(id.uuidString.lowercased())/discard", method: "POST")

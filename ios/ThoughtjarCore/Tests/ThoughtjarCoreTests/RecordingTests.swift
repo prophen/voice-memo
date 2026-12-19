@@ -372,8 +372,14 @@ func signInEmailChecks() throws {
             print("Passed bearer audio and Pip speech checks.")
             return
         }
-        try await memoDeletionChecks()
-        if CommandLine.arguments.dropFirst() == ["--deletion"] { return }
+        if CommandLine.arguments.dropFirst() != ["--drafts"] {
+            try await memoDeletionChecks()
+            if CommandLine.arguments.dropFirst() == ["--deletion"] { return }
+        }
+        try savedDraftChecks()
+        try await draftDeletionChecks()
+        print("Passed saved draft selection, copy and deletion checks.")
+        if CommandLine.arguments.dropFirst() == ["--drafts"] { return }
         try await microphoneChecks()
         try failedStartsLeaveNoInterruptedRecording()
         print("Passed microphone ownership and recording startup checks.")
@@ -386,8 +392,6 @@ func signInEmailChecks() throws {
         try await pipChecks()
         try playbackFailureChecks()
         try memoMetadataAndQuotes()
-        try savedDraftChecks()
-        print("Passed saved draft selection and copy text checks.")
         try await discardSurvivesFailureAndCannotResurrect()
         try await privateAudioContract()
         print("Passed metadata/quote, durable discard/race, and private audio/auth/size checks.")
