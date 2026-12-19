@@ -39,7 +39,7 @@ Each issue includes scope, source references, acceptance criteria and validation
 | Talk to Pip live, captions, mute/end, minimized ongoing conversation, voice visualization | Missing | Phase 4 |
 | Turn into to-do list, X post, blog outline; saved draft selection/copy/delete | Partial | Phase 5: select, copy and confirm deletion of a saved draft in memo detail; generation pending |
 | Suggested calendar reminder, editable title/date, .ics export | Missing | Phase 5 |
-| Create/copy/open/revoke public memo link | Missing | Phase 5; shared content remains summary/quote/transcript, never original audio or drafts |
+| Create/copy/open/revoke public memo link | Implemented in source | Phase 5; preview title, summary, optional quote and full transcript. Share or copy the URL via the system sheet. Requires the mobile share adapter; device verification pending. |
 | Email transcript with optional summary | Missing | Phase 5; explicit send action and duplicate-send protection |
 | Permanent memo/audio/draft/public-link deletion | Missing | Phase 5; reconcile retained local audio so deleted memos cannot be reuploaded |
 | Sign-in, sign-out everywhere, account email | Implemented | Preserve |

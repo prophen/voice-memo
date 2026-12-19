@@ -183,7 +183,7 @@ struct ContentView: View {
         VStack(spacing: 24) {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Sign in").font(JarStyle.heading())
-                Text("Your recordings, transcripts and drafts are private to your account.").font(JarStyle.body(15)).foregroundStyle(JarStyle.muted)
+                Text("Your memos are private by default. Public links share text, never audio or drafts.").font(JarStyle.body(15)).foregroundStyle(JarStyle.muted)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Email").font(.subheadline.weight(.semibold))
                     TextField("you@example.com", text: $email)
@@ -481,6 +481,13 @@ struct MemoView: View {
                         }
                         MemoTags(tags: memo.tags ?? [])
                         if !isPipSource { AskPipButton(model: model) }
+                        if memo.status == "ready", let id = UUID(uuidString: memo.id) {
+                            NavigationLink {
+                                MemoSharingView(id: id, model: model)
+                            } label: {
+                                Label("Public link", systemImage: "link").frame(minHeight: 44)
+                            }
+                        }
                     }
                     if let id = UUID(uuidString: memo.id) {
                         VStack(alignment: .leading, spacing: 8) {
