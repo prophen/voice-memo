@@ -448,6 +448,13 @@ User-confirmed retry/foreground-result acceptance: a second recording was paused
 
 User-confirmed reconciliation after processing retry: after returning home and resuming/running sync, the retried memo remained ready and no duplicate appeared. This completes the tested uploaded-memo retry-and-reconcile flow; separate offline/failure and independently started processing-polling scenarios are not inferred.
 
+**Temporary processing failure (two independent offline checks).** From the repo root:
+
+- On a Mac, run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --processing-recovery`. The fake transport returns a retryable error memo after upload, then a ready memo on the second confirmation. Check for one upload, the same ID on both attempts, one local record, unchanged file bytes after each attempt and cleared queue feedback.
+- Run `npx vitest run tests/mobile.test.ts -t 'temporary summary failure'`. The mobile API uses in-memory SQLite and synthetic audio and model responses. Summary generation fails once after transcription. Retrying confirmation must reuse the transcript and audio key, leave one row and return ready details with the summary.
+
+These checks don't drive SwiftUI or contact live services. On a phone with a controlled one-time service failure, verify **Processing needs attention**, play the original audio, tap **Retry processing**, then check that the same detail shows the summary and transcript and the refreshed library has one playable memo.
+
 User-confirmed offline-discard recovery: a disposable memo paused after upload was discarded while Airplane Mode was on and Wi-Fi off. After restoring internet, **Sync saved recordings** initially did nothing because the Debug after-upload pause was still active. Tapping **Resume sync** released that pause, retried the queued discard, and removed the memo from both lists. This verifies recovery after a network failure in the running app; force-quit/relaunch recovery is not inferred. Future instructions for this Debug scenario must use **Resume sync** before ordinary syncing can run.
 
 ## Local Talk to Pip controls (Debug only)
