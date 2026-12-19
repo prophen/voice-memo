@@ -224,6 +224,34 @@ function completion(value: unknown) {
   return { choices: [{ message: { content: JSON.stringify(value) } }] };
 }
 
+it("suggests a reminder only for a ready memo owned by the caller", async () => {
+  const path = `/memos/${trip.id}/reminder`;
+  const suggest = () => serveMobile(request(path, "POST"));
+  expect((await serveMobile(request(path))).status).toBe(404);
+  expect((await suggest()).status).toBe(404);
+  expect(mocks.query).toHaveBeenCalledWith(
+    expect.stringContaining("owner_id = ?"),
+    [trip.id, user.id],
+  );
+  mocks.query.mockResolvedValueOnce([{ ...trip, status: "processing" }]);
+  expect((await suggest()).status).toBe(412);
+  expect(mocks.complete).not.toHaveBeenCalled();
+
+  const suggestion = { title: "Catch train", description: "Bring ticket" };
+  for (const suggestedTime of ["Friday", "Saturday"]) {
+    mocks.query
+      .mockResolvedValueOnce([{ ...trip, status: "ready" }])
+      .mockResolvedValueOnce([{ operations: 1 }]);
+    mocks.complete.mockResolvedValueOnce(
+      completion({ ...suggestion, suggestedTime }),
+    );
+    expect(await (await suggest()).json()).toEqual({
+      ...suggestion,
+      suggestedTime: suggestedTime === "Friday" ? "Friday" : null,
+    });
+  }
+});
+
 it("requires a verified, native bearer session to ask", async () => {
   for (const [headers, status] of [
     [{ authorization: "", cookie: "memo_account=valid.test.token" }, 401],

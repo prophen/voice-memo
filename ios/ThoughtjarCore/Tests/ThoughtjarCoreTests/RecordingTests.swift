@@ -306,6 +306,7 @@ func signInEmailChecks() throws {
         print("Passed transcript email and retry checks.")
         if CommandLine.arguments.dropFirst() == ["--email"] { return }
         try savedDraftChecks()
+        try reminderChecks()
         try await draftDeletionChecks()
         print("Passed saved draft selection, copy and deletion checks.")
         if CommandLine.arguments.dropFirst() == ["--drafts"] { return }
