@@ -393,10 +393,13 @@ func signInEmailChecks() throws {
             print("Passed bearer audio and Pip speech checks.")
             return
         }
-        if CommandLine.arguments.dropFirst() != ["--drafts"] {
+        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--deletion"] {
             try await memoDeletionChecks()
             if CommandLine.arguments.dropFirst() == ["--deletion"] { return }
         }
+        try await memoSharingChecks()
+        print("Passed public memo preview and sharing checks.")
+        if CommandLine.arguments.dropFirst() == ["--sharing"] { return }
         try savedDraftChecks()
         try reminderChecks()
         try await draftDeletionChecks()

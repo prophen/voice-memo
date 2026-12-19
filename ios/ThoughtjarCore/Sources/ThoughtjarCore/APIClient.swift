@@ -118,6 +118,25 @@ import Foundation
     }
     public func list() async throws -> MemoPage { try await call("memos") }
     public func memo(id: UUID) async throws -> Memo { try await call("memos/\(id.uuidString.lowercased())") }
+    public func setSharing(id: UUID, enabled: Bool) async throws -> URL? {
+        guard let token, !token.isEmpty else { throw APIError(status: 401, message: "Sign in again.") }
+        let authorization = authorizationID
+        let path = "api/mobile/v1/memos/\(id.uuidString.lowercased())/share"
+        var request = URLRequest(url: baseURL.appending(path: path))
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(["enabled": enabled])
+        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        guard authorization == authorizationID else { throw CancellationError() }
+        try Self.validate(data, response)
+        let result = try JSONDecoder().decode([String: String?].self, from: data)
+        guard let shareToken = result["token"], (shareToken != nil) == enabled else {
+            throw URLError(.badServerResponse)
+        }
+        return try publicLink(token: shareToken)
+    }
     public func reminder(id: UUID) async throws -> ReminderSuggestion {
         try await call("memos/\(id.uuidString.lowercased())/reminder", method: "POST")
     }

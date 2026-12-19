@@ -534,12 +534,18 @@ try {
   const nativeUpload = await dispatch('/api/mobile/v1/uploads', { method: 'POST', headers: mobileHeaders, body: JSON.stringify({ memoId: nativeID, contentType: 'audio/mp4', size: 8, durationMs: 1000 }) });
   assert.equal(nativeUpload.status, 200);
   const nativeSigned = await nativeUpload.json();
+  const setSharing = (memoId, enabled) => dispatch(`/api/mobile/v1/memos/${memoId}/share`, {
+    method: 'POST', headers: mobileHeaders, body: JSON.stringify({ enabled }),
+  });
+  assert.equal((await setSharing(nativeID, true)).status, 412);
   await outbound(new Request(nativeSigned.url, { method: 'PUT', body: 'abcdefgh' }));
   const nativeConfirm = await dispatch(`/api/mobile/v1/memos/${nativeID}/confirm`, { method: 'POST', headers: mobileHeaders });
   assert.equal(nativeConfirm.status, 200);
   assert.equal((await nativeConfirm.json()).status, 'ready');
   const nativeDetail = await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders });
-  assert.equal((await nativeDetail.json()).transcript, transcript);
+  const preview = await nativeDetail.json();
+  assert.equal(preview.transcript, transcript);
+  assert.equal(preview.shareToken, null);
   // A newer matching memo owned by someone else must never win the citation.
   db.prepare("UPDATE memos SET owner_id='bob', created_at='2099-01-01T00:00:00Z' WHERE id=?").run(old);
   assert.equal((await dispatch(`/api/mobile/v1/memos/${old}`, { headers: mobileHeaders })).status, 404);
@@ -549,6 +555,28 @@ try {
   addDraft.run(selected, nativeID, 'Remove this', now);
   addDraft.run(sibling, nativeID, 'Keep this', now);
   addDraft.run(foreign, old, 'Private', now);
+  assert.equal((await setSharing(old, true)).status, 404);
+  assert.equal((await setSharing(nativeID, 'false')).status, 400);
+  const publicToken = (await (await setSharing(nativeID, true)).json()).token;
+  const publicPath = '/share/' + publicToken;
+  assert.equal((await dispatch(publicPath)).status, 200);
+  assert.deepEqual((await rpc('memos.shared', { token: publicToken }, false, false)).data, {
+    title: preview.title, summary: preview.summary, pull_quote: preview.pullQuote, transcript,
+  });
+  assert.deepEqual(await (await setSharing(nativeID, true)).json(), { token: publicToken });
+  const readToken = async () => (await (await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders })).json()).shareToken;
+  assert.equal(await readToken(), publicToken);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.deepEqual(await (await setSharing(nativeID, false)).json(), { token: null });
+    assert.equal(await readToken(), null);
+    assert.equal((await dispatch(publicPath)).status, 404);
+    assert.equal((await rpc('memos.shared', { token: publicToken }, false, false)).status, 404);
+  }
+  const replacement = (await (await setSharing(nativeID, true)).json()).token;
+  assert.notEqual(replacement, publicToken);
+  assert.equal((await dispatch('/share/' + replacement)).status, 200);
+  assert.equal((await dispatch(publicPath)).status, 404);
+  assert.equal((await setSharing(nativeID, false)).status, 200);
   const deleteDraft = (memoId, draftId) => dispatch(`/api/mobile/v1/memos/${memoId}/drafts/${draftId}`, { method: 'DELETE', headers: mobileHeaders });
   assert.equal((await deleteDraft(old, foreign)).status, 404);
   assert.equal((await deleteDraft(nativeID, foreign)).status, 200);
