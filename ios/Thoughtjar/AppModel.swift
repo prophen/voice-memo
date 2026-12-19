@@ -474,7 +474,7 @@ import ThoughtjarCore
         togglePlayback(.sample, local: nil, text: nil, api: nil, owner: nil) { _ in }
     }
     private func togglePlayback(_ selection: Item, local: URL?, text: String?, api: APIClient?, owner: String?, onFailure: @escaping (Error) -> Void) {
-        guard !load.blocked else { return }
+        guard !load.blocked, !MicrophoneCoordinator.shared.pipCallActive else { return }
         if item == selection, let player {
             if playing { pause() } else { start(player) }
             return
@@ -534,7 +534,7 @@ import ThoughtjarCore
         }
     }
     private func start(_ audio: AVAudioPlayer) {
-        guard !load.blocked else { return }
+        guard !load.blocked, !MicrophoneCoordinator.shared.pipCallActive else { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio)

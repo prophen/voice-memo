@@ -40,6 +40,8 @@ final class LocalLifecycleTests: XCTestCase {
         call.toggleMute()
         XCTAssertTrue(peer.microphone.isEnabled)
         live.setMinimized(true)
+        model.playback.toggleSample()
+        XCTAssertNil(model.playback.item)
         XCTAssertTrue(model.audioBlocked)
         call.toggleMute()
         XCTAssertFalse(peer.microphone.isEnabled)

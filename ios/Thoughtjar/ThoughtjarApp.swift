@@ -294,7 +294,7 @@ struct ContentView: View {
             showSample = true
         } label: {
             Label("Explore a sample memo", systemImage: "waveform").frame(minHeight: 44)
-        }.disabled(accountLocked)
+        }.disabled(accountLocked || model.callActive)
     }
 
     private var passwordField: some View {
