@@ -305,7 +305,35 @@ Run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --pip` fro
 
 Run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --pip` from the repo root. No simulator, WebRTC, provider or account is needed. The checks replay web data-channel JSON and intercept the authenticated mobile Ask Pip request in memory. “When is class?” returns “Saturday.” with the Pottery memo; “Where?” uses that source ID in history and returns “Maple Street.”
 
-`PipLiveConversation` handles one session. Feed UTF-8 events to `receive`, forward `send` data as text frames, and call `end()` on teardown. Raw transcript captions are separate from cited `call.turns`: only Ask Pip can supply an answer and its sources. Checks also cover a correction during lookup, missing transcript, offline and uncited replies, and closure during debounce or lookup. This adapter isn't connected to production calls or the Debug controls.
+`PipLiveConversation` handles one session. Feed UTF-8 events to `receive`, forward `send` data as text frames, and call `end()` on teardown. Raw transcript captions are separate from cited `call.turns`: only Ask Pip can supply an answer and its sources. Checks also cover a correction during lookup, missing transcript, offline and uncited replies, and closure during debounce or lookup. Production calling remains disabled. The local build below connects the adapter to the app.
+
+## Try Talk to Pip inside Thoughtjar (#16)
+
+Opt in by generating the **Debug-only** project below. It includes the existing Thoughtjar target and call screen with a separate bundle ID. The local home screen replaces sign-in and storage with two sample memos; it never loads the Keychain or real recordings. No launch arguments, account, backend or provider required.
+
+```sh
+cd ios
+bash LiveSpike/prepare.sh  # downloads and checksum-verifies the pinned WebRTC framework
+xcodegen generate --spec LocalCall.yml
+open ThoughtjarLocal.xcodeproj
+```
+
+1. Run **Thoughtjar** on an iPhone Simulator. Tap **Talk to Pip → Start call**. Wait for Listening.
+2. Tap **Pottery** to simulate a transcript. Expect Saturday at ten and a Pottery class citation.
+3. Tap **Where?** Expect Maple Studio. Tap the second citation and check the memo; close it. Try **Choir → Where?** for Cedar Hall.
+4. Tap **End** and restart. Expect no history. Dismissal and leaving the active scene also tear down the call.
+
+The two local peers exchange actual SDP through an in-process mobile session fixture. Buttons send synthetic transcript and delegation events over the data channel. The Ask Pip fixture selects a sample by keyword or the previous source ID; the peer echoes commentary as text, never speech. Tracks are disabled. The shared recording lease is real, but the test does not open the microphone. The normal project has no WebRTC dependency or local service. Use the normal project to return to the regular app.
+
+From `ios/`, substitute an installed Simulator if needed:
+
+```sh
+xcodebuild test -project ThoughtjarLocal.xcodeproj -scheme Thoughtjar -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' -parallel-testing-enabled NO
+swift run --package-path ThoughtjarCore ThoughtjarCoreChecks --pip
+swift run --package-path ThoughtjarCore ThoughtjarCoreChecks --microphone
+```
+
+Physical-device gaps: microphone and speaker routing, interruptions, lock behavior and real recorder handoff are unverified. No live service interoperability is claimed.
 
 ## Live Talk to Pip — local transport experiment (#16)
 
@@ -325,6 +353,6 @@ Substitute an installed Simulator if needed. Preparation downloads the pinned bi
 
 The question is a local button press; the answering peer sends a fixed sample, not a memo search. Interrupt is local: the sender can continue, so late words exercise the receiver’s state guards. This does not use the mobile session endpoint, live provider event formats or device audio.
 
-**Decision:** keep [stasel/WebRTC M159](https://github.com/stasel/WebRTC/releases/tag/159.0.0) as a candidate only. This upstream milestone build provides native peer connections, data channels and manual audio gating. The download is 46,324,141 bytes across platforms; the arm64 iOS framework executable is 12,507,624 bytes (5,782,457 gzip, not an App Store size estimate). Thoughtjar links none of it. Before shipping, review upstream updates, redistribution notices and privacy requirements, and measure the thinned app.
+**Decision:** keep [stasel/WebRTC M159](https://github.com/stasel/WebRTC/releases/tag/159.0.0) as a candidate only. This upstream milestone build provides native peer connections, data channels and manual audio gating. The download is 46,324,141 bytes across platforms; the arm64 iOS framework executable is 12,507,624 bytes (5,782,457 gzip, not an App Store size estimate). The normal Thoughtjar project links none of it. Before shipping, review upstream updates, redistribution notices and privacy requirements, and measure the thinned app.
 
 **Result:** Xcode 26.6 signed Debug XCTest passed on iPhone 17 Pro Simulator (iOS 26.5); unsigned iOS Release test bundle built. Physical iPhone not tested. With a development team selected, repeat the test on device, confirm no microphone indicator or permission prompt, and repeat after teardown. This does not prove audio, provider interoperability or call UI. Before enabling calls, verify recording exclusion, interruption/route/lock teardown and microphone release on device. A separate mobile bearer endpoint and backend release are required; do not use browser authentication or put provider credentials in the app.

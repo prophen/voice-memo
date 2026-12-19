@@ -52,6 +52,9 @@ import ThoughtjarCore
     private var syncer: RecordingSync?
     var server: String { api?.baseURL.absoluteString ?? "" }
     init() {
+        #if DEBUG && LOCAL_PIP
+        api = nil; store = nil; recorder = nil
+        #else
         do {
             let configured = Bundle.main.object(forInfoDictionaryKey: "ThoughtjarServerURL") as? String ?? "https://thoughtjar.app"
             guard let url = URL(string: configured) else { throw URLError(.badURL) }
@@ -92,6 +95,7 @@ import ThoughtjarCore
                 account = session.user; api?.token = session.token; reloadLocal()
             }
         } catch { message = error.localizedDescription }
+        #endif
     }
     func login(email: String, password: String) async throws {
         guard let api, !busy, !isSyncing else { return }
