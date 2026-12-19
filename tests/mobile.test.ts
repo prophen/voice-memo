@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   speech: vi.fn(),
+  deleteObject: vi.fn(),
   mail: vi.fn(),
   query: vi.fn(),
   auth: vi.fn(),
@@ -17,7 +19,10 @@ vi.mock("~/server/openai", () => ({
   }),
 }));
 vi.mock("~/server/harakumo", () => ({
-  getHarakumo: () => ({ mail: { send: mocks.mail } }),
+  getHarakumo: () => ({
+    mail: { send: mocks.mail },
+    storage: { deleteObject: mocks.deleteObject },
+  }),
 }));
 vi.mock("~/server/db", () => ({ query: mocks.query }));
 vi.mock("~/server/services/auth", () => ({ authAction: mocks.auth }));
@@ -132,6 +137,105 @@ it("revokes the native token on logout", async () => {
     token: "valid.test.token",
     everywhere: true,
   });
+});
+
+it("leaves all memos intact on session rejection and deletes only the selection on retry", async ({
+  onTestFinished,
+}) => {
+  vi.stubEnv("HARAKUMO_BUCKET_ID", "1");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const id = crypto.randomUUID();
+  const sibling = crypto.randomUUID();
+  const rows = new Set([id, sibling]);
+  const send = () => serveMobile(request(`/memos/${id}/delete`, "POST"));
+  mocks.session.mockResolvedValueOnce(null);
+  mocks.query
+    .mockResolvedValueOnce([])
+    .mockImplementationOnce((sql: string, [selected, owner]: string[]) => {
+      expect(sql).toContain("DELETE FROM memos WHERE id = ? AND owner_id = ?");
+      expect(owner).toBe("alice");
+      if (selected && rows.delete(selected))
+        return [{ audio_key: "disposable.m4a" }];
+      return [];
+    });
+  expect((await send()).status).toBe(401);
+  expect(mocks.query).not.toHaveBeenCalled();
+  expect(mocks.deleteObject).not.toHaveBeenCalled();
+  expect(rows).toEqual(new Set([id, sibling]));
+  expect((await send()).status).toBe(200);
+  expect(rows).toEqual(new Set([sibling]));
+  expect(mocks.deleteObject).toHaveBeenCalledExactlyOnceWith(
+    1,
+    "disposable.m4a",
+  );
+});
+
+it("retries storage cleanup after processing beat a discard", async ({
+  onTestFinished,
+}) => {
+  vi.stubEnv("HARAKUMO_BUCKET_ID", "1");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(readFileSync("migrations/001_initial.sql", "utf8"));
+    db.exec("ALTER TABLE memos ADD COLUMN owner_id TEXT");
+    db.exec(readFileSync("migrations/002_accounts.sql", "utf8"));
+    db.exec(readFileSync("migrations/003_delight.sql", "utf8"));
+    const id = crypto.randomUUID();
+    db.prepare(
+      "INSERT INTO memos(id,owner_id,status,created_at,updated_at,audio_key) VALUES (?, 'alice','processing','now','now','synthetic.m4a')",
+    ).run(id);
+    mocks.query.mockImplementation((sql: string, args: string[]) =>
+      db.prepare(sql).all(...args),
+    );
+    const path = `/memos/${id}`;
+    expect((await serveMobile(request(path + "/discard", "POST"))).status).toBe(
+      200,
+    );
+    db.exec("UPDATE memos SET status = 'ready'");
+    mocks.deleteObject.mockRejectedValueOnce(new Error("offline"));
+    const send = () =>
+      serveMobile(request(path + "/delete", "POST", { ownerId: "bob" }));
+    expect((await send()).status).toBe(502);
+    expect(db.prepare("SELECT id FROM memos").all()).toEqual([]);
+    const retry = await send();
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual({ ok: true });
+    expect(mocks.deleteObject).toHaveBeenCalledTimes(2);
+    expect(mocks.deleteObject).toHaveBeenLastCalledWith(1, "synthetic.m4a");
+    expect(
+      db
+        .prepare("SELECT owner_id, audio_key FROM cancelled_user_uploads")
+        .all(),
+    ).toEqual([{ owner_id: "alice", audio_key: null }]);
+  } finally {
+    mocks.query.mockReset();
+    db.close();
+  }
+});
+
+it("never deletes on read, browser, invalid or unauthenticated requests", async () => {
+  const path = `/memos/${crypto.randomUUID()}/delete`;
+  expect((await serveMobile(request(path))).status).toBe(404);
+  expect(
+    (await serveMobile(request("/memos/invalid/delete", "POST"))).status,
+  ).toBe(400);
+  expect(
+    (
+      await serveMobile(
+        request(path, "POST", undefined, { origin: "https://example.com" }),
+      )
+    ).status,
+  ).toBe(403);
+  mocks.session.mockResolvedValueOnce(null);
+  expect((await serveMobile(request(path, "POST"))).status).toBe(401);
+  expect(mocks.query).not.toHaveBeenCalled();
+  expect((await serveMobile(request(path, "POST"))).status).toBe(404);
+  expect(mocks.deleteObject).not.toHaveBeenCalled();
 });
 
 it("requires a verified native session to delete a draft", async () => {

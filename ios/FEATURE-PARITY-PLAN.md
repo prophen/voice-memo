@@ -41,7 +41,7 @@ Each issue includes scope, source references, acceptance criteria and validation
 | Suggested calendar reminder, editable title/date, .ics export | Implemented in client and adapter | Phase 5: requires backend release and device checks |
 | Create/copy/open/revoke public memo link | Implemented in source | Phase 5; preview title, summary, optional quote and full transcript. Share or copy the URL via the system sheet. Requires the mobile share adapter; device verification pending. |
 | Email transcript with optional summary | Implemented | Explicit Send and same-request retry; requires updated Worker |
-| Permanent memo/audio/draft/public-link deletion | Missing | Phase 5; reconcile retained local audio so deleted memos cannot be reuploaded |
+| Permanent memo/audio/draft/public-link deletion | Implemented | Phase 5; confirmed deletion blocks reupload and keeps failed cleanup available for explicit retry |
 | Sign-in, sign-out everywhere, account email | Implemented | Preserve |
 | Signup, verification/resend, password reset/code, password visibility | Web link only | Phase 7: native forms with same backend rules |
 | Voice preference, recording/upload guidance, privacy policy, sample memo introduction | Partial | Voice preference in phase 3; remaining account/onboarding content in phase 7 |
