@@ -223,15 +223,32 @@ import ThoughtjarCore
         guard !audioBlocked, !isSyncing, let owner = account?.id, let api else { return }
         do {
             try await library.load(filter: filter, more: more) { try await api.list(filter: $0, offset: $1) }
-            if owner == account?.id && !library.failed { refreshWarning = nil }
+            if owner == account?.id && !library.failed {
+                refreshWarning = nil
+                if library.jars.isEmpty || library.timelineFailed { refreshTimeline() }
+            }
         } catch {
             guard owner == account?.id else { return }
             handleAuthorization(error)
             if account != nil { reportRefreshFailure(error) }
         }
     }
+    // A slow or unavailable timeline must not hold up recording, sync or the list.
+    private func refreshTimeline() {
+        guard let api, let owner = account?.id, let token = api.token else { return }
+        Task {
+            guard account?.id == owner, api.token == token else { return }
+            do {
+                try await library.loadTimeline { try await api.timeline() }
+            } catch {
+                guard account?.id == owner, api.token == token else { return }
+                handleAuthorization(error)
+            }
+        }
+    }
     private func loadLibrary() async throws {
         guard let api, let owner = account?.id else { return }
+        refreshTimeline()
         let token = api.token
         let previous = Set(library.memos.filter { $0.status == "ready" }.map(\.id))
         try await library.load(filter: library.filter) { try await api.list(filter: $0, offset: $1) }
@@ -265,6 +282,7 @@ import ThoughtjarCore
     }
     func retry(_ id: UUID) async throws -> Memo {
         guard !busy, !isSyncing, let api else { throw APIError(status: 409, message: "Wait for the current sync to finish.") }
+        defer { refreshTimeline() }
         busyReason = "Retrying memo…"; defer { busyReason = nil; reloadLocal() }
         if let item = recordings.first(where: { $0.id == id }), item.phase == .pending || item.phase == .uploaded {
             try await recordingProgress.track(item.id) {

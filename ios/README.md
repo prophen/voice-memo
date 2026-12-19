@@ -172,7 +172,20 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
   descending, independent of library filters and pagination. Group the UTC
   timestamps into local weeks on device. `unfinished` means retryable
   (uploading, failed, or processing past its lease).
-  Offline check: `npm test -- tests/mobile.test.ts -t timeline`.
+  The recorder shows this week's jar. Tap a library jar to apply that
+  week with the search text, or tap again to remove only the week.
+  Counts cover all timeline entries, not just search matches. Rings mark
+  unfinished memos. Last successful jars stay in memory until account reset;
+  a cold offline start has no timeline. Local-only audio stays separate.
+
+  Offline QA from the repo root: `npm test -- tests/mobile.test.ts -t timeline`
+  and on macOS `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --library`.
+  The synthetic transport pins Los Angeles midnight to March 9 and November 2,
+  2026: Sunday belongs to the previous jar (167/169-hour weeks), Monday
+  to the current one. Checks include ID coordinates, brightness, rings,
+  stale responses, deletion, offline retention and account reset. No login,
+  live service, audio hardware or Simulator needed. These checks don't verify
+  SwiftUI layout, VoiceOver, touch selection or on-device refresh.
 - `GET /memos/:id`: memo details including transcript.
 - `POST /memos/:id/email`: `{ requestId, to, includeSummary }` → `{ ok: true }`. Requires the updated Worker. Retry reuses the original request and may return 429 if already reserved. Check delivery before composing a new email. Offline checks: `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --email` and `npx vitest run tests/mobile.test.ts`.
 - `POST /uploads`: `{ memoId, contentType, size, durationMs }` → presigned PUT URL.

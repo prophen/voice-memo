@@ -49,6 +49,9 @@ public struct MemoDay: Identifiable, Sendable {
     private var offset = 0
     private var unfiltered: (page: MemoPage?, offset: Int)?
     private var request = UUID()
+    private var timelineRequest = UUID()
+    public private(set) var jars: [WeeklyJar] = []
+    public private(set) var timelineFailed = false
 
     public init() {}
     public var memos: [Memo] { page?.memos ?? [] }
@@ -75,6 +78,9 @@ public struct MemoDay: Identifiable, Sendable {
     }
 
     public func reset() {
+        timelineRequest = UUID()
+        jars = []
+        timelineFailed = false
         request = UUID()
         filter = MemoFilter()
         deletedIDs = []
@@ -87,6 +93,7 @@ public struct MemoDay: Identifiable, Sendable {
 
     public func remove(_ id: UUID) {
         deletedIDs.insert(id)
+        excludeDeletedFireflies()
         if page != nil {
             request = UUID()
             loading = false
@@ -99,6 +106,33 @@ public struct MemoDay: Identifiable, Sendable {
         if unfiltered?.page?.memos.contains(where: matches) == true {
             unfiltered?.page?.memos.removeAll(where: matches)
             unfiltered?.offset -= 1
+        }
+    }
+
+    private func excludeDeletedFireflies() {
+        guard !deletedIDs.isEmpty, let current = jars.first?.id else { return }
+        for index in jars.indices {
+            jars[index].fireflies.removeAll { fly in
+                UUID(uuidString: fly.id).map(deletedIDs.contains) == true
+            }
+        }
+        jars.removeAll { $0.id != current && $0.fireflies.isEmpty }
+    }
+
+    public func loadTimeline(now: Date = Date(), timeZone: TimeZone = .current,
+                             fetch: @MainActor () async throws -> [TimelineMemo]) async throws {
+        let current = UUID()
+        timelineRequest = current
+        do {
+            let result = try await WeeklyJar.group(fetch(), now: now, timeZone: timeZone)
+            guard current == timelineRequest else { return }
+            jars = result
+            excludeDeletedFireflies()
+            timelineFailed = false
+        } catch {
+            guard current == timelineRequest else { return }
+            timelineFailed = true
+            throw error
         }
     }
 

@@ -7,6 +7,21 @@ private final class LibraryProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
     override func startLoading() {
         let url = request.url!
+        if request.httpMethod == "GET", url.path == "/api/mobile/v1/memos/timeline",
+           url.query == nil, request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic" {
+            let json = """
+            [
+              {"id":"ready","createdAt":"2026-03-09T07:00:00.000Z","unfinished":false},
+              {"id":"00000000-0000-4000-8000-000000000001","createdAt":"2026-03-09T06:59:59.999Z","unfinished":true},
+              {"id":"old","createdAt":"2026-02-10T12:00:00Z","unfinished":false}
+            ]
+            """
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(json.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         guard request.httpMethod == "GET", url.path == "/api/mobile/v1/memos",
               request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic",
@@ -60,6 +75,7 @@ private func libraryPage(_ ids: Range<Int>, more: Bool) throws -> MemoPage {
     try check(empty.memos.isEmpty && match.memos.first?.id == "match")
 
     let library = MemoLibrary()
+    try await weeklyJarChecks(api: api, zone: zone, spring: spring, fall: try require(fall.week))
     let composed = MemoFilter(search: "café")
     let decomposed = MemoFilter(search: "cafe\u{301}")
     try await library.load(filter: composed) { _, _ in match }
@@ -135,4 +151,57 @@ private func libraryPage(_ ids: Range<Int>, more: Bool) throws -> MemoPage {
     try check(library.memos.map(\.id) == ["match"])
     library.reset()
     try check(library.deletedIDs.isEmpty)
+}
+
+@MainActor private func weeklyJarChecks(api: APIClient, zone: TimeZone, spring: DateInterval, fall: DateInterval) async throws {
+    let library = MemoLibrary()
+    let filter = MemoFilter(search: "notes", weekContaining: spring.start, timeZone: zone)
+    try await library.load(filter: filter) { _, _ in try libraryPage(0..<50, more: true) }
+    let rows = try await api.timeline()
+    try await library.loadTimeline(now: spring.end, timeZone: zone) { rows }
+    try check(library.jars.count == 3 && library.jars[0].id == spring.end && library.jars[1].id == spring.start)
+    try check(library.jars.map(\.unfinishedCount) == [0, 1, 0])
+    let ready = try require(library.jars.first?.fireflies.first)
+    try check(ready.id == "ready" && ready.glow == 1 && library.jars.last?.fireflies.first?.glow == 0.4)
+    try check(ready.x == 0.8374090478755534 && ready.y == 0.815682829823345)
+    try await library.loadTimeline(now: spring.end, timeZone: zone) { rows.reversed() + [rows[0]] }
+    try check(library.jars.first?.fireflies == [ready])
+    let halfway = spring.end.addingTimeInterval(3.5 * 24 * 3600)
+    try await library.loadTimeline(now: halfway, timeZone: zone) { rows }
+    let aged = try require(library.jars.first?.fireflies.first)
+    try check(aged.glow == 0.7 && aged.x == ready.x && aged.y == ready.y)
+    let deleted = try require(UUID(uuidString: rows[1].id))
+    library.remove(deleted)
+    try check(library.jars.count == 2)
+    try await library.loadTimeline(now: spring.end, timeZone: zone) { rows }
+    try check(library.jars.count == 2 && library.jars.last?.fireflies.first?.id == "old")
+    do {
+        try await library.loadTimeline { throw URLError(.notConnectedToInternet) }
+        throw CheckFailure("Expected offline timeline failure")
+    } catch is URLError {}
+    try check(library.timelineFailed && library.jars.first?.fireflies == [ready])
+    try check(library.filter == filter && library.memos.count == 50 && library.hasMore && !library.failed)
+
+    let autumn = try JSONDecoder().decode([TimelineMemo].self, from: Data("""
+    [
+      {"id":"future","createdAt":"2026-12-01T00:00:00Z","unfinished":false},
+      {"id":"monday","createdAt":"2026-11-02T08:00:00Z","unfinished":true},
+      {"id":"sunday","createdAt":"2026-11-02T07:59:59Z","unfinished":false},
+      {"id":"bad","createdAt":"invalid","unfinished":true}
+    ]
+    """.utf8))
+    try await library.loadTimeline {
+        try await library.loadTimeline(now: fall.end, timeZone: zone) { autumn }
+        return rows
+    }
+    try check(!library.timelineFailed && library.jars.map(\.id) == [fall.end, fall.start])
+    try check(library.jars[0].fireflies.map(\.id) == ["monday", "future"])
+    try check(library.jars[1].fireflies.map(\.id) == ["sunday"])
+    try await library.loadTimeline(now: fall.end, timeZone: zone) { [] }
+    try check(library.jars.count == 1 && library.jars.first?.fireflies.isEmpty == true)
+    try await library.loadTimeline {
+        library.reset()
+        return rows
+    }
+    try check(library.jars.isEmpty && !library.timelineFailed)
 }
