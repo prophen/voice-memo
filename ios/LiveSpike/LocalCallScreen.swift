@@ -10,7 +10,7 @@ struct LocalCallEntry: View {
             Text("Ask Pip").font(JarStyle.heading())
             Text("Local practice · Sample memos only. No microphone or spoken audio.")
             Button { showing = true } label: {
-                Label("Talk to Pip", systemImage: "phone.fill")
+                Label("Talk to Pip", systemImage: "phone.fill").foregroundStyle(JarStyle.page)
             }.buttonStyle(.borderedProminent).controlSize(.large)
         }.jarCard()
         .fullScreenCover(isPresented: $showing) { LocalCallScreen() }

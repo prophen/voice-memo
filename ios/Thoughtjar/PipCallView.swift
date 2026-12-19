@@ -118,7 +118,7 @@ struct PipCallView<Controls: View>: View {
                         end
                     } else {
                         Button(call.phase == .ended ? "Start call" : "Retry", action: start)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.borderedProminent).foregroundStyle(JarStyle.page)
                     }
                 }.controlSize(.large)
             }
@@ -128,7 +128,7 @@ struct PipCallView<Controls: View>: View {
     private var end: some View {
         Button(role: .destructive) { finish() } label: {
             Label("End", systemImage: "phone.down.fill")
-        }.buttonStyle(.borderedProminent).tint(.red)
+        }.buttonStyle(.borderedProminent).tint(.red).foregroundStyle(.white)
     }
 }
 
