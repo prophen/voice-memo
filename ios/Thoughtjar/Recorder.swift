@@ -10,6 +10,7 @@ import ThoughtjarCore
     var onSaved: (() -> Void)?
     var onError: ((String) -> Void)?
     private var audio: AVAudioRecorder?
+    private var microphoneLease: MicrophoneCoordinator.Lease?
     private var current: LocalRecording?
     private var recordingInputIDs: Set<String> = []
     private let store: RecordingStore
@@ -32,9 +33,16 @@ import ThoughtjarCore
     }
     func start(ownerID: String, server: String) async throws {
         guard !isRecording, !isFinalizing else { return }
+        microphoneLease = try await MicrophoneCoordinator.shared.start(.memo) {
+            try await beginRecording(ownerID: ownerID, server: server)
+        }
+        updateActiveMicrophone()
+    }
+    private func beginRecording(ownerID: String, server: String) async throws {
         guard await AVAudioApplication.requestRecordPermission() else {
             throw APIError(status: 0, message: "Allow microphone access in Settings to record a thought.")
         }
+        try Task.checkCancellation()
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
         try session.setActive(true)
@@ -53,7 +61,6 @@ import ThoughtjarCore
             }
             recordingInputIDs = Set(session.currentRoute.inputs.map(\.uid))
             current = item; audio = recorder; isRecording = true; startedAt = Date()
-            updateActiveMicrophone()
         } catch {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
             throw error
@@ -84,7 +91,12 @@ import ThoughtjarCore
         activeMicrophone = nil
         recordingInputIDs = []
         audio = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if let microphoneLease {
+            MicrophoneCoordinator.shared.release(microphoneLease) {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
+            self.microphoneLease = nil
+        }
         Task {
             defer { isFinalizing = false }
             do { try await recover(item); isFinalizing = false; onSaved?() }
