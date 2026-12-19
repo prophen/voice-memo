@@ -14,9 +14,10 @@ final class OfflineAudioExport: URLProtocol, @unchecked Sendable {
          "status":"ready","durationMs":1000,"canRetry":false,"audioContentType":"audio/webm"}
         """.utf8)
     static let memo = try! JSONDecoder().decode(Memo.self, from: memoData)
-    static let account = try! JSONDecoder().decode(Account.self, from: Data("""
+    private static let accountData = Data("""
         {"id":"offline-export","email":"fixture@example.invalid","verified":true}
-        """.utf8))
+        """.utf8)
+    static let account = try! JSONDecoder().decode(Account.self, from: accountData)
 
     @MainActor static func makeClient() -> APIClient {
         let config = URLSessionConfiguration.ephemeral
@@ -38,7 +39,16 @@ final class OfflineAudioExport: URLProtocol, @unchecked Sendable {
         }
         let body: Data
         let type: String
-        if url.absoluteString == Self.origin.absoluteString + Self.path {
+        if url.absoluteString == Self.origin.absoluteString + "/api/mobile/v1/session" {
+            body = Self.accountData
+            type = "application/json"
+        } else if url.absoluteString == Self.origin.absoluteString + "/api/mobile/v1/memos" {
+            body = Data(#"{"memos":["#.utf8) + Self.memoData + Data(#"],"hasMore":false}"#.utf8)
+            type = "application/json"
+        } else if url.absoluteString == Self.origin.absoluteString + "/api/mobile/v1/memos/timeline" {
+            body = Data("[]".utf8)
+            type = "application/json"
+        } else if url.absoluteString == Self.origin.absoluteString + Self.path {
             body = Self.memoData
             type = "application/json"
         } else if url.absoluteString == Self.origin.absoluteString + Self.path + "/audio", let tone = Self.tone {
