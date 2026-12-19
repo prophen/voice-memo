@@ -1,6 +1,8 @@
 #if DEBUG && LOCAL_PIP
-import Foundation
+import AVFoundation
+import Combine
 import Observation
+import SwiftUI
 import ThoughtjarCore
 @preconcurrency import WebRTC
 
@@ -14,10 +16,60 @@ import ThoughtjarCore
     private var service: URLSession?
     private var setup: Task<Void, Never>?
     private var timestamp = 0
+    private let notifications: NotificationCenter
+    private var observers = Set<AnyCancellable>()
+    private var attempt: UUID?
+
+    init(notifications: NotificationCenter = .default) {
+        self.notifications = notifications
+    }
+
+    func sceneChanged(_ phase: ScenePhase) {
+        if phase != .active { end() }
+    }
+
+    private func observeAudio() {
+        let id = UUID()
+        attempt = id
+        for name in [AVAudioSession.interruptionNotification, AVAudioSession.routeChangeNotification,
+                     AVAudioSession.mediaServicesWereLostNotification, AVAudioSession.mediaServicesWereResetNotification] {
+            notifications.publisher(for: name).sink { @Sendable [weak self] event in
+                if name == AVAudioSession.interruptionNotification {
+                    guard event.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt ==
+                            AVAudioSession.InterruptionType.began.rawValue else { return }
+                } else if name == AVAudioSession.routeChangeNotification {
+                    guard Self.lostRoute(event) else { return }
+                }
+                Task { @MainActor [weak self] in
+                    guard let self, self.attempt == id else { return }
+                    self.disconnect("Audio interrupted. Start a new call when ready.")
+                }
+            }.store(in: &observers)
+        }
+    }
+
+    private nonisolated static func lostRoute(_ event: Notification) -> Bool {
+        guard let raw = event.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return false }
+        let previous = event.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription
+        let current = AVAudioSession.sharedInstance().currentRoute
+        return lostRoute(reason, previous: previous?.outputs.map(\.portType) ?? [],
+                         current: current.outputs.map(\.portType))
+    }
+
+    nonisolated static func lostRoute(_ reason: AVAudioSession.RouteChangeReason,
+                                      previous: [AVAudioSession.Port], current: [AVAudioSession.Port]) -> Bool {
+        if reason == .noSuitableRouteForCategory { return true }
+        let headsets: Set<AVAudioSession.Port> = [.headphones, .bluetoothHFP, .bluetoothA2DP, .bluetoothLE]
+        // Losing one headset need not expose audio if another has taken over.
+        if !current.isEmpty && current.allSatisfy(headsets.contains) { return false }
+        return reason == .oldDeviceUnavailable || previous.contains(where: headsets.contains)
+    }
 
     func start() {
         guard setup == nil, live == nil else { return }
         failure = nil
+        observeAudio()
         setup = Task {
             do {
                 try Task.checkCancellation()
@@ -97,6 +149,8 @@ import ThoughtjarCore
     }
 
     func end() {
+        attempt = nil
+        observers.removeAll()
         setup?.cancel()
         setup = nil
         live?.end()

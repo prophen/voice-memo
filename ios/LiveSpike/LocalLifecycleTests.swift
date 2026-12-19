@@ -1,7 +1,115 @@
+import AVFoundation
 import XCTest
 import ThoughtjarCore
 
 final class LocalLifecycleTests: XCTestCase {
+    func testHeadsetHandoffAndSpeakerFallback() {
+        for reason in [AVAudioSession.RouteChangeReason.routeConfigurationChange, .oldDeviceUnavailable, .newDeviceAvailable] {
+            XCTAssertFalse(LocalCall.lostRoute(reason, previous: [.bluetoothHFP], current: [.headphones]))
+            XCTAssertTrue(LocalCall.lostRoute(reason, previous: [.bluetoothHFP], current: [.builtInSpeaker]))
+            XCTAssertTrue(LocalCall.lostRoute(reason, previous: [.headphones], current: [.bluetoothLE, .builtInSpeaker]))
+        }
+        XCTAssertFalse(LocalCall.lostRoute(.oldDeviceUnavailable, previous: [], current: [.bluetoothA2DP]))
+        XCTAssertTrue(LocalCall.lostRoute(.oldDeviceUnavailable, previous: [], current: []))
+        XCTAssertTrue(LocalCall.lostRoute(.noSuitableRouteForCategory, previous: [], current: [.headphones]))
+    }
+
+    @MainActor
+    func testInterruptionDuringLookupAndHeadsetLoss() async throws {
+        let center = NotificationCenter()
+        let call = LocalCall(notifications: center)
+        defer { call.end() }
+        func interrupt(_ type: AVAudioSession.InterruptionType) {
+            center.post(name: AVAudioSession.interruptionNotification, object: nil,
+                        userInfo: [AVAudioSessionInterruptionTypeKey: type.rawValue])
+        }
+        func route(_ reason: AVAudioSession.RouteChangeReason) {
+            center.post(name: AVAudioSession.routeChangeNotification, object: nil,
+                        userInfo: [AVAudioSessionRouteChangeReasonKey: reason.rawValue])
+        }
+
+        call.start()
+        try await waitFor { call.live?.call.phase == .listening }
+        let old = try XCTUnwrap(call.live)
+        interrupt(.ended)
+        route(.newDeviceAvailable)
+        route(.categoryChange)
+        call.ask("When is pottery class?")
+        try await waitFor { old.call.phase == .thinking }
+        old.setMinimized(true)
+        interrupt(.began)
+        interrupt(.began)
+        try await waitFor { call.live == nil }
+        XCTAssertNil(old.call.session)
+        XCTAssertTrue(old.captions.isEmpty)
+        XCTAssertNil(LocalService.peers)
+        let interruption = try XCTUnwrap(call.failure)
+
+        let mic = MicrophoneCoordinator.shared
+        let memo = try await mic.start(.memo) {}
+        interrupt(.ended)
+        route(.oldDeviceUnavailable)
+        call.sceneChanged(.background)
+        call.sceneChanged(.active)
+        await Task.yield()
+        XCTAssertNil(call.live)
+        XCTAssertEqual(call.failure, interruption, "Foregrounding must not attempt a new call")
+        var released = false
+        mic.release(memo) { released = true }
+        XCTAssertTrue(released)
+
+        call.start()
+        try await waitFor { call.live?.call.phase == .listening }
+        XCTAssertTrue(old.call.turns.isEmpty)
+        call.live?.toggleMute()
+        route(.noSuitableRouteForCategory)
+        try await waitFor { call.live == nil }
+        XCTAssertNil(LocalService.peers)
+        let next = try await mic.start(.memo) {}
+        defer { mic.release(next) {} }
+        // Outlast the fixture's 900 ms lookup.
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNil(call.live)
+        XCTAssertTrue(old.captions.isEmpty)
+        XCTAssertTrue(old.call.turns.isEmpty)
+    }
+
+    @MainActor
+    func testSceneExitAndRouteDeliveryAcrossRestart() async throws {
+        let center = NotificationCenter()
+        let call = LocalCall(notifications: center)
+        defer { call.end() }
+        call.start()
+        call.sceneChanged(.inactive)
+        call.sceneChanged(.active)
+        await Task.yield()
+        XCTAssertNil(call.live)
+        XCTAssertNil(LocalService.peers)
+
+        call.start()
+        try await waitFor { call.live?.call.phase == .listening }
+        let loss = Notification(name: AVAudioSession.routeChangeNotification, userInfo: [
+            AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.noSuitableRouteForCategory.rawValue
+        ])
+        center.post(loss)
+        let delayed = loss
+        call.sceneChanged(.background)
+        XCTAssertNil(call.live)
+        XCTAssertNil(LocalService.peers)
+        call.sceneChanged(.active)
+        call.start()
+        try await waitFor { call.live?.call.phase == .listening }
+        // A loss delivered now has no creation time or call identity.
+        center.post(delayed)
+        try await waitFor { call.live == nil }
+        XCTAssertNil(LocalService.peers)
+
+        call.start()
+        try await waitFor { call.live?.call.phase == .listening }
+        center.post(name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        try await waitFor { call.live == nil }
+    }
+
     @MainActor
     private func waitFor(_ predicate: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(20)
