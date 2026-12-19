@@ -117,7 +117,7 @@ struct ContentView: View {
     @State private var email = ""
     @State private var password = ""
     @State private var showPassword = false
-    private enum SignInField { case email, password, visiblePassword }
+    private enum SignInField { case email, password }
     @FocusState private var focusedField: SignInField?
     @State private var signInError = ""
     @State private var showingSignInError = false
@@ -267,32 +267,25 @@ struct ContentView: View {
         }.disabled(accountLocked)
     }
 
-    private var passwordFocus: SignInField { showPassword ? .visiblePassword : .password }
-
     private var passwordField: some View {
         HStack(spacing: 4) {
-            Group {
-                if showPassword {
-                    TextField("Password", text: $password)
-                        .accessibilityValue("Visible")
-                        .focused($focusedField, equals: .visiblePassword)
-                } else {
-                    SecureField("Password", text: $password)
-                        .focused($focusedField, equals: .password)
-                }
-            }
+            SignInPasswordField(
+                text: $password,
+                visible: showPassword,
+                focused: Binding(
+                    get: { focusedField == .password },
+                    set: { focused in
+                        if focused { focusedField = .password }
+                        else if focusedField == .password { focusedField = nil }
+                    }
+                ),
+                submit: submitSignIn
+            )
             .privacySensitive()
-            .textContentType(.password)
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .submitLabel(.go)
-            .onSubmit(submitSignIn)
             .padding(.vertical, 14)
 
             Button {
                 showPassword.toggle()
-                if focusedField == .password || focusedField == .visiblePassword {
-                    focusedField = passwordFocus
-                }
             } label: {
                 Image(systemName: showPassword ? "eye.slash" : "eye")
                     .frame(width: 44, height: 44)
@@ -320,7 +313,7 @@ struct ContentView: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .focused($focusedField, equals: .email)
                         .submitLabel(.next)
-                        .onSubmit { focusedField = passwordFocus }
+                        .onSubmit { focusedField = .password }
                         .padding(14).background(JarStyle.page, in: RoundedRectangle(cornerRadius: 8))
                     Text("Password").font(.subheadline.weight(.semibold))
                     passwordField
