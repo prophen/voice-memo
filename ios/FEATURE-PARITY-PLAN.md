@@ -1,14 +1,16 @@
 # Thoughtjar iPhone feature parity plan
 
-Roadmap order: memo foundations → typed Ask Pip → speech and rewind → live Pip → memo tools → capture and library → accounts and onboarding → release verification.
+Feature sequence (not a release checklist): memo foundations → typed Ask Pip → speech and rewind → live Pip → memo tools → capture and library → accounts and onboarding → release verification.
 
-Snapshot: December 19, 2026 · [main at 61b929c](https://github.com/prophen/voice-memo/tree/61b929c9e86636ea44856141183f7f334835b18b/ios). **In source** means present in that tree, not deployed, device-accepted or distributed. The phase checklists below describe the original acceptance criteria, not a queue of new implementations. Keep the native jar/firefly design, durable recording and existing [mobile bearer API](https://github.com/prophen/voice-memo/blob/61b929c9e86636ea44856141183f7f334835b18b/src/server/http/mobile.ts) with shared authorization, limits and retry semantics.
+Snapshot: December 19, 2026 · [main at df030fa](https://github.com/prophen/voice-memo/tree/df030fa2c762f3e205529e5722cffba1d550221b/ios). **In source** means present in that tree, not deployed, device-accepted or distributed. The phase checklists below describe the original acceptance criteria, not a queue of new implementations. Keep the native jar/firefly design, durable recording and existing [mobile bearer API](https://github.com/prophen/voice-memo/blob/df030fa2c762f3e205529e5722cffba1d550221b/src/server/http/mobile.ts) with shared authorization, limits and retry semantics.
 
-## Next acceptance gate: a physical iPhone
+## Development can continue
 
-**Interrupt an upload while bytes are still in flight.** Follow the [Debug partial PUT procedure](README.md#interrupted-audio-transfer-check-debug-only) against a matching service. Verify partial progress before disconnecting, local retention after failure and exactly one complete memo after reconnecting. Neither the post-upload pause nor offline discard recovery tests this path.
+**Next independent milestone: Live Pip media and session integration (phase 4).** Build on the existing WebRTC transport and bearer session adapter. Connect the app’s call lifecycle to media, preserving exclusive microphone ownership and teardown on session changes. Use local peers and mock session responses for regression coverage. Actual iPhone audio routing and calls against an authorized live service require separate verification.
 
-The recorder jar, original audio export and password toggle are merged. Live Pip still needs real media and session integration (phase 4); the local peers are not a production call.
+**In parallel: Debug upload diagnostics.** Investigate why the pause did not appear. Show when armed, the sync stage and URLSession-reported bytes sent versus total. Make the paused state and **Resume upload** prominent on the recorder. Retain the last progress and explain failures before the pause. Keep these controls and diagnostics out of Release. Preserve saved audio and existing retry guarantees.
+
+Neither workstream depends on another manual upload test. Keep automated checks with each change and record local, Simulator, device and live results separately.
 
 ## Merged recovery and session work
 
@@ -34,11 +36,11 @@ The recorder jar, original audio export and password toggle are merged. Live Pip
 | --- | --- | --- |
 | Appearance | Persisted System/Light/Dark | Check sheets, navigation and Dynamic Type on device |
 | [#13](https://github.com/prophen/voice-memo/issues/13) · open | Metadata, quote navigation, local/authenticated playback, seek, processing, retry and discard | See phase 1 for confirmed device paths and gaps |
-| [#14](https://github.com/prophen/voice-memo/issues/14) · closed | Typed library-wide Ask Pip, citations, follow-ups and reset ([#36](https://github.com/prophen/voice-memo/pull/36)) | [Matching Worker and device checks](https://github.com/prophen/voice-memo/blob/61b929c9e86636ea44856141183f7f334835b18b/ios/README.md#L136-L147), including account isolation |
-| [#15](https://github.com/prophen/voice-memo/issues/15) · closed | Marin/Cedar previews, spoken answers and cited Morning Rewind ([#45](https://github.com/prophen/voice-memo/pull/45)) | [Speech/digest service and physical audio checks](https://github.com/prophen/voice-memo/blob/61b929c9e86636ea44856141183f7f334835b18b/ios/README.md#L480-L497) |
-| [#16](https://github.com/prophen/voice-memo/issues/16) · open | Bearer exchange ([#47](https://github.com/prophen/voice-memo/pull/47)), local WebRTC, captions, controls, cited follow-ups and minimized browsing ([#53](https://github.com/prophen/voice-memo/pull/53), [#57](https://github.com/prophen/voice-memo/pull/57)) | [Debug peers use synthetic events and disabled tracks](https://github.com/prophen/voice-memo/blob/61b929c9e86636ea44856141183f7f334835b18b/ios/README.md#L504-L521). Wire the normal app to real media and sessions; verify interruptions, mute, teardown and grounding on hardware with authorized service access. |
+| [#14](https://github.com/prophen/voice-memo/issues/14) · closed | Typed library-wide Ask Pip, citations, follow-ups and reset ([#36](https://github.com/prophen/voice-memo/pull/36)) | [Matching Worker and device checks](https://github.com/prophen/voice-memo/blob/df030fa2c762f3e205529e5722cffba1d550221b/ios/README.md#L136-L147), including account isolation |
+| [#15](https://github.com/prophen/voice-memo/issues/15) · closed | Marin/Cedar previews, spoken answers and cited Morning Rewind ([#45](https://github.com/prophen/voice-memo/pull/45)) | [Speech/digest service and physical audio checks](https://github.com/prophen/voice-memo/blob/df030fa2c762f3e205529e5722cffba1d550221b/ios/README.md#L480-L497) |
+| [#16](https://github.com/prophen/voice-memo/issues/16) · open | Bearer exchange ([#47](https://github.com/prophen/voice-memo/pull/47)), local WebRTC, captions, controls, cited follow-ups and minimized browsing ([#53](https://github.com/prophen/voice-memo/pull/53), [#57](https://github.com/prophen/voice-memo/pull/57)) | [Debug peers use synthetic events and disabled tracks](https://github.com/prophen/voice-memo/blob/df030fa2c762f3e205529e5722cffba1d550221b/ios/README.md#L504-L521). Wire the normal app to real media and sessions; verify interruptions, mute, teardown and grounding on hardware with authorized service access. |
 | Memo tools | Editable .ics reminder [#62](https://github.com/prophen/voice-memo/pull/62), public preview/share/revoke [#63](https://github.com/prophen/voice-memo/pull/63), transcript email [#64](https://github.com/prophen/voice-memo/pull/64), permanent deletion and reupload protection [#65](https://github.com/prophen/voice-memo/pull/65) | Verify calendar handoff, revoked URLs, single delivery and deletion across sync/relaunch |
-| Capture | Durable auto-save, review/export, [Files import and codec limits](https://github.com/prophen/voice-memo/blob/61b929c9e86636ea44856141183f7f334835b18b/ios/README.md#L88-L94) [#66](https://github.com/prophen/voice-memo/pull/66), level/quiet/final-minute feedback [#70](https://github.com/prophen/voice-memo/pull/70), local discard [#71](https://github.com/prophen/voice-memo/pull/71) and sync status [#72](https://github.com/prophen/voice-memo/pull/72) | Check physical audio, import limits, offline recovery and interrupted upload; verify jar reset on Stop |
+| Capture | Durable auto-save, review/export, [Files import and codec limits](https://github.com/prophen/voice-memo/blob/df030fa2c762f3e205529e5722cffba1d550221b/ios/README.md#L88-L94) [#66](https://github.com/prophen/voice-memo/pull/66), level/quiet/final-minute feedback [#70](https://github.com/prophen/voice-memo/pull/70), local discard [#71](https://github.com/prophen/voice-memo/pull/71) and sync status [#72](https://github.com/prophen/voice-memo/pull/72) | Check physical audio, import limits, offline recovery and interrupted upload; verify jar reset on Stop |
 | Library | Search, pagination, day groups and week filters [#67](https://github.com/prophen/voice-memo/pull/67)/[#68](https://github.com/prophen/voice-memo/pull/68); timeline and stable fireflies [#73](https://github.com/prophen/voice-memo/pull/73)/[#74](https://github.com/prophen/voice-memo/pull/74) | Verify live pagination, DST and week selection on device |
 | Onboarding | Bundled sample [#75](https://github.com/prophen/voice-memo/pull/75), recording/upload guidance and privacy links [#76](https://github.com/prophen/voice-memo/pull/76); signup service [#77](https://github.com/prophen/voice-memo/pull/77) and forms with password visibility [#78](https://github.com/prophen/voice-memo/pull/78) | Check first use and accessibility; real verification, resend and sign-in need a matching service and email |
 | Sign-in, sign-out everywhere, account email | Implemented | Preserve |
@@ -60,7 +62,7 @@ Use the revision named in each PR, not the latest branch tip. These checks do no
 
 ## Phase 1 — Complete the memo foundation
 
-[Deployment 228 included discard](https://github.com/prophen/voice-memo/blob/61b929c9e86636ea44856141183f7f334835b18b/ios/README.md#L372-L376). The [device log](https://github.com/prophen/voice-memo/blob/61b929c9e86636ea44856141183f7f334835b18b/ios/README.md#L394-L450) confirms full-quote navigation, local and remote seek, the reported WebM/Opus repair, playback-to-recording handoff, lock/resume, local account switching, online discard and retry reconciliation, and offline discard recovery in the running app. Supported Opus subsets do not imply universal WebM/Ogg playback.
+[Deployment 228 included discard](https://github.com/prophen/voice-memo/blob/df030fa2c762f3e205529e5722cffba1d550221b/ios/README.md#L372-L376). The [device log](https://github.com/prophen/voice-memo/blob/df030fa2c762f3e205529e5722cffba1d550221b/ios/README.md#L394-L450) confirms full-quote navigation, local and remote seek, the reported WebM/Opus repair, playback-to-recording handoff, lock/resume, local account switching, online discard and retry reconciliation, and offline discard recovery in the running app. Supported Opus subsets do not imply universal WebM/Ogg playback.
 
 Merged follow-ups narrow the remaining checks:
 
@@ -96,8 +98,8 @@ Merged follow-ups narrow the remaining checks:
 
 ## Phase 4 — Live Talk to Pip
 
-- First perform a small native transport spike against the existing SDP/WebRTC flow. Choose and document a maintained iOS-compatible dependency and its build footprint before integrating it. Provider credentials remain server-side.
-- Add a bearer-authenticated native live-session adapter reusing existing instructions, model-operation limits, and backend memo lookups. Current browser `/api/live` cannot simply be called with the native session as-is.
+- Reuse the [local WebRTC experiment](https://github.com/prophen/voice-memo/blob/df030fa2c762f3e205529e5722cffba1d550221b/ios/README.md#L545-L558). Verify the dependency and build footprint for the normal app; keep provider credentials server-side.
+- Use the existing mobile bearer session exchange rather than the browser route. Preserve instructions, model-operation limits and authenticated memo lookups.
 - Port the conversation lifecycle: connect, listening/thinking/speaking, live captions, grounded lookup results/citations, user interruption, microphone mute, end, retry, and minimizing/reopening within the app. Voice changes apply after the call ends.
 - Match lookup cancellation and replacement semantics from `src/lib/live-conversation.ts`: a corrected question invalidates the older result; lookup failure cannot produce fabricated memo facts.
 - Give one coordinator ownership of microphone and playback. Never run a memo recording and live call together. Explicitly decide behavior on lock/background, phone calls, headset changes and session expiry; in-app minimization must not imply background-call support.
@@ -134,7 +136,17 @@ For each phase: targeted Swift/core or backend tests for the changed behavior, D
 
 Backend adapter phases need a separate synchronized production release using `docs/EDGE-MIGRATION.md` before a native build can use them live. Keep route contract tests for bearer authentication, ownership, browser rejection, payload limits and safe errors. Verify the deployed revision separately; deployment 228 is evidence only for its own source.
 
-Before TestFlight, complete the physical upload check above. The [icon](https://github.com/prophen/voice-memo/pull/41) and [build metadata](https://github.com/prophen/voice-memo/pull/33) are in source. Verify the signed distribution archive, unique build number and accessibility on device. Watch, widgets, App Intents, background transfer scheduling and local-copy cleanup are separate native enhancements; they do not block web feature parity.
+### Physical mid-upload interruption — open and unverified
+
+**Required before TestFlight, not before independent development.** Only Nikema’s explicit confirmation can mark this check passed.
+
+On an iPhone 12 Pro Max running Debug [f772e81](https://github.com/prophen/voice-memo/commit/f772e81928c3d354aaebdc93f63eb7ca57b723a4), Nikema enabled **Pause next upload partway through** and saved a recording online. **Paused during upload** never appeared. After connectivity was lost, the recording remained on the phone marked **Needs attention**. Sync and library refresh both reported offline errors. The byte count at disconnection is unknown, so this confirms retention, not a mid-transfer interruption or successful recovery.
+
+For a future [physical check](README.md#interrupted-audio-transfer-check-debug-only), capture URLSession progress with `0 < bytes sent < total` before disconnecting. Verify the transfer fails offline, the recording remains intact and retry after reconnect produces exactly one complete memo with audio and transcript. Use an approved non-production setup. Simulated progress does not establish physical recovery. The separate post-upload, pre-confirmation test already passed; do not repeat it or count it toward this requirement.
+
+### Distribution
+
+The [icon](https://github.com/prophen/voice-memo/pull/41) and [build metadata](https://github.com/prophen/voice-memo/pull/33) are in source. Verify the signed distribution archive, unique build number and accessibility on device. Watch, widgets, App Intents, background transfer scheduling and local-copy cleanup are separate native enhancements; they do not block web feature parity.
 
 ## Source map
 
