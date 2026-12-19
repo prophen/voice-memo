@@ -8,7 +8,7 @@ private final class GenerationProtocol: URLProtocol, @unchecked Sendable {
         func insert(_ id: String) -> Bool { lock.withLock { ids.insert(id).inserted } }
     }
     private static let saved = SavedIDs()
-    static let delayed = AsyncStream<GenerationProtocol>.makeStream()
+    static let delayed = AsyncStream<Void>.makeStream()
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -31,7 +31,7 @@ private final class GenerationProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         if url.host == "delayed.invalid" {
-            if case .terminated = Self.delayed.continuation.yield(self) {
+            if case .terminated = Self.delayed.continuation.yield(()) {
                 client?.urlProtocol(self, didFailWithError: CheckFailure("Duplicate POST"))
             }
             Self.delayed.continuation.finish()
@@ -75,17 +75,19 @@ private final class GenerationProtocol: URLProtocol, @unchecked Sendable {
     try check(!decode(source.replacingOccurrences(of: "ready", with: "processing")).canGenerateDraft)
     try check(!decode(source.replacingOccurrences(of: "Synthetic note", with: " ")).canGenerateDraft)
 
-    let delayed = try client("delayed")
+    let delayedSession = URLSession(configuration: config)
+    let delayed = try APIClient(baseURL: URL(string: "https://delayed.invalid")!,
+                                token: "synthetic", session: delayedSession)
     let inFlight = Task {
         defer { GenerationProtocol.delayed.continuation.finish() }
         return try await delayed.generateDraft(.todo, from: memo)
     }
     var requests = GenerationProtocol.delayed.stream.makeAsyncIterator()
-    let request = try require(await requests.next())
+    guard await requests.next() != nil else { throw CheckFailure("Expected delayed POST") }
     do { _ = try await delayed.generateDraft(.todo, from: memo); throw CheckFailure("Expected busy") }
     catch is CancellationError {}
     delayed.token = "another-session"
-    request.client?.urlProtocol(request, didFailWithError: URLError(.timedOut))
+    delayedSession.invalidateAndCancel()
     do { _ = try await inFlight.value; throw CheckFailure("Expected stale failure to be discarded") }
     catch is CancellationError {}
     try check(delayed.draftGeneration.attempt(for: id, kind: .todo) == nil)
