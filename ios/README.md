@@ -91,7 +91,21 @@ Every app build sets the bundled `CFBundleVersion` to the current UTC Unix times
 
 ## Native visual design
 
-The recorder, library, memo detail, sign-in, and account sheet now share the web app’s cream/amber palette and violet dark appearance. The jar is drawn in SwiftUI using the proportions and resting waveform from `src/components/mascot.tsx`; the firefly images and licensed Nunito ExtraBold font are bundled from the web assets. Body text uses the native system font. Headings scale with Dynamic Type, content scrolls at larger sizes, and the decorative artwork is hidden from VoiceOver. The jar waveform is decorative, not an audio-level meter.
+The recorder, library, memo detail, sign-in, and account sheet now share the web app’s cream/amber palette and violet dark appearance. The jar is drawn in SwiftUI using the proportions and resting waveform from `src/components/mascot.tsx`; the firefly images and licensed Nunito ExtraBold font are bundled from the web assets. Body text uses the native system font. Headings scale with Dynamic Type, content scrolls at larger sizes, and the decorative artwork is hidden from VoiceOver.
+
+### Recorder jar — offline Mac QA
+
+From the exact commit linked in the recorder jar PR, with Xcode 26 and XcodeGen installed, run from the repository root:
+
+```sh
+git rev-parse HEAD
+swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --microphone
+swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --library
+xcodegen generate --spec ios/project.yml
+xcodebuild -project ios/Thoughtjar.xcodeproj -scheme Thoughtjar -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+```
+
+Expect microphone and library checks to pass and the unsigned build to succeed. No launch, account, service, microphone or device is needed. The synthetic microphone checks cover silence, speech, clipping, invalid input, outward level history and reset. While recording, only the recorder jar replaces weekly fireflies with bars. Reduce Motion keeps those bars static; the separate accessible microphone meter stays live. On stop, including while saving, expect weekly fireflies or the resting logo for an empty week.
 
 **Record** focuses on capture, the elapsed timer, active microphone, and stop/save. **Library** holds memo cards and a collapsible **On this iPhone** section with the original local timestamps, statuses, audio export, and sync action. Account controls are in the top-right account button. Debug sync controls are collapsed below the screen content and remain compiled out of Release. No recorder, storage, authentication, or sync implementation was changed for this design pass.
 
