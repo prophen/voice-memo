@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreText
+import UniformTypeIdentifiers
 import ThoughtjarCore
 
 @main struct ThoughtjarApp: App {
@@ -75,6 +76,8 @@ struct ContentView: View {
     @State private var signInError = ""
     @State private var showingSignInError = false
     @State private var showAccount = false
+    @State private var choosingAudio = false
+    @State private var importOwner: String?
     private var recording: Bool { model.recorder?.isRecording == true }
     private var accountLocked: Bool { model.busy || model.isSyncing || recording || model.recorder?.isFinalizing == true }
 
@@ -130,6 +133,13 @@ struct ContentView: View {
                         Button { showAccount = true } label: { Image(systemName: "person.crop.circle") }
                             .accessibilityLabel("Account")
                     }
+                }
+            }
+            .fileImporter(isPresented: $choosingAudio, allowedContentTypes: [.audio] + (RecordingFormat.allCases.map(\.rawValue) + ["opus"]).compactMap { UTType(filenameExtension: $0) }) { result in
+                guard let owner = importOwner, owner == model.account?.id else { return }
+                switch result {
+                case .success(let url): Task { await model.importAudio(url, owner: owner) }
+                case .failure(let error): model.message = error.localizedDescription
                 }
             }
             .sheet(isPresented: $showAccount) { accountSheet }
@@ -263,6 +273,14 @@ struct ContentView: View {
             Text("Up to 15 minutes · Saved on your iPhone first")
                 .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted).multilineTextAlignment(.center)
             if !recording {
+                Button {
+                    importOwner = model.account?.id
+                    choosingAudio = true
+                } label: {
+                    Label("Import audio from Files", systemImage: "folder").frame(minHeight: 44)
+                }.disabled(accountLocked)
+                Text("MP3, M4A, WAV or Opus in Ogg/WebM · Up to 15 MB")
+                    .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted)
                 Text("Using a headset? Connect it before you record.")
                     .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted).multilineTextAlignment(.center)
             }
@@ -297,7 +315,7 @@ struct ContentView: View {
                                     PlaybackControls(id: item.id, model: model, durationMs: item.durationMs)
                                     ShareLink(item: file) { Label("Export audio", systemImage: "square.and.arrow.up").font(JarStyle.body(15, relativeTo: .subheadline)).frame(minHeight: 44) }
                                     if item.canDiscard {
-                                        DiscardThoughtButton(recordedAt: item.createdAt) {
+                                        DiscardThoughtButton(savedAt: item.createdAt) {
                                             do { try await model.discard(item.id, localSelection: item) }
                                             catch {
                                                 model.handleAuthorization(error)
@@ -500,7 +518,7 @@ private struct MemoMetadata: View {
 }
 
 private struct DiscardThoughtButton: View {
-    var recordedAt: Date? = nil
+    var savedAt: Date? = nil
     let discard: @MainActor () async -> Void
     @State private var confirming = false
 
@@ -510,8 +528,8 @@ private struct DiscardThoughtButton: View {
                 Button("Discard thought", role: .destructive) { Task { await discard() } }
                 Button("Cancel", role: .cancel) { }
             } message: {
-                if let recordedAt {
-                    Text("Recorded \(recordedAt.formatted(date: .abbreviated, time: .standard)). If offline, removal will finish when sync resumes.")
+                if let savedAt {
+                    Text("Saved \(savedAt.formatted(date: .abbreviated, time: .standard)). If offline, removal will finish when sync resumes.")
                 }
             }
     }

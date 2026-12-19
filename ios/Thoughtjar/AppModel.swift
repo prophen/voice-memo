@@ -167,6 +167,27 @@ import ThoughtjarCore
         }
         catch { message = "Could not read saved recordings: \(error.localizedDescription)" }
     }
+    func importAudio(_ url: URL, owner: String) async {
+        guard account?.id == owner, let store else { return }
+        guard !audioBlocked, !isSyncing else {
+            message = "Wait for recording or syncing to finish, then choose the file again."
+            return
+        }
+        busyReason = "Checking audio…"
+        do {
+            defer { busyReason = nil }
+            let audio = try await AudioImport.read(url)
+            try Task.checkCancellation()
+            guard account?.id == owner else { return }
+            try store.saveImport(audio, ownerID: owner, server: server)
+            message = nil
+            reloadLocal()
+        } catch {
+            message = error.localizedDescription
+            return
+        }
+        await sync()
+    }
     func startRecording() async {
         guard let account, let recorder, !busy else { return }
         playback.stop(); playback.blocked = true
@@ -407,7 +428,8 @@ import ThoughtjarCore
                     try Task.checkCancellation()
                     audio = try AVAudioPlayer(data: data)
                 case .memo(let id):
-                    if let local, FileManager.default.fileExists(atPath: local.path) {
+                    let saved = local.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+                    if let local = saved, !["webm", "ogg"].contains(local.pathExtension) {
                         audio = try AVAudioPlayer(contentsOf: local)
                         break
                     }
@@ -415,7 +437,9 @@ import ThoughtjarCore
                     let data: Data
                     if cacheKey == key, let cached { data = cached }
                     else {
-                        let original = try await api.audio(id: id)
+                        let original: Data
+                        if let saved { original = try Data(contentsOf: saved) }
+                        else { original = try await api.audio(id: id) }
                         let conversion = Task.detached(priority: .userInitiated) { try WebMPlayback.prepare(original) }
                         data = try await withTaskCancellationHandler {
                             try await conversion.value

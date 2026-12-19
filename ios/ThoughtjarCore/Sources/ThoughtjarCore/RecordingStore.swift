@@ -14,7 +14,24 @@ import Foundation
     public func playbackURL(for item: LocalRecording, ownerID: String, server: String) -> URL? {
         guard item.ownerID == ownerID, item.server == server,
               item.phase != .recording, item.phase != .discarding else { return nil }
-        return audioURL(item.id)
+        return audioURL(item)
+    }
+    public func audioURL(_ item: LocalRecording) -> URL {
+        root.appendingPathComponent(item.id.uuidString).appendingPathExtension(item.format.rawValue)
+    }
+    @discardableResult public func saveImport(_ audio: AudioImport, ownerID: String, server: String) throws -> LocalRecording {
+        var item = LocalRecording(ownerID: ownerID, server: server)
+        item.importedFormat = audio.format
+        item.durationMs = audio.durationMs
+        item.phase = .pending
+        let file = audioURL(item)
+        try audio.original.write(to: file, options: .atomic)
+        do { try save(item) }
+        catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
+        return item
     }
     public func save(_ recording: LocalRecording) throws {
         let data = try JSONEncoder().encode(recording)
@@ -24,7 +41,7 @@ import Foundation
         let item = LocalRecording(ownerID: ownerID, server: server)
         try save(item) // Persist ownership before opening the microphone.
         do {
-            return (item, try start(audioURL(item.id)))
+            return (item, try start(audioURL(item)))
         } catch {
             try remove(item)
             throw error
@@ -32,7 +49,7 @@ import Foundation
     }
     public func remove(_ item: LocalRecording) throws {
         // Remove audio first: a failed cleanup leaves a durable discarding marker.
-        let audio = audioURL(item.id)
+        let audio = audioURL(item)
         if FileManager.default.fileExists(atPath: audio.path) { try FileManager.default.removeItem(at: audio) }
         try FileManager.default.removeItem(at: root.appendingPathComponent(item.id.uuidString).appendingPathExtension("json"))
     }
@@ -83,13 +100,13 @@ public struct DebugSyncPause: Error { public init() {} }
             item.phase = .synced; try store.save(item); return
         }
         if remote == nil || (remote?.status == "uploading" && item.phase != .uploaded) {
-            let file = store.audioURL(item.id)
+            let file = store.audioURL(item)
             let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            guard size > 0, size <= 15 * 1024 * 1024, (1...900_000).contains(item.durationMs) else {
+            guard size > 0, size <= AudioImport.maxBytes, (1...AudioImport.maxDurationMs).contains(item.durationMs) else {
                 throw APIError(status: 400, message: "Recording must contain audio and be no longer than 15 minutes or 15 MB.")
             }
             let upload = try await api.presign(item, size: size)
-            try await api.upload(file: file, to: upload.url)
+            try await api.upload(file: file, format: item.format, to: upload.url)
             item.phase = .uploaded; try store.save(item)
         }
         #if DEBUG

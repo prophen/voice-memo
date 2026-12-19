@@ -1,7 +1,7 @@
 import Foundation
 import ThoughtjarCore
 
-@MainActor private final class Transport: MemoTransport, MemoDiscardTransport, MemoDeleteTransport {
+@MainActor final class Transport: MemoTransport, MemoDiscardTransport, MemoDeleteTransport {
     var deletionIDs: [UUID] = []
     enum DeletionFailure { case rejected, lostResponse }
     var deletionFailure: DeletionFailure?
@@ -15,6 +15,7 @@ import ThoughtjarCore
     }
     var remote: Memo?
     var uploaded = 0
+    var uploadedFormat: RecordingFormat?
     var confirmations = 0
     var loseConfirmation = false
     var interruptUpload = false
@@ -34,7 +35,8 @@ import ThoughtjarCore
         uploadIDs.append(recording.id)
         return try JSONDecoder().decode(Upload.self, from: Data("{\"memoId\":\"\(recording.id.uuidString)\",\"url\":\"https://storage.example/upload\"}".utf8))
     }
-    func upload(file: URL, to: URL) async throws {
+    func upload(file: URL, format: RecordingFormat, to: URL) async throws {
+        uploadedFormat = format
         uploaded += 1
         if interruptUpload { throw URLError(.networkConnectionLost) }
     }
@@ -300,10 +302,11 @@ func memoMetadataAndQuotes() throws {
     var item = LocalRecording(ownerID: "alice", server: server)
     var sibling = LocalRecording(ownerID: "alice", server: server)
     sibling.phase = .pending
+    sibling.importedFormat = .mp3
     let other = LocalRecording(ownerID: "bob", server: server)
     for recording in [item, sibling, other] {
         try store.save(recording)
-        try Data(recording.id.uuidString.utf8).write(to: store.audioURL(recording.id))
+        try Data(recording.id.uuidString.utf8).write(to: store.audioURL(recording))
     }
     for phase in [LocalRecording.Phase.recording, .discarding, .synced, .uploaded, .pending] {
         item.phase = phase
@@ -340,8 +343,10 @@ func memoMetadataAndQuotes() throws {
     try check(api.discardIDs == [item.id] && !FileManager.default.fileExists(atPath: file.path))
     for kept in [sibling, other] {
         try check(try reopened.recordings(ownerID: kept.ownerID, server: server) == [kept])
-        try check(try Data(contentsOf: reopened.audioURL(kept.id)) == Data(kept.id.uuidString.utf8))
+        try check(try Data(contentsOf: reopened.audioURL(kept)) == Data(kept.id.uuidString.utf8))
     }
+    let imported = try require(reopened.playbackURL(for: sibling, ownerID: "alice", server: server))
+    try check(imported.pathExtension == "mp3" && imported == reopened.audioURL(sibling))
 }
 
 @MainActor func discardSurvivesFailureAndCannotResurrect() async throws {
@@ -455,6 +460,11 @@ func signInEmailChecks() throws {
                 return
             }
         }
+        if CommandLine.arguments.dropFirst().first == "--imports" {
+            try await importChecks(fixtures: CommandLine.arguments.dropFirst(2).first)
+            return
+        }
+        if CommandLine.arguments.dropFirst().isEmpty { try await importChecks() }
         try await memoLibraryChecks()
         print("Passed memo filters, pagination, local dates and account reset checks.")
         if CommandLine.arguments.dropFirst() == ["--library"] { return }
