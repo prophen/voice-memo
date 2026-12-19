@@ -398,6 +398,7 @@ func signInEmailChecks() throws {
             if CommandLine.arguments.dropFirst() == ["--deletion"] { return }
         }
         try savedDraftChecks()
+        try reminderChecks()
         try await draftDeletionChecks()
         print("Passed saved draft selection, copy and deletion checks.")
         if CommandLine.arguments.dropFirst() == ["--drafts"] { return }

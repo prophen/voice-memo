@@ -118,6 +118,9 @@ import Foundation
     }
     public func list() async throws -> MemoPage { try await call("memos") }
     public func memo(id: UUID) async throws -> Memo { try await call("memos/\(id.uuidString.lowercased())") }
+    public func reminder(id: UUID) async throws -> ReminderSuggestion {
+        try await call("memos/\(id.uuidString.lowercased())/reminder", method: "POST")
+    }
     public func presign(_ recording: LocalRecording, size: Int) async throws -> Upload {
         struct Input: Encodable { let memoId: String; let size: Int; let durationMs: Int; let contentType = "audio/mp4" }
         return try await call("uploads", method: "POST", body: JSONEncoder().encode(Input(memoId: recording.id.uuidString.lowercased(), size: size, durationMs: recording.durationMs)))

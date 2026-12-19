@@ -580,6 +580,10 @@ struct MemoView: View {
                                 Image("Firefly").resizable().scaledToFit().frame(width: 40, height: 40).offset(x: -14, y: -22).accessibilityHidden(true)
                             }
                     }
+                    if memo.status == "ready", let id = UUID(uuidString: memo.id),
+                       let transcript = memo.transcript, !transcript.isEmpty {
+                        MemoReminderView(id: id, model: model).id(id).disabled(working)
+                    }
                     SavedDraftsView(drafts: memo.savedDrafts, delete: deleteDraft)
                         .id(memo.id).disabled(working || model.busy || deletionPending)
                     if let transcript = memo.transcript {
