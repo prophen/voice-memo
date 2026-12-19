@@ -13,6 +13,36 @@ An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a sh
 
 Generated Xcode project and Info.plist files are ignored. `project.yml` is the source of truth. Signing team settings are local. The AppIcon asset set uses a single opaque 1024×1024 PNG adapted from `public/icon.png`. Distribution configuration remains release work.
 
+## First-use sample — offline QA
+
+Use the normal Thoughtjar scheme, not LocalCall. Record the exact revision with
+`git rev-parse HEAD`. The fixture is the existing public Saturday market example
+from the web landing page (source revision `6ba16555edbe27e8ab980dee3c82d85b07a145a6`).
+The app bundles that M4A directly; the JSON snapshot omits the web audio path.
+The parity test pins the audio checksum and compares all text and timings.
+
+From the repo root with dependencies already installed:
+
+```sh
+npm test -- tests/ios-sample-memo.test.ts  # FFmpeg decode skips if unavailable
+# macOS, with Xcode and XcodeGen; no boot or install
+swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --sample
+xcodegen generate --spec ios/project.yml
+derived=$(mktemp -d)
+xcodebuild -project ios/Thoughtjar.xcodeproj -scheme Thoughtjar -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO build
+app="$derived/Build/Products/Debug-iphonesimulator/Thoughtjar.app"
+cmp public/thoughtjar/sample-memo.m4a "$app/sample-memo.m4a"
+cmp ios/Thoughtjar/sample-memo.json "$app/sample-memo.json"
+```
+
+Report **availability** separately from **playback**. Bundle checks, decoded samples,
+transcript timing and a visible Play button do not prove audible output.
+
+1. For a later UI check, use a clean, offline, signed-out iPhone 17 / iOS 26.5 test install. On **Sign in → Explore a sample memo**, expect **Sample memo**, the local-only notice, play control, bakery summary, quote, tags, mood, energy and 13 transcript lines. No microphone prompt, account, upload, edit or save action. Close with **Done** and reopen; it starts at zero.
+2. With a synthetic empty library, the same button appears under **Your jar is empty**. A filtered no-results state or populated library must not show it. Compare library IDs, local recording files and request logs before/after: no sample row, changed recordings or sample requests.
+3. Only on an audio-capable test run, confirm audible speech, pause/resume, seek to 0:20 (sourdough quote highlighted), completion and replay. Backgrounding pauses without auto-resume; dismissing stops playback. Without an output route, mark playback **unverified**, not passed. Text should remain readable if playback fails.
+
 ## Files import
 
 Choose **Import audio from Files** on the recorder card. The original (up to 15 MB and 15 minutes) is saved under **On this iPhone** for the signed-in account before sync. Export uses the original; the Files source can be removed after import.
