@@ -1,5 +1,12 @@
 import Foundation
 
+public struct PipSession: Decodable, Sendable {
+    public struct Session: Decodable, Sendable { public let id: String }
+    public struct Transport: Decodable, Sendable { public let sdp: String }
+    public let session: Session
+    public let transport: Transport
+}
+
 public struct PipCall {
     public enum Phase: Equatable {
         case ended, connecting, listening, thinking, speaking, failed(String)

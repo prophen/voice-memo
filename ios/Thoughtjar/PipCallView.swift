@@ -99,10 +99,52 @@ struct PipCallView<Controls: View>: View {
 }
 
 #if DEBUG
+private final class SimulatedSessionProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url, url.path == "/api/mobile/v1/live",
+              request.value(forHTTPHeaderField: "Authorization") == "Bearer simulation" else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        if url.host == "offline.invalid" {
+            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            return
+        }
+        let expired = url.host == "expired.invalid"
+        let response = HTTPURLResponse(url: url, statusCode: expired ? 401 : 201, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if !expired {
+            let body = #"{"session":{"id":"local"},"transport":{"sdp":"v=0 synthetic answer"}}"#
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+        }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
 struct SimulatedPipCall: View {
     @State private var call = PipCall()
     @State private var voice = "Marin"
+    @State private var setup = Setup.success
     @Environment(\.scenePhase) private var scenePhase
+
+    private enum Setup: String, CaseIterable {
+        case success = "Signed in", signedOut = "Signed out", expired = "Expired", offline = "Offline"
+
+        @MainActor func connect(voice: PipVoice) async throws {
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [SimulatedSessionProtocol.self]
+            let session = URLSession(configuration: config)
+            defer { session.invalidateAndCancel() }
+            let host = self == .expired ? "expired" : self == .offline ? "offline" : "local"
+            let api = try APIClient(baseURL: URL(string: "https://\(host).invalid")!,
+                                    token: self == .signedOut ? nil : "simulation", session: session)
+            try await Task.sleep(for: .seconds(1))
+            _ = try await api.startPipSession(offer: "v=0 synthetic call offer", voice: voice)
+        }
+    }
 
     private enum Sample: String {
         case first = "When is my pottery class?"
@@ -139,6 +181,10 @@ struct SimulatedPipCall: View {
                         Spacer()
                         Button("Go offline") { call.fail("Connection lost", session: session) }
                     }
+                } else {
+                    Picker("Simulate setup", selection: $setup) {
+                        ForEach(Setup.allCases, id: \.self) { Text($0.rawValue) }
+                    }.pickerStyle(.menu)
                 }
                 Picker("Next call voice", selection: $voice) {
                     Text("Marin").tag("Marin")
@@ -151,11 +197,16 @@ struct SimulatedPipCall: View {
         }
         .background(JarStyle.page.ignoresSafeArea())
         .task(id: session) {
-            guard let session, call.phase == .connecting else { return }
+            guard let session, call.session == session, call.phase == .connecting,
+                  let selected = call.voice, let voice = PipVoice(rawValue: selected.lowercased()) else { return }
             do {
-                try await Task.sleep(for: .seconds(1))
+                try await setup.connect(voice: voice)
+                try Task.checkCancellation()
                 call.connected(session)
-            } catch { return }
+            } catch {
+                guard !Task.isCancelled else { return }
+                call.fail((error as? APIError)?.message ?? "Connection lost", session: session)
+            }
         }
         .task(id: turn?.id) {
             guard let turn, call.phase == .thinking else { return }
