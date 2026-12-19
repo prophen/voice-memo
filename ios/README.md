@@ -283,3 +283,20 @@ Run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --pip` fro
 3. Request a recap with no processed memos yesterday, then with a processed memo. Refresh, listen in both voices, and open a citation to verify the quote belongs to yesterday’s memo. Check entries exactly at midnight and days spanning each DST transition.
 4. Change time zone or cross local midnight while a recap is loading or playing. Verify stale content and speech disappear. Sign out and switch accounts; check that neither audio nor prior answers remain.
 5. Dismiss during speech generation, start recording, lock/unlock and save. Check that speech never starts over the recording and the memo syncs once. Check headphone removal and interruption pause playback without auto-resuming.
+
+## Live Talk to Pip — local transport experiment (#16)
+
+Run this **separate XCTest project**, not Thoughtjar. From the repo root:
+
+```sh
+cd ios/LiveSpike
+./prepare.sh
+xcodebuild test -scheme LiveSpike -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5'
+xcodebuild build-for-testing -scheme LiveSpike -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+```
+
+Substitute an installed Simulator if needed. Preparation downloads the pinned binary once and verifies the [publisher's checksum](https://github.com/stasel/WebRTC/blob/159.0.0/Package.swift). The test uses no account, provider, microphone, STUN or TURN service. Two peers gather host ICE candidates and exchange SDP in memory using the web offer and answer shapes. They negotiate disabled audio tracks and exchange synthetic session.started and session.close over oai-events, then close. No SDP is logged by the test.
+
+**Decision:** keep [stasel/WebRTC M159](https://github.com/stasel/WebRTC/releases/tag/159.0.0) as a candidate only. This upstream milestone build provides native peer connections, data channels and manual audio gating. The download is 46,324,141 bytes across platforms; the arm64 iOS framework executable is 12,507,624 bytes (5,782,457 gzip, not an App Store size estimate). Thoughtjar links none of it. Before shipping, review upstream updates, redistribution notices and privacy requirements, and measure the thinned app.
+
+**Result:** Xcode 26.6 signed Debug XCTest passed on iPhone 17 Pro Simulator (iOS 26.5); unsigned iOS Release test bundle built. Physical iPhone not tested. With a development team selected, repeat the test on device, confirm no microphone indicator or permission prompt, and repeat after teardown. This does not prove audio, provider interoperability or call UI. Before enabling calls, verify recording exclusion, interruption/route/lock teardown and microphone release on device. A separate mobile bearer endpoint and backend release are required; do not use browser authentication or put provider credentials in the app.

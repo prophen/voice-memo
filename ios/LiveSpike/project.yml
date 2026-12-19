@@ -1,0 +1,23 @@
+name: LiveSpike
+options:
+  deploymentTarget:
+    iOS: '17.0'
+targets:
+  LiveSpike:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [LiveSpikeTests.swift]
+    dependencies:
+      - framework: WebRTC.xcframework
+        embed: true
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.LiveSpike
+      GENERATE_INFOPLIST_FILE: YES
+      SWIFT_VERSION: '5.0'
+schemes:
+  LiveSpike:
+    build:
+      targets:
+        LiveSpike: all
+    test:
+      targets: [LiveSpike]
