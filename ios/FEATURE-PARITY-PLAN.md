@@ -37,7 +37,7 @@ Each issue includes scope, source references, acceptance criteria and validation
 | Listen to Pip answers, Marin/Cedar choice and previews | Implemented in client and adapter | Requires backend release and device checks |
 | Morning rewind with citations and spoken recap | Implemented in client and adapter | Requires backend release and device checks |
 | Talk to Pip live, captions, mute/end, minimized ongoing conversation, voice visualization | Missing | Phase 4 |
-| Turn into to-do list, X post, blog outline; saved draft selection/copy/delete | Partial | Phase 5: select, copy and confirm deletion of a saved draft in memo detail; generation pending |
+| Turn into to-do list, X post, blog outline; saved draft selection/copy/delete | Implemented in client | Phase 5: retry-safe generation requires the [mobile draft adapter](https://github.com/prophen/voice-memo/pull/83); device verification pending |
 | Suggested calendar reminder, editable title/date, .ics export | Implemented in client and adapter | Phase 5: requires backend release and device checks |
 | Create/copy/open/revoke public memo link | Implemented in source | Phase 5; preview title, summary, optional quote and full transcript. Share or copy the URL via the system sheet. Requires the mobile share adapter; device verification pending. |
 | Email transcript with optional summary | Implemented | Explicit Send and same-request retry; requires updated Worker |

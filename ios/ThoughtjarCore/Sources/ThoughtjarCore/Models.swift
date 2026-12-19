@@ -47,17 +47,12 @@ public struct SavedDraft: Identifiable, Hashable, Sendable {
     public let content: String
     public let createdAt: String?
 
-    fileprivate init?(_ action: MemoAction) {
+    init?(_ action: MemoAction) {
         guard let content = action.content, !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         id = action.id
         self.content = content
         createdAt = action.created_at
-        title = switch action.kind {
-        case "todo": "To-do list"
-        case "x_post": "X post draft"
-        case "blog_outline": "Blog outline"
-        default: "Draft"
-        }
+        title = action.kind.flatMap(DraftKind.init(rawValue:))?.title ?? "Draft"
     }
 }
 

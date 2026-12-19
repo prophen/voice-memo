@@ -15,10 +15,12 @@ import Foundation
 }
 @MainActor public final class APIClient: MemoTransport, MemoDiscardTransport, MemoDeleteTransport {
     public let baseURL: URL
+    public let draftGeneration = DraftGeneration()
     public var token: String? {
         didSet {
             guard oldValue != token else { return }
             authorizationID = UUID()
+            draftGeneration.reset()
             authorizationChanged?()
         }
     }
@@ -202,6 +204,31 @@ import Foundation
         let result: OK = try await call("memos/\(id.uuidString.lowercased())/delete", method: "POST")
         guard result.ok else { throw URLError(.badServerResponse) }
     }
+    public func generateDraft(_ kind: DraftKind, from memo: Memo) async throws -> Memo {
+        guard let token, !token.isEmpty else { throw APIError(status: 401, message: "Sign in again.") }
+        guard memo.canGenerateDraft, let memoID = UUID(uuidString: memo.id) else {
+            throw APIError(status: 412, message: "Wait for this memo to finish processing.")
+        }
+        let sessionID = authorizationID
+        let id = try draftGeneration.begin(memoID, kind: kind)
+        do {
+            let body = try JSONEncoder().encode(["kind": kind.rawValue, "requestId": id])
+            let data = try await mutationData("api/mobile/v1/memos/\(memoID.uuidString.lowercased())/drafts", method: "POST", body: body)
+            guard sessionID == authorizationID else { throw CancellationError() }
+            let action = try JSONDecoder().decode(MemoAction.self, from: data)
+            guard action.id == id, action.kind == kind.rawValue, SavedDraft(action) != nil else {
+                throw URLError(.badServerResponse)
+            }
+            var updated = memo
+            updated.actions = [action] + (memo.actions ?? []).filter { $0.id != id }
+            draftGeneration.finish(memoID, kind: kind, id: id)
+            return updated
+        } catch {
+            guard sessionID == authorizationID else { throw CancellationError() }
+            draftGeneration.finish(memoID, kind: kind, id: id, error: error)
+            throw error
+        }
+    }
     public func deleteDraft(_ draft: SavedDraft, from memo: Memo) async throws -> Memo {
         guard let memoID = UUID(uuidString: memo.id), let draftID = UUID(uuidString: draft.id),
               memo.savedDrafts.contains(draft) else {
@@ -209,6 +236,7 @@ import Foundation
         }
         let path = "api/mobile/v1/memos/\(memoID.uuidString.lowercased())/drafts/\(draftID.uuidString.lowercased())"
         try await performMutation(path, method: "DELETE")
+        _ = draftGeneration.reconcile(memo)
         var updated = memo
         updated.actions?.removeAll { $0.id == draft.id }
         return updated
@@ -218,6 +246,11 @@ import Foundation
         try await performMutation(path, method: "POST", body: JSONEncoder().encode(email))
     }
     private func performMutation(_ path: String, method: String, body: Data? = nil) async throws {
+        let data = try await mutationData(path, method: method, body: body)
+        struct Result: Decodable { let ok: Bool }
+        guard try JSONDecoder().decode(Result.self, from: data).ok else { throw URLError(.badServerResponse) }
+    }
+    private func mutationData(_ path: String, method: String, body: Data?) async throws -> Data {
         guard let token, !token.isEmpty else { throw APIError(status: 401, message: "Sign in again.") }
         let authorization = authorizationID
         var request = URLRequest(url: baseURL.appending(path: path))
@@ -231,8 +264,7 @@ import Foundation
         let (data, response) = try await session.data(for: request, delegate: NoRedirect())
         guard authorization == authorizationID else { throw CancellationError() }
         try Self.validate(data, response)
-        struct Result: Decodable { let ok: Bool }
-        guard try JSONDecoder().decode(Result.self, from: data).ok else { throw URLError(.badServerResponse) }
+        return data
     }
     public func discard(id: UUID) async throws {
         struct OK: Decodable { let ok: Bool }
