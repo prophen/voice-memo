@@ -60,6 +60,15 @@ private func libraryPage(_ ids: Range<Int>, more: Bool) throws -> MemoPage {
     try check(empty.memos.isEmpty && match.memos.first?.id == "match")
 
     let library = MemoLibrary()
+    let composed = MemoFilter(search: "café")
+    let decomposed = MemoFilter(search: "cafe\u{301}")
+    try await library.load(filter: composed) { _, _ in match }
+    try await library.load(filter: decomposed) { _, _ in try libraryPage(0..<50, more: true) }
+    try await library.load(filter: library.filter, more: true) { filter, offset in
+        try check(filter.search.utf8.elementsEqual(decomposed.search.utf8) && offset == 50)
+        return empty
+    }
+
     let all = MemoFilter()
     try await library.load(filter: all) { _, _ in match }
     try await library.load(filter: combined) { filter, offset in

@@ -6,6 +6,11 @@ public struct MemoFilter: Equatable, Sendable {
     public let week: DateInterval?
     public var active: Bool { !search.isEmpty || week != nil }
 
+    // SQLite LIKE distinguishes composed and decomposed spellings, unlike Swift String.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.week == rhs.week && lhs.search.utf8.elementsEqual(rhs.search.utf8)
+    }
+
     public init(search: String = "", weekContaining date: Date? = nil, timeZone: TimeZone = .current) {
         self.search = search.trimmingCharacters(in: .whitespacesAndNewlines)
         var calendar = Calendar(identifier: .iso8601)
