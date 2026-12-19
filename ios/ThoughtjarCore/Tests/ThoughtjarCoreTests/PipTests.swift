@@ -108,7 +108,16 @@ import ThoughtjarCore
     }
     try check(chat.rewind == nil && !chat.isRewinding)
     try await chat.refreshRewind { _ in answer }
+    chat.draft = "Unrelated question"
+    try await chat.ask { _ in
+        try JSONDecoder().decode(PipAnswer.self, from: Data(#"{"answer":"Unrelated answer","sources":[]}"#.utf8))
+    }
+    chat.draft = "Unsent follow-up"
     try await chat.reconcileLibrary(previous: [], current: [])
-    try check(chat.rewind == nil)
+    try check(chat.rewind == nil && chat.draft == "Unsent follow-up")
+    try check(chat.exchanges.first?.response.answer == "Unrelated answer")
+    try await chat.refreshRewind { _ in answer }
+    chat.sourceDeleted(answer.sources[0].id)
+    try check(chat.rewind == nil && chat.exchanges.count == 1 && chat.draft == "Unsent follow-up")
     print("Passed Morning Rewind midnight, DST, timezone, refresh, account and deletion checks.")
 }

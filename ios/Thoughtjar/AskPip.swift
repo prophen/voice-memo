@@ -212,7 +212,7 @@ private struct PipSourceView: View {
                 memo = result
             } catch {
                 guard !Task.isCancelled, model.account?.id == owner else { return }
-                if (error as? APIError)?.status == 404 { model.pip.reset() }
+                if (error as? APIError)?.status == 404 { model.pip.sourceDeleted(source.id) }
                 model.handleAuthorization(error)
                 failure = error.localizedDescription
             }

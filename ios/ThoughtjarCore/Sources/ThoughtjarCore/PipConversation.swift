@@ -70,10 +70,8 @@ public struct PipRequest: Encodable, Sendable {
 
     public func updateDay(_ day: RewindDay = RewindDay()) {
         guard rewindDay != day else { return }
+        clearRewind()
         rewindDay = day
-        rewind = nil
-        rewindFailure = nil
-        pendingRewind = nil
     }
 
     public func refreshRewind(day: RewindDay = RewindDay(),
@@ -96,14 +94,27 @@ public struct PipRequest: Encodable, Sendable {
     }
 
     public func reset() {
+        clearRewind()
+        clearChat()
+    }
+
+    private func clearRewind() {
         rewindDay = nil
         pendingRewind = nil
         rewind = nil
         rewindFailure = nil
+    }
+
+    private func clearChat() {
         pending = nil
         exchanges = []
         draft = ""
         failure = nil
+    }
+
+    public func sourceDeleted(_ id: String) {
+        if rewind?.response.sources.contains(where: { $0.id == id }) == true { clearRewind() }
+        if exchanges.contains(where: { $0.response.sources.contains { $0.id == id } }) { clearChat() }
     }
 
     public func reconcileLibrary(previous: Set<String>, current: Set<String>,
@@ -114,12 +125,9 @@ public struct PipRequest: Encodable, Sendable {
         let relevant = isAsking || isRewinding ? cited.union(previous) : cited
         for id in relevant.subtracting(current) {
             guard try await !existsOutsidePage(id) else { continue }
-            let stillCited = exchanges.contains { $0.response.sources.contains { $0.id == id } }
-            if stillCited || rewind?.response.sources.contains(where: { $0.id == id }) == true ||
-                (isAsking && pending == pendingAtRefresh) || (isRewinding && pendingRewind == rewindAtRefresh) {
-                reset()
-                return
-            }
+            sourceDeleted(id)
+            if pending == pendingAtRefresh { pending = nil }
+            if pendingRewind == rewindAtRefresh { pendingRewind = nil }
         }
     }
 
