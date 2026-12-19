@@ -155,6 +155,16 @@ import ThoughtjarCore
     try check(try reopened.recordings(ownerID: item.ownerID, server: item.server).first?.phase == .synced)
 }
 #endif
+func memoLibraryStates() throws {
+    let decoder = JSONDecoder()
+    let empty = try decoder.decode(MemoPage.self, from: Data(#"{"memos":[],"hasMore":false}"#.utf8))
+    let saved = try decoder.decode(MemoPage.self, from: Data(#"{"memos":[{"id":"saved","createdAt":"today","status":"ready","durationMs":1000,"canRetry":false}],"hasMore":false}"#.utf8))
+    try check(MemoLibraryState(page: nil, refreshFailed: false) == .loading)
+    try check(MemoLibraryState(page: nil, refreshFailed: true) == .unavailable)
+    try check(MemoLibraryState(page: saved, refreshFailed: false) == .populated)
+    try check(MemoLibraryState(page: saved, refreshFailed: true) == .populated)
+    try check(MemoLibraryState(page: empty, refreshFailed: false) == .empty)
+}
 func memoMetadataAndQuotes() throws {
     let decoder = JSONDecoder()
     let old = try decoder.decode(Memo.self, from: Data(#"{"id":"old","createdAt":"2026-12-09","status":"ready","durationMs":1000,"canRetry":false}"#.utf8))
@@ -235,8 +245,10 @@ func require<T>(_ value: T?) throws -> T {
 }
 @main struct CoreChecks {
     @MainActor static func main() async throws {
-        try failedStartsLeaveNoInterruptedRecording()
+        try memoLibraryStates()
+        print("Passed memo library state checks.")
         try await pipChecks()
+        try failedStartsLeaveNoInterruptedRecording()
         try await webMPlaybackChecks()
         try memoMetadataAndQuotes()
         try await discardSurvivesFailureAndCannotResurrect()

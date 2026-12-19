@@ -131,6 +131,39 @@ describe("grounded voice answers", () => {
       "grounded",
     );
   });
+  it("searches two batches at a time and keeps tied evidence in library order", async () => {
+    const sources = Array.from({ length: 6 }, (_, i) => ({
+      ...source,
+      id: String(i),
+      transcript: String(i).repeat(10000),
+    }));
+    const release: (() => void)[] = [];
+    const batch = (id: string) =>
+      response({
+        evidence: [{ id, quote: id, relevance: 9 }],
+      });
+    mocks.completion
+      .mockImplementationOnce(
+        () => new Promise((resolve) => release.push(() => resolve(batch("0")))),
+      )
+      .mockImplementationOnce(
+        () => new Promise((resolve) => release.push(() => resolve(batch("2")))),
+      )
+      .mockResolvedValueOnce(batch("4"))
+      .mockResolvedValueOnce(response({ answer: "Found", sourceIds: ["0"] }));
+    const pending = answerFromMemos("anything", sources, "today");
+    expect(mocks.completion).toHaveBeenCalledTimes(2);
+    release[1]!();
+    release[0]!();
+    await pending;
+    const [request] = mocks.completion.mock.calls[3]! as [
+      { messages: { content: string }[] },
+    ];
+    const synthesis = JSON.parse(request.messages[1]!.content) as {
+      evidence: { id: string }[];
+    };
+    expect(synthesis.evidence.map(({ id }) => id)).toEqual(["0", "2", "4"]);
+  });
   it("searches beyond the first page and chunks long transcripts", async () => {
     const sources = Array.from({ length: 60 }, (_, i) => ({
       ...source,
