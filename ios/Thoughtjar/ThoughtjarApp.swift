@@ -99,6 +99,7 @@ struct ContentView: View {
     @State private var signInError = ""
     @State private var showingSignInError = false
     @State private var showAccount = false
+    @State private var showSample = false
     @State private var choosingAudio = false
     @State private var importOwner: String?
     private var recording: Bool { model.recorder?.isRecording == true }
@@ -166,6 +167,8 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showAccount) { accountSheet }
+            .sheet(isPresented: $showSample) { SampleMemoView(playback: model.playback) }
+            .onChange(of: model.account?.id) { showSample = false }
             .overlay { if model.account == nil, let reason = model.busyReason { ProgressView().padding(20).background(.regularMaterial, in: Capsule()).accessibilityLabel(reason) } }
             .refreshable { await model.refresh() }
             .task { await model.refresh(); await model.sync() }
@@ -212,6 +215,15 @@ struct ContentView: View {
         }
     }
 
+    private var sampleButton: some View {
+        Button {
+            focusedField = nil
+            showSample = true
+        } label: {
+            Label("Explore a sample memo", systemImage: "waveform").frame(minHeight: 44)
+        }.disabled(accountLocked)
+    }
+
     private var signIn: some View {
         VStack(spacing: 24) {
             VStack(alignment: .leading, spacing: 16) {
@@ -240,6 +252,7 @@ struct ContentView: View {
                 Link("Create an account or reset your password", destination: URL(string: "https://thoughtjar.app/login")!)
                     .font(JarStyle.body(15, relativeTo: .subheadline)).frame(minHeight: 44)
             }.jarCard()
+            sampleButton
         }
         .alert("Couldn’t sign in", isPresented: $showingSignInError) {
             Button("OK") {
@@ -381,6 +394,7 @@ struct ContentView: View {
                     Image("Firefly").resizable().scaledToFit().frame(width: 64, height: 64).accessibilityHidden(true)
                     Text("Your jar is empty. Catch a thought.").font(JarStyle.heading(22, relativeTo: .title2))
                     Text("Your synced thoughts will appear here, with a summary and transcript.").foregroundStyle(JarStyle.muted)
+                    sampleButton
                 }.multilineTextAlignment(.center).frame(maxWidth: .infinity).jarCard()
             }
             ForEach(model.library.days()) { day in

@@ -513,6 +513,10 @@ func signInEmailChecks() throws {
 }
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--sample"] {
+            try sampleMemoChecks()
+            if CommandLine.arguments.dropFirst() == ["--sample"] { return }
+        }
         if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--local-review"] {
             try await localReviewChecks()
             print("Passed local playback selection and scoped discard checks.")
