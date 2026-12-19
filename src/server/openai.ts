@@ -95,7 +95,7 @@ function logTextUsage(
 const prompts: Record<ActionKind, string> = {
   todo: "Turn this transcript into a short to-do list. Each line starts with - [ ] and uses an imperative verb. Include only actions supported by the memo. Do not invent deadlines or commitments.",
   x_post:
-    "Write a single X post draft, at most 280 characters. Plain, specific language, grounded in this memo. No hashtag stuffing, no generic announcement intro, no invented claims. Return only the draft.",
+    'Pick one specific idea grounded in this memo. Write two versions of the same X post, each a complete standalone thought in the speaker’s voice. Omit details rather than cutting a sentence short. No hashtag stuffing, generic announcement intro or invented claims. Return JSON with two strings: "draft" (aim for 200 characters, never exceed 280) and "short" (one sentence under 100 characters).',
   blog_outline:
     "Make a concise blog outline from this memo. Return only H2-level headings, each prefixed ##. No invented facts or body paragraphs.",
 };
@@ -103,6 +103,7 @@ export async function transform(transcript: string, kind: ActionKind) {
   const response = await getOpenAI().chat.completions.create(
     {
       model: models.text,
+      response_format: kind === "x_post" ? { type: "json_object" } : undefined,
       max_tokens: 1000,
       messages: [
         {
@@ -115,11 +116,23 @@ export async function transform(transcript: string, kind: ActionKind) {
     { timeout: 60_000 },
   );
   logTextUsage(kind, response.usage);
-  const content = response.choices[0]?.message.content?.trim();
+  const choice = response.choices[0];
+  const content = choice?.message.content?.trim();
   if (!content) throw new Error("No draft generated.");
-  return kind === "x_post"
-    ? Array.from(content).slice(0, 280).join("")
-    : content;
+  if (kind !== "x_post") return content;
+  if (choice?.finish_reason !== "stop") throw new Error("Incomplete X draft.");
+
+  const { draft, short } = z
+    .object({
+      draft: z.string().trim().optional(),
+      short: z.string().trim().optional(),
+    })
+    .parse(JSON.parse(content));
+  const post = [draft, short].find(
+    (text) => text && Array.from(text).length <= 280,
+  );
+  if (!post) throw new Error("No X draft fits the character limit.");
+  return post;
 }
 
 export async function transcribeTiming(
