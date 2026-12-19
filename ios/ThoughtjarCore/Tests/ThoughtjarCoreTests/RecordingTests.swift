@@ -16,7 +16,9 @@ import ThoughtjarCore
     var remote: Memo?
     var uploaded = 0
     var uploadedFormat: RecordingFormat?
-    var confirmations = 0
+    var confirmationIDs: [UUID] = []
+    var confirmations: Int { confirmationIDs.count }
+    var processingError: String?
     var loseConfirmation = false
     var interruptUpload = false
     var uploadIDs: [UUID] = []
@@ -41,13 +43,76 @@ import ThoughtjarCore
         if interruptUpload { throw URLError(.networkConnectionLost) }
     }
     func confirm(id: UUID) async throws -> Memo {
-        confirmations += 1
+        confirmationIDs.append(id)
+        if let processingError {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "id": id.uuidString, "createdAt": "2026-12-08", "durationMs": 1000,
+                "status": "error", "error": processingError, "canRetry": true
+            ])
+            let failed = try JSONDecoder().decode(Memo.self, from: data)
+            remote = failed
+            return failed
+        }
         let memo = try JSONDecoder().decode(Memo.self, from: Data("{\"id\":\"\(id.uuidString)\",\"createdAt\":\"2026-12-08\",\"status\":\"ready\",\"title\":\"Test\",\"transcript\":\"Hello\",\"durationMs\":1000,\"canRetry\":false}".utf8))
         remote = memo
         if loseConfirmation { throw URLError(.networkConnectionLost) }
         return memo
     }
 }
+@MainActor private func processingRecoveryChecks() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try RecordingStore(root: root)
+    let api = Transport()
+    let sync = RecordingSync(store: store, api: api)
+    let progress = RecordingProgress()
+    let server = "https://example.invalid"
+    var item = LocalRecording(ownerID: "alice", server: server)
+    item.phase = .pending
+    item.durationMs = 1000
+    let audio = Data("synthetic audio".utf8)
+    try audio.write(to: store.audioURL(item))
+    try store.save(item)
+
+    func attempt(_ recording: LocalRecording) async throws {
+        try await progress.track(recording.id) {
+            try await sync.sync(recording, ownerID: "alice", server: server)
+        }
+    }
+    func retained(_ phase: LocalRecording.Phase) throws -> LocalRecording {
+        let records = try store.recordings(ownerID: "alice", server: server)
+        try check(records.map(\.id) == [item.id])
+        let saved = try require(records.first)
+        try check(saved.phase == phase)
+        try check(Data(contentsOf: store.audioURL(saved)) == audio)
+        return saved
+    }
+
+    api.processingError = "Your recording is saved. Please retry shortly."
+    do {
+        try await attempt(item)
+        throw CheckFailure("Expected a processing error")
+    } catch let error as APIError {
+        try check(error.status == 502 && error.message == api.processingError)
+    }
+    let uploaded = try retained(.uploaded)
+    let failed = try await api.memo(id: item.id)
+    try check(failed.id == item.id.uuidString && failed.isUnfinished && failed.canRetry)
+    try check(progress.summary([uploaded]) == "Needs attention: 1")
+    try check(api.uploadIDs == [item.id] && api.uploaded == 1)
+    try check(api.confirmationIDs == [item.id])
+
+    api.processingError = nil
+    try await attempt(uploaded)
+    let synced = try retained(.synced)
+    let ready = try await api.memo(id: item.id)
+    try check(ready.id == failed.id && ready.status == "ready" && !ready.canRetry && ready.error == nil)
+    try check(progress.summary([synced]).isEmpty)
+    try check(api.uploadIDs == [item.id] && api.uploaded == 1)
+    try check(api.confirmationIDs == [item.id, item.id])
+    print("Passed processing error recovery: one upload, same memo, retained audio.")
+}
+
 @MainActor private func recordingProgressChecks() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -603,6 +668,10 @@ func signInEmailChecks() throws {
                 print("Passed offline retention, recovery and discard retry checks.")
                 return
             }
+        }
+        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--processing-recovery"] {
+            try await processingRecoveryChecks()
+            if CommandLine.arguments.dropFirst() == ["--processing-recovery"] { return }
         }
         if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--recording-progress"] {
             try await recordingProgressChecks()
