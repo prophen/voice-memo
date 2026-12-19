@@ -7,8 +7,9 @@ options:
 targets:
   Thoughtjar:
     sources:
+      - LiveSpike/PipPeer.swift
       - LiveSpike/LocalPeers.swift
-      - LiveSpike/LocalCall.swift
+      - LiveSpike/PipCallController.swift
       - LiveSpike/LocalCallScreen.swift
       - LiveSpike/LocalService.swift
     dependencies:
@@ -22,8 +23,9 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources:
+      - LiveSpike/PipPeer.swift
       - LiveSpike/LocalPeers.swift
-      - LiveSpike/LocalCall.swift
+      - LiveSpike/PipCallController.swift
       - LiveSpike/LocalService.swift
       - LiveSpike/LocalLifecycleTests.swift
       - path: ThoughtjarCore/Tests/ThoughtjarCoreTests/Fixtures/tone.webm
@@ -52,7 +54,7 @@ schemes:
   Thoughtjar:
     test:
       config: Debug
-      targets: [LocalLifecycleTests, LocalCallTests]
+      targets:REPLACE: [LocalLifecycleTests, LocalCallTests]
     profile:
       config: Debug
     archive:

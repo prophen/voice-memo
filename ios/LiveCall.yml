@@ -1,0 +1,18 @@
+# Opt-in variant of the signed-in app. No local peers or fixture accounts.
+include: [project.yml]
+name: Thoughtjar
+targets:
+  Thoughtjar:
+    sources:
+      - LiveSpike/PipPeer.swift
+      - LiveSpike/PipCallController.swift
+      - LiveSpike/LiveCallBar.swift
+    dependencies:
+      - framework: LiveSpike/WebRTC.xcframework
+        embed: true
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LIVE_PIP"
+    info:
+      properties:
+        NSMicrophoneUsageDescription: Record private voice memos or send live audio when you start a call with Pip.

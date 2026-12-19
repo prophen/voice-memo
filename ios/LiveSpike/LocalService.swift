@@ -13,7 +13,7 @@ struct LocalMemo: Identifiable {
 
 // Intercept every request on the sample app's private session, including unexpected paths.
 final class LocalService: URLProtocol, @unchecked Sendable {
-    enum Fault { case stall, expired, forbiddenLookup }
+    enum Fault { case stall, expired, forbiddenLookup, manualStart }
     @MainActor static var fault: Fault?
     @MainActor static private(set) var stalled = false
     @MainActor static weak var app: AppModel?

@@ -182,7 +182,7 @@ private struct AskPipSheet: View {
     }
 }
 
-private struct PipSourceView: View {
+struct PipSourceView: View {
     let model: AppModel
     let owner: String
     let source: PipAnswer.Source

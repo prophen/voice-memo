@@ -13,6 +13,7 @@ targets:
     platform: iOS
     sources:
       - PeerDemo.swift
+      - PipPeer.swift
       - LocalPeers.swift
       - PeerEvents.swift
       - ../Thoughtjar/PipCallView.swift

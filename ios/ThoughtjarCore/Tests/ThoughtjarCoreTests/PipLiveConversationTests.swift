@@ -90,11 +90,13 @@ private let delegate = Data(#"{"type":"session.delegation.created","delegation":
     await live.pending?.value
     live.receive(Data(#"{"type":"session.output_transcript.delta","delta":"Invented","start_ms":2600,"end_ms":2700}"#.utf8))
     let failure = try require(live.call.turns.last)
+    try check(live.captions.last?.text == "Offline?" && !live.isSpeaking)
     try check(failure.lookupFailed && failure.caption.isEmpty && failure.sources.isEmpty)
     try check(sent.count == 3 && String(decoding: sent[2], as: UTF8.self).contains("Do not invent an answer."))
     live.receive(Data(#"{"type":"session.closed"}"#.utf8))
     try check(live.call.phase == .ended && live.captions.isEmpty && sent.count == 3)
 
+    try await mediaChecks(answer)
     try await staleLookupChecks(answer)
     try await ungroundedLookupChecks()
     print("Passed live Pip transcript, delegated Ask Pip, citation, correction, failure and teardown checks.")
@@ -116,6 +118,9 @@ private let delegate = Data(#"{"type":"session.delegation.created","delegation":
     await live.pending?.value
     try check(requests == 1 && sent.count == 2 && sent[1].contains("Do not invent an answer."))
     try check(!sent[1].contains("Unsupported") && live.call.turns.first?.lookupFailed == true)
+    live.receive(delegate)
+    try check(live.pending == nil)
+    live.receive(correction)
     live.receive(delegate)
     let pending = try require(live.pending)
     live.receive(Data(#"{"type":"session.closed"}"#.utf8))
@@ -161,4 +166,35 @@ private let delegate = Data(#"{"type":"session.delegation.created","delegation":
     live.receive(delegate)
     try check(live.call.phase == .ended && live.call.turns.isEmpty && live.pending == nil)
     try check(sent.count == 4 && sent.last == Data(#"{"type":"session.close"}"#.utf8))
+}
+
+@MainActor private func mediaChecks(_ answer: PipAnswer) async throws {
+    var sent: [Data] = []
+    var output: [Bool] = []
+    let live = PipLiveConversation(voice: .marin, send: { sent.append($0) }) { _ in answer }
+    live.outputChanged = { output.append($0) }
+    let speech = Data(#"{"type":"session.output_transcript.delta","delta":"Hello","start_ms":0,"end_ms":50}"#.utf8)
+    live.receive(started)
+    live.receive(speech)
+    try check(live.isSpeaking)
+    live.interrupt()
+    live.receive(speech)
+    live.receive(delegate)
+    try check(!live.isSpeaking && live.captions.last?.text == "Hello" && live.pending == nil)
+    live.toggleMute()
+    live.receive(question)
+    try check(output == [false] && live.captions.count == 1)
+    live.toggleMute()
+    live.receive(correction)
+    live.receive(delegate)
+    let pending = try require(live.pending)
+    try check(output == [false, true])
+    live.interrupt()
+    await pending.value
+    try check(output == [false, true, false] && sent.isEmpty && live.call.turns.isEmpty)
+    live.receive(correction)
+    live.receive(speech)
+    try check(live.isSpeaking && output.last == true)
+    live.end()
+    try check(!live.isSpeaking && live.captions.isEmpty && live.outputChanged == nil)
 }

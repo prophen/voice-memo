@@ -3,7 +3,7 @@ import SwiftUI
 import ThoughtjarCore
 
 struct LocalCallEntry: View {
-    let local: LocalCall
+    let local: PipCallController
     @State private var showing = false
     @State private var selected: LocalMemo?
 
@@ -55,7 +55,7 @@ private struct LocalMemoDetail: View {
 }
 
 private struct LocalCallScreen: View {
-    @Bindable var local: LocalCall
+    @Bindable var local: PipCallController
     @State private var source: LocalMemo?
     @Environment(\.dismiss) private var dismiss
 

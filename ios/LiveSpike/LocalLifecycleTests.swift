@@ -1,8 +1,87 @@
 import AVFoundation
 import XCTest
+@preconcurrency import WebRTC
 import ThoughtjarCore
 
 final class LocalLifecycleTests: XCTestCase {
+    @MainActor
+    func testPermissionAndTrackGatesWithoutOpeningDeviceAudio() async throws {
+        let model = AppModel()
+        let call = model.pipCall
+        defer { call.end(); LocalService.fault = nil }
+        var gate: [Bool] = []
+        call.audioGate = { gate.append($0) }
+        call.requestPermission = { false }
+        call.start()
+        try await waitFor { call.failure != nil }
+        XCTAssertNil(LocalService.peers)
+        XCTAssertFalse(model.audioBlocked)
+        XCTAssertTrue(gate.isEmpty)
+
+        LocalService.fault = .manualStart
+        call.requestPermission = { true }
+        call.voice = .cedar
+        call.start()
+        call.voice = .marin
+        XCTAssertTrue(model.audioBlocked)
+        try await waitFor { LocalService.peers?.server.channel?.readyState == .open }
+        let peer = try XCTUnwrap(LocalService.peers)
+        let live = try XCTUnwrap(call.live)
+        XCTAssertEqual(live.call.voice, "cedar")
+        XCTAssertFalse(peer.microphone.isEnabled)
+        XCTAssertTrue(gate.isEmpty)
+        call.toggleMute()
+        try peer.send(#"{"type":"session.started"}"#, on: peer.server.channel)
+        try await waitFor { gate == [true] }
+        XCTAssertEqual(live.call.phase, .listening)
+        XCTAssertEqual(gate, [true])
+        XCTAssertFalse(peer.microphone.isEnabled)
+        XCTAssertFalse(RTCAudioSession.sharedInstance().isAudioEnabled)
+        call.toggleMute()
+        XCTAssertTrue(peer.microphone.isEnabled)
+        live.setMinimized(true)
+        model.playback.toggleSample()
+        XCTAssertNil(model.playback.item)
+        let filter = MemoFilter(search: "pottery")
+        await model.browse(filter)
+        XCTAssertEqual(model.library.filter, filter)
+        XCTAssertFalse(model.library.failed)
+        XCTAssertTrue(model.audioBlocked)
+        call.toggleMute()
+        XCTAssertFalse(peer.microphone.isEnabled)
+        call.toggleMute()
+        let remote = try XCTUnwrap(peer.caller.receivers.compactMap { $0.track as? RTCAudioTrack }.first)
+        live.interrupt()
+        XCTAssertFalse(remote.isEnabled)
+        call.ask("When is pottery class?")
+        try await waitFor { remote.isEnabled }
+        call.end()
+        XCTAssertFalse(peer.microphone.isEnabled)
+        XCTAssertFalse(model.audioBlocked)
+        XCTAssertEqual(gate, [true, false])
+        XCTAssertNil(LocalService.peers)
+        XCTAssertFalse(RTCAudioSession.sharedInstance().isAudioEnabled)
+    }
+
+    @MainActor
+    func testTimedEndReleasesDeviceAndIgnoresLateEvents() async throws {
+        let model = AppModel()
+        let call = model.pipCall
+        defer { call.end() }
+        call.durationLimit = .milliseconds(400)
+        call.start()
+        try await waitFor { call.live?.call.phase == .listening }
+        let peer = try XCTUnwrap(LocalService.peers)
+        let deliver = try XCTUnwrap(peer.client.receive)
+        try await waitFor { !call.active }
+        deliver(Data(#"{"type":"session.started"}"#.utf8))
+        XCTAssertNil(call.live)
+        XCTAssertNotNil(call.failure)
+        XCTAssertFalse(peer.microphone.isEnabled)
+        let memo = try await MicrophoneCoordinator.shared.start(.memo) {}
+        MicrophoneCoordinator.shared.release(memo) {}
+    }
+
     @MainActor
     func testSessionChangeClearsPendingMemoBeforePlaybackStarts() throws {
         let model = AppModel()
@@ -30,22 +109,22 @@ final class LocalLifecycleTests: XCTestCase {
 
     func testHeadsetHandoffAndSpeakerFallback() {
         for reason in [AVAudioSession.RouteChangeReason.routeConfigurationChange, .oldDeviceUnavailable, .newDeviceAvailable] {
-            XCTAssertFalse(LocalCall.lostRoute(reason, previous: [.bluetoothHFP], current: [.headphones]))
-            XCTAssertTrue(LocalCall.lostRoute(reason, previous: [.bluetoothHFP], current: [.builtInSpeaker]))
-            XCTAssertTrue(LocalCall.lostRoute(reason, previous: [.headphones], current: [.bluetoothLE, .builtInSpeaker]))
+            XCTAssertFalse(PipCallController.lostRoute(reason, previous: [.bluetoothHFP], current: [.headphones]))
+            XCTAssertTrue(PipCallController.lostRoute(reason, previous: [.bluetoothHFP], current: [.builtInSpeaker]))
+            XCTAssertTrue(PipCallController.lostRoute(reason, previous: [.headphones], current: [.bluetoothLE, .builtInSpeaker]))
         }
-        XCTAssertFalse(LocalCall.lostRoute(.oldDeviceUnavailable, previous: [], current: [.bluetoothA2DP]))
-        XCTAssertTrue(LocalCall.lostRoute(.oldDeviceUnavailable, previous: [], current: []))
-        XCTAssertTrue(LocalCall.lostRoute(.noSuitableRouteForCategory, previous: [], current: [.headphones]))
+        XCTAssertFalse(PipCallController.lostRoute(.oldDeviceUnavailable, previous: [], current: [.bluetoothA2DP]))
+        XCTAssertTrue(PipCallController.lostRoute(.oldDeviceUnavailable, previous: [], current: []))
+        XCTAssertTrue(PipCallController.lostRoute(.noSuitableRouteForCategory, previous: [], current: [.headphones]))
     }
 
     @MainActor
     func testInterruptionDuringLookupAndHeadsetLoss() async throws {
         let center = NotificationCenter()
         let model = AppModel()
-        let call = model.localCall
+        let call = model.pipCall
         call.notifications = center
-        defer { model.localCall.end() }
+        defer { model.pipCall.end() }
         func interrupt(_ type: AVAudioSession.InterruptionType) {
             center.post(name: AVAudioSession.interruptionNotification, object: nil,
                         userInfo: [AVAudioSessionInterruptionTypeKey: type.rawValue])
@@ -105,9 +184,9 @@ final class LocalLifecycleTests: XCTestCase {
     func testSceneExitAndRouteDeliveryAcrossRestart() async throws {
         let center = NotificationCenter()
         let model = AppModel()
-        let call = model.localCall
+        let call = model.pipCall
         call.notifications = center
-        defer { model.localCall.end() }
+        defer { model.pipCall.end() }
         call.start()
         call.sceneChanged(.inactive)
         call.sceneChanged(.active)
@@ -152,8 +231,8 @@ final class LocalLifecycleTests: XCTestCase {
     func testExclusiveOwnershipAndStaleReplyAfterRestart() async throws {
         let mic = MicrophoneCoordinator.shared
         let model = AppModel()
-        let call = model.localCall
-        defer { model.localCall.end() }
+        let call = model.pipCall
+        defer { model.pipCall.end() }
 
         let recording = try await mic.start(.memo) {}
         call.start()
@@ -208,8 +287,8 @@ final class LocalLifecycleTests: XCTestCase {
     @MainActor
     func testStalledOfferReleasesRecorderAndRequiresExplicitRetry() async throws {
         let model = AppModel()
-        let call = model.localCall
-        defer { model.localCall.end(); LocalService.fault = nil }
+        let call = model.pipCall
+        defer { model.pipCall.end(); LocalService.fault = nil }
         LocalService.fault = .stall
         call.connectionTimeout = .seconds(2)
         call.start()
@@ -239,8 +318,8 @@ final class LocalLifecycleTests: XCTestCase {
     @MainActor
     func testExpiredSetupAndForbiddenLookupClearAppSession() async throws {
         let model = AppModel()
-        let call = model.localCall
-        defer { model.localCall.end(); LocalService.fault = nil }
+        let call = model.pipCall
+        defer { model.pipCall.end(); LocalService.fault = nil }
         LocalService.fault = .expired
         call.start()
         try await waitFor { model.account == nil }
@@ -280,8 +359,8 @@ final class LocalLifecycleTests: XCTestCase {
     @MainActor
     func testRefreshRevocationDuringSetupCannotEndNewAccountCall() async throws {
         let model = AppModel()
-        let call = model.localCall
-        defer { model.localCall.end(); LocalService.fault = nil }
+        let call = model.pipCall
+        defer { model.pipCall.end(); LocalService.fault = nil }
         LocalService.fault = .stall
         call.start()
         try await waitFor { LocalService.stalled }
@@ -302,8 +381,8 @@ final class LocalLifecycleTests: XCTestCase {
     @MainActor
     func testLogoutAndTokenReplacementDiscardPendingAnswers() async throws {
         let model = AppModel()
-        let call = model.localCall
-        defer { model.localCall.end() }
+        let call = model.pipCall
+        defer { model.pipCall.end() }
         call.start()
         try await waitFor { call.live?.call.phase == .listening }
         let old = try XCTUnwrap(call.live)

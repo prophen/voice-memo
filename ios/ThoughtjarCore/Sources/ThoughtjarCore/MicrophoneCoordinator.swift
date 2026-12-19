@@ -8,6 +8,7 @@
     }
 
     private var active: (owner: Owner, lease: Lease?)?
+    public var pipCallActive: Bool { active?.owner == .pipCall }
     private init() {}
 
     /// Reserve before awaiting permission. A throwing start must unwind any partial hardware setup.

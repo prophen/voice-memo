@@ -9,7 +9,7 @@ targets:
   LiveSpike:
     type: bundle.unit-test
     platform: iOS
-    sources: [LiveSpikeTests.swift, LocalPeers.swift, PeerEvents.swift]
+    sources: [LiveSpikeTests.swift, PipPeer.swift, LocalPeers.swift, PeerEvents.swift]
     dependencies:
       - package: ThoughtjarCore
       - framework: WebRTC.xcframework

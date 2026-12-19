@@ -6,8 +6,13 @@ import ThoughtjarCore
 @MainActor @Observable final class AppModel {
     let playback = MemoPlayback()
     let pip = PipConversation()
+    #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+    let pipCall = PipCallController()
+    var callActive: Bool { pipCall.active }
+    #else
+    var callActive: Bool { false }
+    #endif
     #if DEBUG && LOCAL_PIP
-    let localCall = LocalCall()
     func signInSample(_ id: String = "practice") {
         let fields: [String: Any] = ["id": id, "email": id + "@example.invalid", "verified": true]
         let data = try! JSONSerialization.data(withJSONObject: fields)
@@ -22,8 +27,8 @@ import ThoughtjarCore
             guard oldValue?.id != account?.id else { return }
             audioSessionID = UUID()
             pendingDeletions = []
-            #if DEBUG && LOCAL_PIP
-            localCall.end()
+            #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+            pipCall.end()
             #endif
             library.reset()
             refreshWarning = nil
@@ -130,7 +135,6 @@ import ThoughtjarCore
         api = try! APIClient(baseURL: URL(string: "https://local.invalid")!, session: URLSession(configuration: config))
         store = nil; recorder = nil
         LocalService.app = self
-        localCall.model = self
         signInSample()
         #else
         do {
@@ -181,11 +185,14 @@ import ThoughtjarCore
             }
         } catch { message = error.localizedDescription }
         #endif
+        #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+        pipCall.model = self
+        #endif
         api?.authorizationChanged = { [weak self] in
             self?.audioSessionID = UUID()
             self?.playback.stop(clearCache: true)
-            #if DEBUG && LOCAL_PIP
-            self?.localCall.end()
+            #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+            self?.pipCall.end()
             #endif
         }
     }
@@ -203,8 +210,8 @@ import ThoughtjarCore
     }
     func logout() async {
         guard let api, !busy, !isSyncing, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
-        #if DEBUG && LOCAL_PIP
-        localCall.end()
+        #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+        pipCall.end()
         #endif
         busyReason = "Signing out…"; defer { busyReason = nil }
         do {
@@ -214,6 +221,9 @@ import ThoughtjarCore
         } catch { message = error.localizedDescription }
     }
     private func clearSession() throws {
+        #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+        pipCall.end()
+        #endif
         playback.stop(clearCache: true)
         #if !(DEBUG && LOCAL_PIP)
         try KeychainSession.clear(server: server)
@@ -255,7 +265,7 @@ import ThoughtjarCore
         await sync()
     }
     func startRecording() async {
-        guard let account, let recorder, !busy else { return }
+        guard let account, let recorder, !busy, !callActive else { return }
         playback.beginRecording()
         busyReason = "Starting microphone…"; defer { busyReason = nil; playback.finishRecordingStartup() }
         do { try await recorder.start(ownerID: account.id, server: server); message = nil }
@@ -290,7 +300,7 @@ import ThoughtjarCore
         refreshWarning = "Could not refresh your library: \(error.localizedDescription) Your saved recordings are still on this iPhone. Pull to refresh to try again."
     }
     func browse(_ filter: MemoFilter, more: Bool = false) async {
-        guard !audioBlocked, !isSyncing, let owner = account?.id, let api else { return }
+        guard !browseBlocked, let owner = account?.id, let api else { return }
         do {
             try await library.load(filter: filter, more: more) { try await api.list(filter: $0, offset: $1) }
             if owner == account?.id && !library.failed {
@@ -336,7 +346,9 @@ import ThoughtjarCore
         }
         refreshWarning = nil
     }
-    var audioBlocked: Bool { busy || recorder?.isRecording == true || recorder?.isFinalizing == true }
+    private var busyOrRecording: Bool { busy || recorder?.isRecording == true || recorder?.isFinalizing == true }
+    var audioBlocked: Bool { callActive || busyOrRecording }
+    var browseBlocked: Bool { isSyncing || busyOrRecording }
     func playbackURL(for item: LocalRecording) -> URL? {
         guard let account else { return nil }
         return store?.playbackURL(for: item, ownerID: account.id, server: server)
@@ -375,8 +387,8 @@ import ThoughtjarCore
         defer { busyReason = nil; reloadLocal() }
         playback.stop(clearCache: true)
         pip.reset()
-        #if DEBUG && LOCAL_PIP
-        localCall.end()
+        #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+        pipCall.end()
         #endif
         try await target.confirm(ownerID: account.id, server: server, store: store, api: api)
         guard self.account?.id == account.id else { return }
@@ -510,7 +522,7 @@ import ThoughtjarCore
         togglePlayback(.sample, local: nil, text: nil, api: nil, owner: nil) { _ in }
     }
     private func togglePlayback(_ selection: Item, local: URL?, text: String?, api: APIClient?, owner: String?, onFailure: @escaping (Error) -> Void) {
-        guard !load.blocked else { return }
+        guard !load.blocked, !MicrophoneCoordinator.shared.pipCallActive else { return }
         if item == selection, let player {
             if playing { pause() } else { start(player) }
             return
@@ -570,7 +582,7 @@ import ThoughtjarCore
         }
     }
     private func start(_ audio: AVAudioPlayer) {
-        guard !load.blocked else { return }
+        guard !load.blocked, !MicrophoneCoordinator.shared.pipCallActive else { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio)

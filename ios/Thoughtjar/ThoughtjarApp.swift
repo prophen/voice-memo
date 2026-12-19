@@ -154,7 +154,7 @@ struct ContentView: View {
                     if let warning = model.refreshWarning { notice(warning, icon: "arrow.clockwise") }
                     #if DEBUG && LOCAL_PIP
                     if model.account != nil {
-                        LocalCallEntry(local: model.localCall)
+                        LocalCallEntry(local: model.pipCall)
                     } else {
                         Button("Sign in to sample account") { model.signInSample() }
                     }
@@ -217,7 +217,7 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showAccount) { accountSheet }
-            .sheet(isPresented: $showSample) { SampleMemoView(playback: model.playback) }
+            .sheet(isPresented: $showSample) { SampleMemoView(playback: model.playback, callActive: model.callActive) }
             .sheet(item: $signedOutForm) { form in
                 SignedOutView(form: form) {
                     email = form.email
@@ -233,8 +233,8 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in model.pip.updateDay() }
             .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in model.pip.updateDay() }
             .onChange(of: scenePhase) { _, phase in
-                #if DEBUG && LOCAL_PIP
-                model.localCall.sceneChanged(phase)
+                #if LIVE_PIP || (DEBUG && LOCAL_PIP)
+                model.pipCall.sceneChanged(phase)
                 #endif
                 if phase == .active {
                     model.pip.updateDay()
@@ -243,6 +243,13 @@ struct ContentView: View {
                 else { model.playback.suspend() }
             }
         }
+        #if LIVE_PIP
+        .safeAreaInset(edge: .bottom) {
+            if model.account != nil {
+                LiveCallBar(model: model)
+            }
+        }
+        #endif
         .preferredColorScheme(appearance.colorScheme)
     }
 
@@ -415,7 +422,9 @@ struct ContentView: View {
                     RecordingMeter(recorder: recorder)
                 }
             }
-            if control.enabled {
+            if model.callActive && !recording {
+                Text("End your Pip call to record a thought.")
+            } else if control.enabled {
                 Button {
                     if recording { model.recorder?.stop() } else { Task { await model.startRecording() } }
                 } label: {
@@ -552,7 +561,7 @@ struct ContentView: View {
                 Button("Load more memos") {
                     Task { await model.browse(model.library.filter, more: true) }
                 }.frame(maxWidth: .infinity, minHeight: 44)
-                    .disabled(accountLocked || model.library.loading)
+                    .disabled(model.browseBlocked || model.library.loading)
             }
         }
     }
@@ -733,7 +742,7 @@ private struct LibraryFilters: View {
                 Text("Apply filters to update results.").font(.caption)
             }
         }.jarCard()
-        .disabled(model.audioBlocked || model.isSyncing)
+        .disabled(model.browseBlocked)
         .onAppear {
             draft = MemoFilterDraft(model.library.filter)
         }
@@ -809,7 +818,7 @@ struct PlaybackControls: View {
                         .font(JarStyle.body(14, relativeTo: .caption)).monospacedDigit().foregroundStyle(JarStyle.muted)
                 }
             }
-            if model.audioBlocked { Text("Playback is available after recording and saving finish.").font(JarStyle.body(13, relativeTo: .caption)) }
+            if model.audioBlocked { Text(model.callActive ? "End your Pip call to play audio." : "Playback is available after recording and saving finish.").font(JarStyle.body(13, relativeTo: .caption)) }
             if selected, let error = model.playback.error {
                 Text(error).font(JarStyle.body(13, relativeTo: .caption))
                 Button("Retry audio") { model.playback.stop(clearCache: true); model.play(id) }.disabled(model.audioBlocked)
