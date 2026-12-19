@@ -37,7 +37,7 @@ Each issue includes scope, source references, acceptance criteria and validation
 | Listen to Pip answers, Marin/Cedar choice and previews | Implemented in client and adapter | Requires backend release and device checks |
 | Morning rewind with citations and spoken recap | Implemented in client and adapter | Requires backend release and device checks |
 | Talk to Pip live, captions, mute/end, minimized ongoing conversation, voice visualization | Missing | Phase 4 |
-| Turn into to-do list, X post, blog outline; saved draft selection/copy/delete | Missing | Phase 5 |
+| Turn into to-do list, X post, blog outline; saved draft selection/copy/delete | Partial | Phase 5: select and copy saved drafts in memo detail; generation and deletion pending |
 | Suggested calendar reminder, editable title/date, .ics export | Missing | Phase 5 |
 | Create/copy/open/revoke public memo link | Missing | Phase 5; shared content remains summary/quote/transcript, never original audio or drafts |
 | Email transcript with optional summary | Missing | Phase 5; explicit send action and duplicate-send protection |
