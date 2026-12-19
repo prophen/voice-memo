@@ -26,7 +26,24 @@ import ThoughtjarCore
         }
     }
 
-    private var root: some View {
+    @ViewBuilder private var root: some View {
+        #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
+        if OfflineAudioExport.enabled {
+            if OfflineAudioExport.tone?.isEmpty == false {
+                NavigationStack { MemoView(memo: OfflineAudioExport.memo, model: model) }
+                    .tint(JarStyle.link).font(JarStyle.body())
+            } else {
+                Text("Missing offline export tone. Set THOUGHTJAR_EXPORT_WEBM before launch.")
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+
+    private var content: some View {
         ContentView(model: model).tint(JarStyle.link).font(JarStyle.body())
     }
 }
@@ -121,7 +138,7 @@ struct ContentView: View {
     @State private var passwordFocused = false
     @State private var signInError = ""
     @State private var showingSignInError = false
-    @State private var signup: SignupForm?
+    @State private var signedOutForm: SignedOutForm?
     @State private var showAccount = false
     @State private var showSample = false
     @State private var choosingAudio = false
@@ -192,10 +209,11 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showAccount) { accountSheet }
             .sheet(isPresented: $showSample) { SampleMemoView(playback: model.playback) }
-            .sheet(item: $signup) { form in
-                SignupView(form: form) {
+            .sheet(item: $signedOutForm) { form in
+                SignedOutView(form: form) {
                     email = form.email
-                    signup = nil
+                    password = ""
+                    signedOutForm = nil
                     passwordFocused = true
                 }
             }
@@ -254,12 +272,12 @@ struct ContentView: View {
         }
     }
 
-    private func openSignup(verifying: Bool) {
+    private func openForm(_ entry: SignedOutForm.Entry) {
         guard let api = model.api, !accountLocked, model.account == nil else { return }
         showPassword = false
         dismissSignInKeyboard()
         password = ""
-        signup = SignupForm(api: api, email: email, verifying: verifying)
+        signedOutForm = SignedOutForm(api: api, email: email, entry: entry)
     }
 
     private var sampleButton: some View {
@@ -322,13 +340,12 @@ struct ContentView: View {
                 }.buttonStyle(.borderedProminent)
                     .disabled(!canSignIn)
                 Group {
-                    Button("Create an account") { openSignup(verifying: false) }
-                    Button("Verify email") { openSignup(verifying: true) }
+                    Button("Create an account") { openForm(.create) }
+                    Button("Verify email") { openForm(.verify) }
+                    Button("Reset your password") { openForm(.forgot) }
                 }
                 .frame(minHeight: 44)
                 .disabled(accountLocked || model.api == nil)
-                Link("Reset your password", destination: URL(string: "https://thoughtjar.app/login")!)
-                    .font(JarStyle.body(15, relativeTo: .subheadline)).frame(minHeight: 44)
                 recordingPrivacy
             }.jarCard()
             sampleButton
@@ -791,6 +808,8 @@ struct MemoView: View {
     }
     @State private var transcriptExpanded = false
     @State private var transcriptEmail = TranscriptEmail()
+    @State private var draftKind = DraftKind.todo
+    @State private var selectedDraftID: String?
     @State private var quoteRequest = 0
     @State private var refreshID = UUID()
     var body: some View {
@@ -818,6 +837,10 @@ struct MemoView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Original audio").font(JarStyle.heading(17, relativeTo: .headline))
                             PlaybackControls(id: id, model: model, durationMs: memo.durationMs)
+                            if !deletionPending {
+                                OriginalAudioExport(id: id, model: model, session: model.audioSessionID)
+                                    .id(model.audioSessionID).id(id)
+                            }
                         }.jarCard()
                     }
                     if let error { Label(error, systemImage: "info.circle").font(JarStyle.body(15, relativeTo: .subheadline)).foregroundStyle(JarStyle.muted).jarCard() }
@@ -861,7 +884,13 @@ struct MemoView: View {
                        let transcript = memo.transcript, !transcript.isEmpty {
                         MemoReminderView(id: id, model: model).id(id).disabled(working)
                     }
-                    SavedDraftsView(drafts: memo.savedDrafts, delete: deleteDraft)
+                    if memo.canGenerateDraft, let id = UUID(uuidString: memo.id),
+                       let owner = model.account?.id, let api = model.api, !deletionPending {
+                        DraftGenerator(kind: $draftKind, attempt: api.draftGeneration.attempt(for: id, kind: draftKind)) {
+                            await generateDraft(for: id, owner: owner)
+                        }.disabled(working || model.busy)
+                    }
+                    SavedDraftsView(drafts: memo.savedDrafts, delete: deleteDraft, selectedID: $selectedDraftID)
                         .id(memo.id).disabled(working || model.busy || deletionPending)
                     if let transcript = memo.transcript {
                         DisclosureGroup(isExpanded: $transcriptExpanded) {
@@ -918,10 +947,29 @@ struct MemoView: View {
         do {
             let updated = try await api.memo(id: id)
             guard !Task.isCancelled, model.account?.id == owner, refreshID == requestID else { return }
+            guard UUID(uuidString: updated.id) == id else { return }
+            if let savedID = api.draftGeneration.reconcile(updated) { selectedDraftID = savedID }
             memo = updated; error = nil
         } catch {
             guard !Task.isCancelled, refreshID == requestID else { return }
             model.handleAuthorization(error); self.error = error.localizedDescription
+        }
+    }
+    private func generateDraft(for id: UUID, owner: String) async {
+        guard !working, !model.busy, !deletionPending, model.account?.id == owner,
+              UUID(uuidString: memo.id) == id, let api = model.api else { return }
+        refreshID = UUID()
+        working = true
+        defer { working = false }
+        do {
+            let updated = try await api.generateDraft(draftKind, from: memo)
+            guard model.account?.id == owner, memo.id == updated.id, !deletionPending else { return }
+            memo = updated
+            selectedDraftID = updated.savedDrafts.first?.id
+            error = nil
+        } catch {
+            guard model.account?.id == owner else { return }
+            model.handleAuthorization(error)
         }
     }
     private func deleteDraft(_ draft: SavedDraft) async throws {
@@ -957,10 +1005,38 @@ struct MemoView: View {
 }
 
 
+private struct DraftGenerator: View {
+    @Binding var kind: DraftKind
+    let attempt: DraftGeneration.Attempt?
+    let generate: @MainActor () async -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Turn into").font(JarStyle.heading(17, relativeTo: .headline))
+            Picker("Draft format", selection: $kind) {
+                ForEach(DraftKind.allCases, id: \.self) { option in
+                    Text(option.title).tag(option)
+                }
+            }.pickerStyle(.menu).frame(minHeight: 44)
+            if let attempt, attempt.failure == nil {
+                ProgressView("Creating draft…")
+            } else {
+                if let failure = attempt?.failure {
+                    Label(failure, systemImage: "exclamationmark.circle")
+                        .font(JarStyle.body(15)).foregroundStyle(JarStyle.muted)
+                }
+                Button(attempt == nil ? "Create draft" : "Retry draft") {
+                    Task { await generate() }
+                }.frame(minHeight: 44)
+            }
+        }.jarCard()
+    }
+}
+
 private struct SavedDraftsView: View {
     let drafts: [SavedDraft]
     let delete: @MainActor (SavedDraft) async throws -> Void
-    @State private var selectedID: String?
+    @Binding var selectedID: String?
 
     var body: some View {
         if let draft = drafts.selectedDraft(id: selectedID) {

@@ -15,10 +15,12 @@ import Foundation
 }
 @MainActor public final class APIClient: MemoTransport, MemoDiscardTransport, MemoDeleteTransport {
     public let baseURL: URL
+    public let draftGeneration = DraftGeneration()
     public var token: String? {
         didSet {
             guard oldValue != token else { return }
             authorizationID = UUID()
+            draftGeneration.reset()
             authorizationChanged?()
         }
     }
@@ -81,7 +83,7 @@ import Foundation
         try Self.validate(data, response)
         return try JSONDecoder().decode(T.self, from: data)
     }
-    func submit(_ request: SignupRequest) async throws {
+    func submit(_ request: SignedOutRequest) async throws {
         struct Ack: Decodable { let ok: Bool }
         let result: Ack = try await signedOutPost(request.path, fields: request.fields)
         guard result.ok else { throw URLError(.badServerResponse) }
@@ -145,7 +147,7 @@ import Foundation
         request.httpMethod = "POST"
         request.httpBody = try JSONEncoder().encode(["text": text, "voice": voice.rawValue])
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        return try await downloadAudio(request)
+        return try await downloadAudio(request).data
     }
     public func timeline() async throws -> [TimelineMemo] {
         guard token?.isEmpty == false else { throw APIError(status: 401, message: "Sign in again.") }
@@ -224,6 +226,31 @@ import Foundation
         let result: OK = try await call("memos/\(id.uuidString.lowercased())/delete", method: "POST")
         guard result.ok else { throw URLError(.badServerResponse) }
     }
+    public func generateDraft(_ kind: DraftKind, from memo: Memo) async throws -> Memo {
+        guard let token, !token.isEmpty else { throw APIError(status: 401, message: "Sign in again.") }
+        guard memo.canGenerateDraft, let memoID = UUID(uuidString: memo.id) else {
+            throw APIError(status: 412, message: "Wait for this memo to finish processing.")
+        }
+        let sessionID = authorizationID
+        let id = try draftGeneration.begin(memoID, kind: kind)
+        do {
+            let body = try JSONEncoder().encode(["kind": kind.rawValue, "requestId": id])
+            let data = try await mutationData("api/mobile/v1/memos/\(memoID.uuidString.lowercased())/drafts", method: "POST", body: body)
+            guard sessionID == authorizationID else { throw CancellationError() }
+            let action = try JSONDecoder().decode(MemoAction.self, from: data)
+            guard action.id == id, action.kind == kind.rawValue, SavedDraft(action) != nil else {
+                throw URLError(.badServerResponse)
+            }
+            var updated = memo
+            updated.actions = [action] + (memo.actions ?? []).filter { $0.id != id }
+            draftGeneration.finish(memoID, kind: kind, id: id)
+            return updated
+        } catch {
+            guard sessionID == authorizationID else { throw CancellationError() }
+            draftGeneration.finish(memoID, kind: kind, id: id, error: error)
+            throw error
+        }
+    }
     public func deleteDraft(_ draft: SavedDraft, from memo: Memo) async throws -> Memo {
         guard let memoID = UUID(uuidString: memo.id), let draftID = UUID(uuidString: draft.id),
               memo.savedDrafts.contains(draft) else {
@@ -231,6 +258,7 @@ import Foundation
         }
         let path = "api/mobile/v1/memos/\(memoID.uuidString.lowercased())/drafts/\(draftID.uuidString.lowercased())"
         try await performMutation(path, method: "DELETE")
+        _ = draftGeneration.reconcile(memo)
         var updated = memo
         updated.actions?.removeAll { $0.id == draft.id }
         return updated
@@ -240,6 +268,11 @@ import Foundation
         try await performMutation(path, method: "POST", body: JSONEncoder().encode(email))
     }
     private func performMutation(_ path: String, method: String, body: Data? = nil) async throws {
+        let data = try await mutationData(path, method: method, body: body)
+        struct Result: Decodable { let ok: Bool }
+        guard try JSONDecoder().decode(Result.self, from: data).ok else { throw URLError(.badServerResponse) }
+    }
+    private func mutationData(_ path: String, method: String, body: Data?) async throws -> Data {
         guard let token, !token.isEmpty else { throw APIError(status: 401, message: "Sign in again.") }
         let authorization = authorizationID
         var request = URLRequest(url: baseURL.appending(path: path))
@@ -253,8 +286,7 @@ import Foundation
         let (data, response) = try await session.data(for: request, delegate: NoRedirect())
         guard authorization == authorizationID else { throw CancellationError() }
         try Self.validate(data, response)
-        struct Result: Decodable { let ok: Bool }
-        guard try JSONDecoder().decode(Result.self, from: data).ok else { throw URLError(.badServerResponse) }
+        return data
     }
     public func discard(id: UUID) async throws {
         struct OK: Decodable { let ok: Bool }
@@ -263,10 +295,20 @@ import Foundation
     /// Bounded, cookie-free download. Redirects are refused so credentials never
     /// travel to a storage/CDN URL. The caller owns the private session cache.
     public func audio(id: UUID) async throws -> Data {
-        let request = URLRequest(url: baseURL.appending(path: "api/mobile/v1/memos/\(id.uuidString.lowercased())/audio"))
-        return try await downloadAudio(request)
+        try await downloadAudio(memoAudioRequest(id)).data
     }
-    private func downloadAudio(_ input: URLRequest) async throws -> Data {
+    public func originalAudio(id: UUID) async throws -> OriginalAudio {
+        guard token?.isEmpty == false else { throw URLError(.userAuthenticationRequired) }
+        let authorization = authorizationID
+        let (data, response) = try await downloadAudio(memoAudioRequest(id))
+        guard authorization == authorizationID else { throw CancellationError() }
+        return try OriginalAudio(id: id, data: data, contentType: response.mimeType,
+                                 expectedLength: response.expectedContentLength, status: response.statusCode)
+    }
+    private func memoAudioRequest(_ id: UUID) -> URLRequest {
+        URLRequest(url: baseURL.appending(path: "api/mobile/v1/memos/\(id.uuidString.lowercased())/audio"))
+    }
+    private func downloadAudio(_ input: URLRequest) async throws -> (data: Data, response: HTTPURLResponse) {
         var request = input
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirect())
@@ -283,7 +325,8 @@ import Foundation
             data.append(byte)
         }
         guard !data.isEmpty else { throw APIError(status: 0, message: "This audio file is empty.") }
-        return data
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (data, http)
     }
     public func confirm(id: UUID) async throws -> Memo {
         try await call("memos/\(id.uuidString.lowercased())/confirm", method: "POST")

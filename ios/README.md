@@ -9,7 +9,7 @@ An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a sh
 3. From the repository root, run `xcodegen generate --spec ios/project.yml`. Open `ios/Thoughtjar.xcodeproj`.
 4. Select your signing team and, if necessary, a unique bundle identifier. Choose a physical iPhone and run the Thoughtjar scheme. A simulator can exercise screens but cannot prove lock-screen audio or interruption behavior.
 5. The configured server is `https://thoughtjar.app`. The `/api/mobile/v1` endpoints are live in production deployment 227 (source commit `678e10e5f7cad696cab1abaa2d08fb7af653846a`). To use a separate deployed development backend, change `ThoughtjarServerURL` in `project.yml` and regenerate. Only HTTPS origins are accepted; do not put service keys in the app.
-6. Sign in using a verified account. **Create an account** and **Verify email** (including resend) require the [mobile signup service](https://github.com/prophen/voice-memo/pull/77) on the configured server. Password reset stays on the web.
+6. Sign in using a verified account. **Create an account** and **Verify email** (including resend) require the [mobile signup service](https://github.com/prophen/voice-memo/pull/77) on the configured server. **Reset your password** requires the [mobile reset service](https://github.com/prophen/voice-memo/pull/80).
 
 Generated Xcode project and Info.plist files are ignored. `project.yml` is the source of truth. Signing team settings are local. The AppIcon asset set uses a single opaque 1024×1024 PNG adapted from `public/icon.png`. Distribution configuration remains release work.
 
@@ -36,8 +36,24 @@ app. Do not use a real account or send email for these checks.
 Source walkthrough: **Create an account** → show/hide password → **Create
 account** → **Resend code** or **Verify email** → **Continue to sign in**.
 Check the separate **Verify email** entry for returning users. Confirm that
-only the email carries back to sign-in and the sample and web reset remain
+only the email carries back to sign-in and the sample and native reset remain
 available. This is not a layout, delivery or device test.
+
+### Password reset — offline QA
+
+Use the iPhone revision pinned in the reset PR and the same Mac commands
+above. The `--signup` suite also prints “Passed offline password reset checks.”
+It matches the [reset contract at 19df48d](https://github.com/prophen/voice-memo/blob/19df48d30445c7edba03e56576a5ead70d560ec4/ios/README.md#L203-L212):
+only email goes to `forgot-password`; `reset-password` adds the six-digit
+string and untrimmed new password. Neither returns a usable session.
+
+Trace **Reset your password** → **Send reset code** (conditional notice)
+or **I already have a code** → **Change password** → **Continue to sign in**
+in source only. Check that the sign-in password is cleared, not prefilled.
+Fixtures cover invalid input, expired code, requesting another code,
+throttling, offline and negative acknowledgements, leading zeros and
+ignoring an unexpected token before separate verified sign-in. No launch,
+Simulator, device, account, service or email delivery is needed.
 
 ## First-use sample — offline QA
 
@@ -143,7 +159,7 @@ Open **Ask Pip** under **Your memos** or in a memo’s details. Both search the 
 - Library refresh failures have a separate warning that clears after a successful library fetch, including the fetch at the end of sync. A timeout does not claim the device is offline or that sync is unavailable; recording/recovery errors remain separate.
 - Sync has its own inline “Saved on iPhone · Syncing…” status and does not block starting another recording. A recording saved during sync requests another queue pass; refresh and sign-out wait until sync finishes to keep the active account stable.
 - Sync after saving, on returning to the foreground, and via the Sync button. Failed uploads retain audio. A stable memo UUID and remote-state reconciliation prevent duplicate uploads after a lost confirmation response.
-- Local audio export through the system share sheet. Synced audio copies are retained deliberately in this first version.
+- Local audio export through the system share sheet. For synced memos without a local file, use **Original audio → Save original audio to Files**. Only this action downloads a separate, unmodified original for export. The app keeps it in memory until dismissal; copies saved to Files remain there after sign-out.
 
 Recording is designed to continue while the screen is locked, using AVAudioSession and background audio. The user confirmed a short physical-device check: record while locked, unlock, stop, and check that the saved audio includes the locked portion. The extended lock-screen check also passed: audio near the beginning and end was present and the duration matched the recording interval. Phone-call and headset-disconnection checks passed separately. Files use protection that permits access after the first unlock. Do not promise recovery of an unfinalized AAC file after force quit, power loss, or process termination: recovery is best effort, and the source is preserved.
 
@@ -191,6 +207,18 @@ User-confirmed on the iPhone 12 Pro Max after deployment:
 Remaining device acceptance before the first TestFlight build:
 
 - Interrupt the audio transfer itself and retry; check that one memo is created. Recovery between upload and confirmation has passed.
+
+### Offline QA: draft generation and saved drafts
+
+On a Mac with Xcode 16+ (Swift 6, macOS 14+), from the repo root at the PR revision:
+
+```sh
+swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --drafts
+```
+
+Expect `Passed draft generation, retry, selection, copy and deletion checks.` The fake URL protocol uses synthetic memos and intercepts every draft request. No server, credentials, model, audio output, Simulator or device is needed. The checks cover all three formats, lost responses, a second intentional generation, refresh reconciliation, invalid replies, status errors, overlapping taps and session changes.
+
+In memo details, **Turn into** requires a ready memo with a nonblank transcript. **Create draft** selects the saved result. **Retry draft** reuses the request UUID for that memo and format while signed in, even after leaving the screen. Pending IDs are in memory only; after relaunch, refresh saved drafts before creating another. Generation requires the [mobile draft adapter](https://github.com/prophen/voice-memo/pull/83).
 
 ### Offline QA: recording privacy
 
@@ -285,6 +313,9 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
   live service, audio hardware or Simulator needed. These checks don't verify
   SwiftUI layout, VoiceOver, touch selection or on-device refresh.
 - `GET /memos/:id`: memo details including transcript.
+- `POST /memos/:id/drafts`: send only `{ "kind": "todo", "requestId": "534356ab-e082-45b3-959f-27da4c402ca2" }` as JSON. Kinds: `todo`, `x_post`, `blog_outline`. Returns the saved action `{ id, kind, content, created_at }` from the owner's ready memo, with the lowercase request UUID as its ID. Requires the updated Worker.
+  - Allocate one UUID per deliberate generation. Keep it with the account, memo and kind and resend unchanged on retry, including after a timeout. Reconcile by ID, not by appending every response. A saved action replays without another model operation. A failed provider attempt (502) still counts toward the shared daily limit (429); wait for processing on 412. Never retry a deleted draft or reuse an ID for another operation.
+  - Offline QA from repo root (Node 22.13+ with dependencies installed): `npm test -- tests/mobile.test.ts -t 'mobile draft generation'`. Six checks use in-memory SQLite, synthetic sessions and a fake transform. For each kind, overlapping requests and replay at quota must yield the same single memo action; a fresh ID at quota must fail. No device, account or network needed.
 - `POST /memos/:id/email`: `{ requestId, to, includeSummary }` → `{ ok: true }`. Requires the updated Worker. Retry reuses the original request and may return 429 if already reserved. Check delivery before composing a new email. Offline checks: `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --email` and `npx vitest run tests/mobile.test.ts`.
 - `POST /uploads`: `{ memoId, contentType, size, durationMs }` → presigned PUT URL.
 - `POST /memos/:id/confirm`: process/reconcile the uploaded memo.
@@ -518,3 +549,15 @@ The question is a local button press; the answering peer sends a fixed sample, n
 **Decision:** keep [stasel/WebRTC M159](https://github.com/stasel/WebRTC/releases/tag/159.0.0) as a candidate only. This upstream milestone build provides native peer connections, data channels and manual audio gating. The download is 46,324,141 bytes across platforms; the arm64 iOS framework executable is 12,507,624 bytes (5,782,457 gzip, not an App Store size estimate). The normal Thoughtjar project links none of it. Before shipping, review upstream updates, redistribution notices and privacy requirements, and measure the thinned app.
 
 **Result:** Xcode 26.6 signed Debug XCTest passed on iPhone 17 Pro Simulator (iOS 26.5); unsigned iOS Release test bundle built. Physical iPhone not tested. With a development team selected, repeat the test on device, confirm no microphone indicator or permission prompt, and repeat after teardown. This does not prove audio, provider interoperability or call UI. Before enabling calls, verify recording exclusion, interruption/route/lock teardown and microphone release on device. A separate mobile bearer endpoint and backend release are required; do not use browser authentication or put provider credentials in the app.
+
+### Offline synced audio export (Debug Simulator only)
+
+Generate the normal Thoughtjar project and install its Debug build on the selected Simulator. From the repository root, with `UDID` set to that Simulator:
+
+```sh
+tone=ios/ThoughtjarCore/Tests/ThoughtjarCoreTests/Fixtures/tone.webm
+SIMCTL_CHILD_THOUGHTJAR_EXPORT_WEBM="$(base64 < "$tone" | tr -d '\n')" \
+  xcrun simctl launch --terminate-running-process "$UDID" app.thoughtjar.ios -offlineAudioExport
+```
+
+Expect **Offline export tone** in the real memo detail screen. The fixture skips Keychain and local storage, intercepts only this session’s requests, and fails unmatched requests locally. Tap **Save original audio to Files** and save to **On My iPhone**. Compare the saved WebM with `cmp "$tone" "$saved"` on the Mac (3,077 bytes, SHA-256 `5782d1607f1bc37cd7724aa9b8215f72bdba397d375b9a4c5ed414d85ab8f708`). Launch without the argument to return to normal behavior.

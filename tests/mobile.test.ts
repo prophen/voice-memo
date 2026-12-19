@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
+  transform: vi.fn(),
   speech: vi.fn(),
   deleteObject: vi.fn(),
   mail: vi.fn(),
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     vi.fn<(input: { messages: { content: string }[] }) => Promise<unknown>>(),
 }));
 vi.mock("~/server/openai", () => ({
+  transform: mocks.transform,
   models: { text: "synthetic" },
   getOpenAI: () => ({
     audio: { speech: { create: mocks.speech } },
@@ -33,7 +35,7 @@ vi.mock("~/lib/session", () => ({
   sessionCookie: () => "",
 }));
 import { serveMobile } from "~/server/http/mobile";
-import { DELETE } from "~/app/api/mobile/v1/[...path]/route";
+import { DELETE, POST } from "~/app/api/mobile/v1/[...path]/route";
 const user = { id: "alice", email: "alice@example.com", verified: true };
 function request(
   path: string,
@@ -800,6 +802,110 @@ it("uses only the bearer owner's day, with empty, quota and cited digest results
 });
 
 const memoId = "ac8e387f-fb89-4a4e-94e0-12c53658c953";
+describe("mobile draft generation", () => {
+  const path = `/memos/${memoId}/drafts`;
+  const requestId = "534356ab-e082-45b3-959f-27da4c402ca2";
+  const input = { kind: "todo", requestId };
+  const send = (body: unknown = input) => POST(request(path, "POST", body));
+  let db: DatabaseSync;
+  beforeEach(() => {
+    db = new DatabaseSync(":memory:");
+    db.exec(readFileSync("migrations/001_initial.sql", "utf8"));
+    db.exec(readFileSync("migrations/004_model_usage.sql", "utf8"));
+    db.exec("ALTER TABLE memos ADD COLUMN owner_id TEXT");
+    db.prepare(
+      `INSERT INTO memos
+      (id, owner_id, status, transcript, created_at, updated_at, audio_key)
+      VALUES (?, ?, 'ready', 'Pack lunch', 'now', 'now', 'private')`,
+    ).run(memoId, user.id);
+    mocks.query.mockImplementation((sql: string, values: SQLInputValue[]) =>
+      db.prepare(sql).all(...values),
+    );
+    mocks.transform.mockResolvedValue("Synthetic draft");
+    return () => db.close();
+  });
+
+  it.each(["todo", "x_post", "blog_outline"])(
+    "saves %s once across concurrent requests and lost responses",
+    async (kind) => {
+      const generate = () => send({ kind, requestId });
+      const [first, overlap] = await Promise.all([generate(), generate()]);
+      expect(first.status).toBe(200);
+      expect(first.headers.get("cache-control")).toBe("no-store");
+      const action: unknown = await first.json();
+      expect(action).toEqual({
+        id: requestId,
+        kind,
+        content: "Synthetic draft",
+        created_at: expect.any(String) as unknown,
+      });
+      expect(await overlap.json()).toEqual(action);
+      expect(
+        db
+          .prepare("SELECT operations FROM model_usage WHERE owner_id = ?")
+          .get(user.id),
+      ).toEqual({ operations: 1 });
+      db.exec("UPDATE model_usage SET operations = 100");
+      const replay = await send({ kind, requestId: requestId.toUpperCase() });
+      expect(await replay.json()).toEqual(action);
+      expect((await send({ kind, requestId: memoId })).status).toBe(429);
+      expect(mocks.transform).toHaveBeenCalledExactlyOnceWith(
+        "Pack lunch",
+        kind,
+      );
+      const detail = await serveMobile(request(`/memos/${memoId}`));
+      expect(await detail.json()).toMatchObject({ actions: [action] });
+    },
+  );
+
+  it("rejects invalid input and unverified sessions before database access", async () => {
+    for (const body of [
+      { kind: "todo" },
+      { ...input, requestId: "bad" },
+      { ...input, kind: "email" },
+      { ...input, id: requestId },
+    ])
+      expect((await send(body)).status).toBe(400);
+    expect(
+      (await POST(request(path, "POST", input, { authorization: "" }))).status,
+    ).toBe(401);
+    mocks.session.mockResolvedValueOnce({ ...user, verified: false });
+    expect((await send()).status).toBe(403);
+    expect(mocks.query).not.toHaveBeenCalled();
+    expect(mocks.transform).not.toHaveBeenCalled();
+  });
+
+  it("checks ownership and readiness before reserving usage", async () => {
+    mocks.session.mockResolvedValueOnce({ ...user, id: "bob" });
+    expect((await send()).status).toBe(404);
+    db.exec("UPDATE memos SET status = 'processing'");
+    expect((await send()).status).toBe(412);
+    db.exec("UPDATE memos SET status = 'ready', transcript = NULL");
+    expect((await send()).status).toBe(412);
+    expect(db.prepare("SELECT * FROM model_usage").all()).toEqual([]);
+    expect(mocks.transform).not.toHaveBeenCalled();
+  });
+
+  it("retries a failed attempt with the same ID without exposing provider errors", async () => {
+    mocks.transform.mockRejectedValueOnce(
+      new Error("private provider message"),
+    );
+    const failed = await send();
+    expect(failed.status).toBe(502);
+    expect(await failed.json()).toEqual({
+      error: "Could not generate a draft. Please try again.",
+    });
+    expect(db.prepare("SELECT * FROM memo_actions").all()).toEqual([]);
+    expect(await (await send()).json()).toMatchObject({ id: requestId });
+    expect(db.prepare("SELECT operations FROM model_usage").get()).toEqual({
+      operations: 2,
+    });
+    mocks.session.mockResolvedValueOnce({ ...user, id: "bob" });
+    expect((await send()).status).toBe(404);
+    expect(mocks.transform).toHaveBeenCalledTimes(2);
+  });
+});
+
 const emailPath = `/memos/${memoId}/email`;
 const emailInput = {
   requestId: "534356ab-e082-45b3-959f-27da4c402ca2",

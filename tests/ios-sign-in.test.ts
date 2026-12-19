@@ -28,7 +28,7 @@ describe("iPhone sign-in password", () => {
     expect(field).toContain(".onDisappear { showPassword = false }");
     for (const action of [
       submit,
-      member("func openSignup("),
+      member("func openForm("),
       member("var sampleButton:"),
     ]) {
       expect(action).toMatch(

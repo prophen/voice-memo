@@ -456,10 +456,12 @@ private final class AudioProtocol: URLProtocol, @unchecked Sendable {
         let authorized = request.value(forHTTPHeaderField: "Authorization") == "Bearer test-token"
         let clean = request.url?.query == nil && request.value(forHTTPHeaderField: "Cookie") == nil
         let oversized = request.url!.path.contains("00000000-0000-0000-0000-000000000001")
+        let original = request.url!.path == "/api/mobile/v1/memos/00000000-0000-0000-0000-000000000002/audio"
+        let body = original ? exportTone : Data("audio".utf8)
         let response = HTTPURLResponse(url: request.url!, statusCode: authorized && clean ? 200 : 401, httpVersion: nil,
-            headerFields: ["Content-Length": oversized ? "15728641" : "5"])!
+            headerFields: ["Content-Length": oversized ? "15728641" : String(body.count), "Content-Type": "audio/webm"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data("audio".utf8))
+        client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() { }
@@ -467,6 +469,10 @@ private final class AudioProtocol: URLProtocol, @unchecked Sendable {
 @MainActor func privateAudioContract() async throws {
     let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AudioProtocol.self]
     let api = try APIClient(baseURL: URL(string: "https://example.com")!, token: "test-token", session: URLSession(configuration: config))
+    let id = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
+    let original = try await api.originalAudio(id: id)
+    try check(original.data == exportTone)
+    try check(original.filename.hasSuffix(".webm"))
     let data = try await api.audio(id: UUID())
     try check(data == Data("audio".utf8))
     do { _ = try await api.audio(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!); throw CheckFailure("Expected size limit") }
@@ -475,6 +481,9 @@ private final class AudioProtocol: URLProtocol, @unchecked Sendable {
         let speech = try await api.speech("Hello", voice: voice)
         try check(speech == Data("audio".utf8))
     }
+    api.token = "expired"
+    do { _ = try await api.originalAudio(id: id); throw CheckFailure("Expected export auth refusal") }
+    catch let error as APIError { try check(error.status == 401) }
     api.token = nil
     do { _ = try await api.speech("Hello", voice: .marin); throw CheckFailure("Expected expired speech auth") }
     catch let error as APIError { try check(error.status == 401) }
@@ -555,6 +564,15 @@ func signInEmailChecks() throws {
 
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--export"] {
+            try await originalAudioChecks()
+            if CommandLine.arguments.dropFirst() == ["--export"] {
+                try await privateAudioContract()
+                try await localReviewChecks()
+                print("Passed private audio transport and local selection checks.")
+                return
+            }
+        }
         if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--signup"] {
             try await signupChecks()
             if CommandLine.arguments.dropFirst() == ["--signup"] { return }
@@ -617,7 +635,8 @@ func signInEmailChecks() throws {
         try savedDraftChecks()
         try reminderChecks()
         try await draftDeletionChecks()
-        print("Passed saved draft selection, copy and deletion checks.")
+        try await draftGenerationChecks()
+        print("Passed draft generation, retry, selection, copy and deletion checks.")
         if CommandLine.arguments.dropFirst() == ["--drafts"] { return }
         try await microphoneChecks()
         try failedStartsLeaveNoInterruptedRecording()
