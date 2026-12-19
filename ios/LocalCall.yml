@@ -26,6 +26,8 @@ targets:
       - LiveSpike/LocalCall.swift
       - LiveSpike/LocalService.swift
       - LiveSpike/LocalLifecycleTests.swift
+      - path: ThoughtjarCore/Tests/ThoughtjarCoreTests/Fixtures/tone.webm
+        buildPhase: resources
       - Thoughtjar/AppModel.swift
       - Thoughtjar/Recorder.swift
       - Thoughtjar/KeychainSession.swift

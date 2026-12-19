@@ -3,6 +3,31 @@ import XCTest
 import ThoughtjarCore
 
 final class LocalLifecycleTests: XCTestCase {
+    @MainActor
+    func testSessionChangeClearsPendingMemoBeforePlaybackStarts() throws {
+        let model = AppModel()
+        let api = try XCTUnwrap(model.api)
+        let notify = try XCTUnwrap(api.authorizationChanged)
+        let tone = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "tone", withExtension: "webm"))
+        let id = UUID()
+        let playback = model.playback
+        defer { playback.stop(clearCache: true) }
+        playback.toggle(.memo(id), local: tone, api: api, owner: "practice") { _ in
+            XCTFail("Cancelled playback should not report an error")
+        }
+        XCTAssertEqual(playback.memoID, id)
+        XCTAssertTrue(playback.loading)
+
+        // Notify before yielding the main actor, without changing accounts.
+        notify()
+        XCTAssertNil(playback.item)
+        XCTAssertFalse(playback.loading)
+        XCTAssertFalse(playback.playing)
+        XCTAssertNil(playback.error)
+        XCTAssertEqual(playback.elapsed, 0)
+        XCTAssertEqual(playback.duration, 0)
+    }
+
     func testHeadsetHandoffAndSpeakerFallback() {
         for reason in [AVAudioSession.RouteChangeReason.routeConfigurationChange, .oldDeviceUnavailable, .newDeviceAvailable] {
             XCTAssertFalse(LocalCall.lostRoute(reason, previous: [.bluetoothHFP], current: [.headphones]))
