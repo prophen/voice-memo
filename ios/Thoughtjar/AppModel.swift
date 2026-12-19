@@ -321,6 +321,7 @@ import ThoughtjarCore
         stop(); item = selection; loading = true
         let request = generation
         task = Task {
+            guard generation == request, !blocked, !Task.isCancelled else { return }
             do {
                 let audio: AVAudioPlayer
                 switch selection {

@@ -34,8 +34,8 @@ Each issue includes scope, source references, acceptance criteria and validation
 | Original audio playback and seek | #13 local/authenticated playback, seek and retry implemented locally | Local WebM/Opus wrapping implemented; physical retest and remaining unsupported formats pending |
 | Processing updates, retry, discard unfinished memo | #13 states, foreground polling, retry and durable discard implemented locally | Discard adapter requires backend release; device verification pending |
 | Ask Pip typed questions, follow-ups, cited sources, new conversation | Implemented in client and adapter | Requires backend release and device checks |
-| Listen to Pip answers, Marin/Cedar choice and previews | Missing | Phase 3 |
-| Morning rewind with citations and spoken recap | Missing | Phase 3 |
+| Listen to Pip answers, Marin/Cedar choice and previews | Implemented in client and adapter | Requires backend release and device checks |
+| Morning rewind with citations and spoken recap | Implemented in client and adapter | Requires backend release and device checks |
 | Talk to Pip live, captions, mute/end, minimized ongoing conversation, voice visualization | Missing | Phase 4 |
 | Turn into to-do list, X post, blog outline; saved draft selection/copy/delete | Missing | Phase 5 |
 | Suggested calendar reminder, editable title/date, .ics export | Missing | Phase 5 |

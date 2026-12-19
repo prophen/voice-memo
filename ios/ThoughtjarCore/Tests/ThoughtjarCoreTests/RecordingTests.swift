@@ -274,6 +274,12 @@ func signInEmailChecks() throws {
 }
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.dropFirst() == ["--pip"] {
+            try await pipChecks()
+            try await privateAudioContract()
+            print("Passed bearer audio and Pip speech checks.")
+            return
+        }
         try recordControlReadiness()
         print("Passed Record control readiness checks.")
         try signInEmailChecks()

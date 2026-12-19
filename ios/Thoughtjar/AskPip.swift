@@ -122,6 +122,7 @@ private struct AskPipSheet: View {
             if selected, let error = player.error { Text(error).font(.callout) }
             Button {
                 if loading { player.stop(); return }
+                if playing { player.pause(); return }
                 guard model.account?.id == owner, !model.audioBlocked, let api = model.api else { return }
                 player.toggle(item, text: text, api: api, owner: owner) { model.handleAuthorization($0) }
             } label: {
@@ -130,7 +131,7 @@ private struct AskPipSheet: View {
                     else { Image(systemName: playing ? "pause.fill" : replay ? "arrow.counterclockwise" : "play.fill") }
                     Text(title)
                 }.frame(minHeight: 44)
-            }.disabled(!loading && model.audioBlocked)
+            }.disabled(!loading && !playing && model.audioBlocked)
         }
     }
 
