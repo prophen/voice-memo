@@ -107,6 +107,77 @@ it("scopes native library and memo reads to the token owner", async () => {
       .status,
   ).toBe(404);
 });
+it.each([
+  ["search=journal", ["%journal%"]],
+  ["search=++", []],
+  [
+    "from=2026-03-02T08:00:00Z&to=2026-03-09T07:00:00Z",
+    ["2026-03-02T08:00:00.000Z", "2026-03-09T07:00:00.000Z"],
+  ],
+] as const)("supports independent list filters: %s", async (params, values) => {
+  expect((await serveMobile(request(`/memos?${params}`))).status).toBe(200);
+  expect(mocks.query).toHaveBeenCalledWith(expect.any(String), [
+    "alice",
+    ...values,
+    51,
+    0,
+  ]);
+});
+it("pages only the owner's literal matches inside a DST week", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(readFileSync("migrations/001_initial.sql", "utf8"));
+    db.exec("ALTER TABLE memos ADD COLUMN owner_id TEXT");
+    mocks.query.mockImplementation((sql: string, values: SQLInputValue[]) =>
+      db.prepare(sql).all(...values),
+    );
+    const insert = db.prepare(`INSERT INTO memos
+      (id, owner_id, created_at, updated_at, status, audio_key, transcript)
+      VALUES (?, ?, ?, 'now', 'ready', 'audio', ?)`);
+    const from = "2026-03-02T08:00:00Z";
+    const to = "2026-03-09T07:00:00Z";
+    const term = "50%_off";
+    const ids = Array.from({ length: 51 }, (_, i) => String(99 - i));
+    const last = "2026-03-09T06:59:59.999Z";
+    for (const id of ids) insert.run(id, "alice", last, term);
+    insert.run("start", "alice", "2026-03-02T08:00:00.000Z", term);
+    insert.run("before", "alice", "2026-03-02T07:59:59.999Z", term);
+    insert.run("end", "alice", "2026-03-09T07:00:00.000Z", term);
+    insert.run("wildcard", "alice", last, "500Xoff");
+    insert.run("private", "bob", last, term);
+
+    async function page(offset: number) {
+      const params = new URLSearchParams({
+        search: " 50%_OFF ",
+        from,
+        to,
+        offset: String(offset),
+        ownerId: "bob",
+      });
+      const response = await serveMobile(request(`/memos?${params}`));
+      expect(response.status).toBe(200);
+      const { memos, hasMore } = (await response.json()) as {
+        memos: { id: string }[];
+        hasMore: boolean;
+      };
+      return { ids: memos.map((memo) => memo.id), hasMore };
+    }
+    expect(await page(0)).toEqual({ ids: ids.slice(0, 50), hasMore: true });
+    expect(await page(50)).toEqual({ ids: ["49", "start"], hasMore: false });
+    expect(await page(52)).toEqual({ ids: [], hasMore: false });
+  } finally {
+    db.close();
+  }
+});
+it.each([
+  "from=2026-03-02T08:00:00Z",
+  "to=2026-03-09T07:00:00Z",
+  "from=invalid&to=2026-03-09T07:00:00Z",
+  `search=${"a".repeat(201)}`,
+])("rejects invalid list filters: %s", async (params) => {
+  expect((await serveMobile(request(`/memos?${params}`))).status).toBe(400);
+  expect(mocks.query).not.toHaveBeenCalled();
+});
 it("validates pagination and bounded upload metadata", async () => {
   expect((await serveMobile(request("/memos?offset=-1"))).status).toBe(400);
   expect(

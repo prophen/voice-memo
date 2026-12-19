@@ -62,7 +62,7 @@ Open **Ask Pip** under **Your memos** or in a memo’s details. Both search the 
 
 ## Implemented slice
 
-- SwiftUI sign-in, recording, latest 50 memos, summary and transcript screens.
+- SwiftUI sign-in, recording, searchable paged library with local week filters and daily groups, summary and transcript screens.
 - Keychain session storage, token revocation on sign-out everywhere, and no browser cookie dependency.
 - Bluetooth hands-free microphone input is enabled. While recording, the screen shows the actual active input name from the audio session and updates when the route changes. Connect a headset before starting; the label confirms whether iOS selected it or the iPhone microphone. The update passed a signed device build and was installed and launched on the iPhone 12 Pro Max. The user confirmed headset input and the microphone label. The first disconnect test exposed continued recording after fallback to the iPhone microphone. The recorder now compares active input identifiers with the recording’s original input and stops/saves on a change, regardless of the route-change reason. The user confirmed the physical-device retest passed: disconnecting the headset saved and stopped the recording, with no automatic restart.
 - Mono AAC/M4A recording, up to 15 minutes, with the audio background mode and microphone usage description.
@@ -151,7 +151,12 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
 - `POST /login`: `{ email, password }` → `{ token, user }`, verified users only.
 - `GET /session`: current verified account.
 - `POST /logout`: revoke sessions everywhere.
-- `GET /memos?offset=0`: `{ memos, hasMore }`.
+- `GET /memos?offset=0`: `{ memos, hasMore }`, newest first, up to 50 per page.
+  Optional `search` matches literal text in title, summary, tags or transcript
+  (trimmed, max 200 characters). Send `from` (inclusive) and `to` (exclusive)
+  together as UTC ISO 8601 timestamps ending in `Z`. Combine either filter
+  with pagination; repeat the filters and advance `offset` by the number
+  returned while `hasMore` is true. Reset it to zero when filters change.
 - `GET /memos/:id`: memo details including transcript.
 - `POST /memos/:id/email`: `{ requestId, to, includeSummary }` → `{ ok: true }`. Requires the updated Worker. Retry reuses the original request and may return 429 if already reserved. Check delivery before composing a new email. Offline checks: `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --email` and `npx vitest run tests/mobile.test.ts`.
 - `POST /uploads`: `{ memoId, contentType, size, durationMs }` → presigned PUT URL.

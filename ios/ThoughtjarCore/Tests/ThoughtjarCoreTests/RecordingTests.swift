@@ -393,7 +393,10 @@ func signInEmailChecks() throws {
             try await importChecks(fixtures: CommandLine.arguments.dropFirst(2).first)
             return
         }
-        try await importChecks()
+        if CommandLine.arguments.dropFirst().isEmpty { try await importChecks() }
+        try await memoLibraryChecks()
+        print("Passed memo filters, pagination, local dates and account reset checks.")
+        if CommandLine.arguments.dropFirst() == ["--library"] { return }
         if CommandLine.arguments.dropFirst() == ["--pip"] {
             try await pipChecks()
             try await privateAudioContract()
