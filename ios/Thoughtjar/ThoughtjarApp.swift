@@ -33,6 +33,8 @@ import ThoughtjarCore
 
 // The same jar proportions and resting waveform as the web mascot, drawn natively.
 private struct ThoughtJar: View {
+    var jar: WeeklyJar?
+
     var body: some View {
         Canvas { context, size in
             let scale = min(size.width / 48, size.height / 63)
@@ -44,6 +46,20 @@ private struct ThoughtJar: View {
             rounded(CGRect(x: 8.2, y: 8.5, width: 31.6, height: 5), 1.5, JarStyle.amber)
             rounded(CGRect(x: 3, y: 12.3, width: 42, height: 50.1), 9, JarStyle.amber)
             rounded(CGRect(x: 5.7, y: 16.7, width: 36.6, height: 37.6), 4, JarStyle.page)
+            if let jar {
+                for fly in jar.fireflies {
+                    let x = 10 + fly.x * 28
+                    let y = 21 + fly.y * 29
+                    let dot = CGRect(x: x - 1.7, y: y - 1.7, width: 3.4, height: 3.4)
+                    let halo = Path(ellipseIn: dot.insetBy(dx: -1.6, dy: -1.6))
+                    context.fill(halo, with: .color(JarStyle.glow.opacity(0.45 * fly.glow)))
+                    context.fill(Path(ellipseIn: dot), with: .color(JarStyle.amber.opacity(fly.glow)))
+                    if fly.unfinished {
+                        context.stroke(halo, with: .color(JarStyle.ink), lineWidth: 0.9)
+                    }
+                }
+                return
+            }
             for (index, height) in [3.0, 6, 10, 15, 21, 15, 10, 6, 3].enumerated() {
                 rounded(CGRect(x: 23 + 3.7 * Double(index - 4), y: 35.5 - height / 2, width: 1.9, height: height), 0.95, JarStyle.amber)
             }
@@ -254,7 +270,8 @@ struct ContentView: View {
         let control = RecordControl(recording: recording, finalizing: model.recorder?.isFinalizing == true, busyReason: model.busyReason)
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 24) {
-                ThoughtJar().frame(width: 70, height: 92)
+                ThoughtJar(jar: model.library.jars.first(where: { $0.id == MemoFilter(weekContaining: Date()).week?.start }))
+                    .frame(width: 70, height: 92)
                     .overlay(alignment: .topTrailing) {
                         Image("Firefly").resizable().scaledToFit().frame(width: 40, height: 40).offset(x: 22, y: -16)
                     }.accessibilityHidden(true)
@@ -469,34 +486,65 @@ struct ContentView: View {
 
 private struct LibraryFilters: View {
     let model: AppModel
-    @State private var search = ""
-    @State private var weekOnly = false
-    @State private var date = Date()
+    @State private var draft = MemoFilterDraft()
     @FocusState private var focused: Bool
 
-    private var filter: MemoFilter { MemoFilter(search: search, weekContaining: weekOnly ? date : nil) }
+    private var filter: MemoFilter { draft.filter }
     private var tooLong: Bool { filter.search.utf16.count > 200 }
+
+    private var shelf: some View {
+        let current = MemoFilter(weekContaining: Date()).week?.start
+        return ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 8) {
+                ForEach(model.library.jars) { jar in
+                    let selected = model.library.filter.week?.start == jar.id
+                    let label = jar.id == current ? "This week" : jar.id.formatted(date: .abbreviated, time: .omitted)
+                    let unfinished = jar.unfinishedCount
+                    Button {
+                        apply(draft.toggleJar(jar.id, applied: model.library.filter))
+                    } label: {
+                        VStack(spacing: 4) {
+                            ThoughtJar(jar: jar).frame(width: 54, height: 71)
+                            Text(label).font(.subheadline.bold())
+                            Text("\(jar.fireflies.count) \(jar.fireflies.count == 1 ? "memo" : "memos")")
+                            Label("\(unfinished) unfinished", systemImage: "circle")
+                                .opacity(unfinished == 0 ? 0 : 1)
+                                .accessibilityHidden(unfinished == 0)
+                        }
+                        .font(.caption).padding(8)
+                        .background(selected ? JarStyle.chip : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityHint(selected ? "Remove the week filter" : "Filter memos by this week")
+                }
+            }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            TextField("Search memos", text: $search)
+            if !model.library.jars.isEmpty { shelf }
+            if model.library.timelineFailed {
+                Text("Weekly jars couldn’t refresh. Pull down to retry.").font(.caption).foregroundStyle(JarStyle.muted)
+            }
+            TextField("Search memos", text: $draft.search)
                 .textFieldStyle(.roundedBorder).submitLabel(.search).focused($focused)
                 .onSubmit { if !tooLong { apply(filter) } }
             if tooLong { Text("Shorten your search to 200 characters.").font(.caption) }
-            Toggle("Filter by week", isOn: $weekOnly)
+            Toggle("Filter by week", isOn: $draft.weekOnly)
             if let week = filter.week {
-                DatePicker("Choose a day", selection: $date, displayedComponents: .date)
+                DatePicker("Choose a day", selection: $draft.date, displayedComponents: .date)
                 Text("Week of \(week.start.formatted(date: .complete, time: .omitted))")
                     .font(.subheadline).foregroundStyle(JarStyle.muted)
             }
             HStack {
                 Button("Apply filters") { apply(filter) }.disabled(tooLong)
                 Spacer()
-                if model.library.filter.active || !search.isEmpty || weekOnly {
+                if model.library.filter.active || !draft.search.isEmpty || draft.weekOnly {
                     Button("Clear filters") {
-                        search = ""
-                        weekOnly = false
-                        date = Date()
+                        draft = MemoFilterDraft()
                         apply(MemoFilter())
                     }
                 }
@@ -507,9 +555,7 @@ private struct LibraryFilters: View {
         }.jarCard()
         .disabled(model.audioBlocked || model.isSyncing)
         .onAppear {
-            search = model.library.filter.search
-            weekOnly = model.library.filter.week != nil
-            date = model.library.filter.week?.start ?? Date()
+            draft = MemoFilterDraft(model.library.filter)
         }
     }
 

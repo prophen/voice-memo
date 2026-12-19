@@ -125,6 +125,13 @@ import Foundation
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return try await downloadAudio(request)
     }
+    public func timeline() async throws -> [TimelineMemo] {
+        guard token?.isEmpty == false else { throw APIError(status: 401, message: "Sign in again.") }
+        let authorization = authorizationID
+        let rows: [TimelineMemo] = try await call("memos/timeline")
+        guard authorization == authorizationID else { throw CancellationError() }
+        return rows
+    }
     public func list(filter: MemoFilter = MemoFilter(), offset: Int = 0) async throws -> MemoPage {
         try await call("memos", query: filter.queryItems(offset: offset))
     }
