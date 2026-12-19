@@ -466,6 +466,7 @@ struct MemoView: View {
     @State private var working = false
     @State private var confirmingDiscard = false
     @State private var transcriptExpanded = false
+    @State private var transcriptEmail = TranscriptEmail()
     @State private var quoteRequest = 0
     @State private var refreshID = UUID()
     var body: some View {
@@ -480,7 +481,7 @@ struct MemoView: View {
                                 .font(JarStyle.body(15)).foregroundStyle(JarStyle.muted)
                         }
                         MemoTags(tags: memo.tags ?? [])
-                        if !isPipSource { AskPipButton(model: model) }
+                        if !isPipSource { AskPipButton(model: model).disabled(transcriptEmail.state == .sending) }
                     }
                     if let id = UUID(uuidString: memo.id) {
                         VStack(alignment: .leading, spacing: 8) {
@@ -539,7 +540,7 @@ struct MemoView: View {
                         }.jarCard()
                         if !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                            let id = UUID(uuidString: memo.id), let owner = model.account?.id {
-                            TranscriptEmailView(memoID: id, owner: owner, hasSummary: memo.summary?.isEmpty == false, model: model)
+                            TranscriptEmailView(memoID: id, owner: owner, hasSummary: memo.summary?.isEmpty == false, model: model, email: $transcriptEmail)
                                 .id(id).disabled(working)
                         }
                     }
@@ -548,6 +549,8 @@ struct MemoView: View {
         }
         .background(JarStyle.page).foregroundStyle(JarStyle.ink)
         .navigationTitle("Memo").navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(transcriptEmail.state == .sending)
+        .interactiveDismissDisabled(transcriptEmail.state == .sending)
         .toolbarBackground(JarStyle.page, for: .navigationBar)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }

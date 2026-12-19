@@ -6,7 +6,7 @@ struct TranscriptEmailView: View {
     let owner: String
     let hasSummary: Bool
     let model: AppModel
-    @State private var email = TranscriptEmail()
+    @Binding var email: TranscriptEmail
     @State private var recipient = ""
     @State private var includeSummary = false
 
