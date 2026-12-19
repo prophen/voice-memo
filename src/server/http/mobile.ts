@@ -5,6 +5,7 @@ import { createCaller } from "~/server/api/root";
 import { getSession, SESSION_COOKIE } from "~/lib/session";
 import { authAction } from "~/server/services/auth";
 import { boundedBody } from "~/server/route-auth";
+import { speechInput, speechResponse } from "./voice";
 import { serveAudio } from "./audio";
 
 const login = z.object({
@@ -92,6 +93,19 @@ export async function serveMobile(request: Request) {
       const input = await body(request, 256 * 1024);
       return json(
         await caller.memos.ask(input as Parameters<typeof caller.memos.ask>[0]),
+      );
+    }
+    if (path === "/speech" && request.method === "POST") {
+      const user = await caller.auth.me();
+      const input = speechInput.strict().parse(await body(request, 20000));
+      return await speechResponse(user.id, input);
+    }
+    if (path === "/memos/digest" && request.method === "POST") {
+      const input = await body(request);
+      return json(
+        await caller.memos.digest(
+          input as Parameters<typeof caller.memos.digest>[0],
+        ),
       );
     }
     if (path === "/uploads" && request.method === "POST") {

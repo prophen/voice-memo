@@ -11,11 +11,30 @@ import { getHarakumo } from "../harakumo";
 import { readAudio } from "../services/storage";
 import { signVoiceTicket, readVoiceTicket } from "../services/voice-ticket";
 import { logFailure } from "../diagnostics";
+export const speechInput = z.object({
+  text: z.string().trim().min(1).max(4096),
+  voice: z.enum(liveVoices).default("marin"),
+});
+export async function speechResponse(
+  owner: string,
+  data: z.infer<typeof speechInput>,
+) {
+  await reserveModelOperation(owner);
+  const speech = await getOpenAI().audio.speech.create({
+    model: runtimeEnv("OPENAI_TTS_MODEL") ?? "gpt-4o-mini-tts",
+    voice: data.voice,
+    input: data.text,
+    response_format: "mp3",
+  });
+  return new Response(speech.body, {
+    headers: {
+      "Cache-Control": "private, no-store",
+      "Content-Type": "audio/mpeg",
+    },
+  });
+}
 const input = z.union([
-  z.object({
-    text: z.string().trim().min(1).max(4096),
-    voice: z.enum(liveVoices).default("marin"),
-  }),
+  speechInput,
   z.object({
     action: z.literal("presign"),
     contentType: z.enum(audioTypes),
@@ -49,16 +68,7 @@ export async function serveVoice(request: Request) {
       return new Response("Invalid voice request", { status: 400, headers });
     }
     if ("text" in data) {
-      await reserveModelOperation(user.id);
-      const speech = await getOpenAI().audio.speech.create({
-        model: runtimeEnv("OPENAI_TTS_MODEL") ?? "gpt-4o-mini-tts",
-        voice: data.voice,
-        input: data.text,
-        response_format: "mp3",
-      });
-      return new Response(speech.body, {
-        headers: { ...headers, "Content-Type": "audio/mpeg" },
-      });
+      return await speechResponse(user.id, data);
     }
     const bucket = resourceId("HARAKUMO_BUCKET_ID");
     if (data.action === "presign") {

@@ -26,6 +26,7 @@ private struct AskPipSheet: View {
     let model: AppModel
     let owner: String
     @Bindable var chat: PipConversation
+    @AppStorage("thoughtjar.pipVoice") private var voice = PipVoice.marin
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -33,6 +34,8 @@ private struct AskPipSheet: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
+                        voiceControls
+                        rewindControls
                         Text("Ask about any of your processed memos.")
                             .foregroundStyle(JarStyle.muted)
                         if chat.exchanges.isEmpty {
@@ -50,6 +53,17 @@ private struct AskPipSheet: View {
                     if let id { proxy.scrollTo(id, anchor: .top) }
                 }
             }
+            .onAppear { chat.updateDay() }
+            .onDisappear { model.playback.stopPip() }
+            .onChange(of: voice) { model.playback.stopPip() }
+            .onChange(of: chat.rewind?.id) { old, _ in
+                if let old, model.playback.item == .speech(old, voice) { model.playback.stopPip() }
+            }
+            .onChange(of: chat.exchanges.map(\.id)) { _, ids in
+                if case .speech(let id, _) = model.playback.item, id != chat.rewind?.id, !ids.contains(id) {
+                    model.playback.stopPip()
+                }
+            }
             .background(JarStyle.page)
             .safeAreaInset(edge: .bottom) { composer }
             .foregroundStyle(JarStyle.ink)
@@ -63,10 +77,69 @@ private struct AskPipSheet: View {
         }
     }
 
+    private var voiceControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Pip’s voice is AI-generated.").font(.callout).foregroundStyle(JarStyle.muted)
+            Picker("Pip’s voice", selection: $voice) {
+                ForEach(PipVoice.allCases, id: \.self) { option in
+                    Text(option.rawValue.capitalized).tag(option)
+                }
+            }.pickerStyle(.segmented)
+            listen(.preview(voice), label: "Preview " + voice.rawValue.capitalized)
+        }
+    }
+
+    private var rewindControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Morning Rewind", systemImage: "sunrise")
+                .font(JarStyle.heading(19, relativeTo: .headline))
+            if let rewind = chat.rewind { exchangeCard(rewind) }
+            if let failure = chat.rewindFailure { Text(failure).font(.callout) }
+            if chat.isRewinding {
+                ProgressView("Looking back at yesterday…")
+            } else {
+                Button(chat.rewindFailure != nil ? "Try again" : chat.rewind == nil ? "Recap yesterday’s memos" : "Refresh recap") {
+                    Task {
+                        guard model.account?.id == owner, let api = model.api else { return }
+                        do { try await chat.refreshRewind { try await api.digest($0) } }
+                        catch { model.handleAuthorization(error) }
+                    }
+                }.frame(minHeight: 44)
+            }
+        }
+    }
+
+    private func listen(_ item: MemoPlayback.Item, label: String, text: String? = nil) -> some View {
+        let player = model.playback
+        let selected = player.item == item
+        let loading = selected && player.loading
+        let playing = selected && player.playing
+        let failed = selected && player.error != nil
+        let replay = selected && player.duration > 0 && player.elapsed >= player.duration
+        let title = loading ? "Cancel" : playing ? "Pause" : failed ? "Retry audio" :
+            replay ? "Replay" : selected && player.elapsed > 0 ? "Resume" : label
+        return VStack(alignment: .leading) {
+            if selected, let error = player.error { Text(error).font(.callout) }
+            Button {
+                if loading { player.stop(); return }
+                if playing { player.pause(); return }
+                guard model.account?.id == owner, !model.audioBlocked, let api = model.api else { return }
+                player.toggle(item, text: text, api: api, owner: owner) { model.handleAuthorization($0) }
+            } label: {
+                HStack {
+                    if loading { ProgressView() }
+                    else { Image(systemName: playing ? "pause.fill" : replay ? "arrow.counterclockwise" : "play.fill") }
+                    Text(title)
+                }.frame(minHeight: 44)
+            }.disabled(!loading && !playing && model.audioBlocked)
+        }
+    }
+
     private func exchangeCard(_ exchange: PipConversation.Exchange) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(exchange.question).font(JarStyle.heading(19, relativeTo: .headline))
             Text(exchange.response.answer).textSelection(.enabled)
+            listen(.speech(exchange.id, voice), label: "Listen", text: exchange.response.answer)
             ForEach(exchange.response.sources) { source in
                 NavigationLink {
                     PipSourceView(model: model, owner: owner, source: source)
@@ -139,7 +212,7 @@ private struct PipSourceView: View {
                 memo = result
             } catch {
                 guard !Task.isCancelled, model.account?.id == owner else { return }
-                if (error as? APIError)?.status == 404 { model.pip.reset() }
+                if (error as? APIError)?.status == 404 { model.pip.sourceDeleted(source.id) }
                 model.handleAuthorization(error)
                 failure = error.localizedDescription
             }
