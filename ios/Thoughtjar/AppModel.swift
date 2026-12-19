@@ -17,7 +17,8 @@ import ThoughtjarCore
     var recordings: [LocalRecording] = []
     var message: String?
     private(set) var refreshWarning: String?
-    var busy = false
+    private(set) var busyReason: String?
+    var busy: Bool { busyReason != nil }
     private(set) var isSyncing = false
     private(set) var syncingRecordingID: UUID?
     private var syncRequested = false
@@ -94,18 +95,19 @@ import ThoughtjarCore
     }
     func login(email: String, password: String) async throws {
         guard let api, !busy, !isSyncing else { return }
-        busy = true; defer { busy = false }
+        busyReason = "Signing in…"; defer { busyReason = nil }
         let session = try await api.login(email: email, password: password)
         try KeychainSession.save(session, server: server)
         playback.stop(clearCache: true)
         api.token = session.token; account = session.user; message = nil
+        busyReason = "Loading memos…"
         reloadLocal()
         do { try await loadLibrary() }
         catch { reportRefreshFailure(error) }
     }
     func logout() async {
         guard let api, !busy, !isSyncing, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
-        busy = true; defer { busy = false }
+        busyReason = "Signing out…"; defer { busyReason = nil }
         do {
             // Revocation failure leaves the session intact so it can be retried.
             try await api.logout()
@@ -128,20 +130,25 @@ import ThoughtjarCore
     func startRecording() async {
         guard let account, let recorder, !busy else { return }
         playback.stop(); playback.blocked = true
-        busy = true; defer { busy = false; playback.blocked = false }
+        busyReason = "Starting microphone…"; defer { busyReason = nil; playback.blocked = false }
         do { try await recorder.start(ownerID: account.id, server: server); message = nil }
         catch { message = error.localizedDescription }
     }
     func refresh() async {
         guard !busy, !isSyncing, account != nil, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
-        busy = true; defer { busy = false }
+        busyReason = "Recovering recordings…"; defer { busyReason = nil }
         reloadLocal()
         for item in recordings where item.phase == .recording {
             do { try await recorder?.recover(item) }
             catch { message = "An interrupted recording could not be recovered. Its file has been kept on this device." }
         }
         reloadLocal()
-        do { _ = try await api?.account(); try await loadLibrary() }
+        do {
+            busyReason = "Checking account…"
+            _ = try await api?.account()
+            busyReason = "Refreshing memos…"
+            try await loadLibrary()
+        }
         catch let error as APIError where error.status == 401 || error.status == 403 {
             do { try clearSession(); message = error.message } catch { message = error.localizedDescription }
         }
@@ -186,7 +193,7 @@ import ThoughtjarCore
     }
     func retry(_ id: UUID) async throws -> Memo {
         guard !busy, !isSyncing, let api else { throw APIError(status: 409, message: "Wait for the current sync to finish.") }
-        busy = true; defer { busy = false; reloadLocal() }
+        busyReason = "Retrying memo…"; defer { busyReason = nil; reloadLocal() }
         if let item = recordings.first(where: { $0.id == id }), item.phase == .pending || item.phase == .uploaded {
             try await syncer?.sync(item, ownerID: item.ownerID, server: server)
             return try await api.memo(id: id)
@@ -200,7 +207,7 @@ import ThoughtjarCore
     }
     func discard(_ id: UUID) async throws {
         guard !busy, !isSyncing, !audioBlocked else { throw APIError(status: 409, message: "Finish recording or syncing before discarding.") }
-        busy = true; defer { busy = false; reloadLocal() }
+        busyReason = "Discarding memo…"; defer { busyReason = nil; reloadLocal() }
         playback.stop(clearCache: true)
         try await finishDiscard(id: id)
     }
