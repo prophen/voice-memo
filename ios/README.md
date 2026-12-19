@@ -333,7 +333,15 @@ swift run --package-path ThoughtjarCore ThoughtjarCoreChecks --pip
 swift run --package-path ThoughtjarCore ThoughtjarCoreChecks --microphone
 ```
 
-Physical-device gaps: microphone and speaker routing, interruptions, lock behavior and real recorder handoff are unverified. No live service interoperability is claimed.
+**Injected checks, not device evidence:** append `-only-testing:LocalLifecycleTests` to the Xcode command for local peer tests only. They post private audio notifications and pass scene phases directly. Memo ownership uses the recorder's coordinator with an empty start closure, not an audio file. Pip only releases its own lease; the recorder still handles genuine interruptions and input loss independently.
+
+**Physical iPhone checklist (not run):** use the local Debug project above, audio off, with a fresh call for each case.
+
+1. While checking Pottery, receive a phone call. Return to Thoughtjar: expect Call ended, no stale answer or automatic restart.
+2. With wired headphones, then Bluetooth, disconnect during a minimized call. If iOS reports route loss, expect teardown, not a speaker fallback. Reconnect: only Start call may restart.
+3. Switch apps, then separately lock/unlock during setup or listening. Expect the call and any open citation to close. Confirm no mic prompt or indicator and a fresh explicit start works.
+
+An inactive audio session may receive no audio notifications. Mark absent events unverified; scene exit alone does not prove audio handling. Actual capture, output routing and recording handoff require a separate hardware test before enabling calls.
 
 ## Live Talk to Pip — local transport experiment (#16)
 
