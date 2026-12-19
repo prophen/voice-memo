@@ -120,7 +120,7 @@ struct ContentView: View {
     @FocusState private var focusedField: SignInField?
     @State private var signInError = ""
     @State private var showingSignInError = false
-    @State private var signup: SignupForm?
+    @State private var signedOutForm: SignedOutForm?
     @State private var showAccount = false
     @State private var showSample = false
     @State private var choosingAudio = false
@@ -191,10 +191,11 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showAccount) { accountSheet }
             .sheet(isPresented: $showSample) { SampleMemoView(playback: model.playback) }
-            .sheet(item: $signup) { form in
-                SignupView(form: form) {
+            .sheet(item: $signedOutForm) { form in
+                SignedOutView(form: form) {
                     email = form.email
-                    signup = nil
+                    password = ""
+                    signedOutForm = nil
                     focusedField = .password
                 }
             }
@@ -247,11 +248,11 @@ struct ContentView: View {
         }
     }
 
-    private func openSignup(verifying: Bool) {
+    private func openForm(_ entry: SignedOutForm.Entry) {
         guard let api = model.api, !accountLocked, model.account == nil else { return }
         focusedField = nil
         password = ""
-        signup = SignupForm(api: api, email: email, verifying: verifying)
+        signedOutForm = SignedOutForm(api: api, email: email, entry: entry)
     }
 
     private var sampleButton: some View {
@@ -289,13 +290,12 @@ struct ContentView: View {
                 }.buttonStyle(.borderedProminent)
                     .disabled(!canSignIn)
                 Group {
-                    Button("Create an account") { openSignup(verifying: false) }
-                    Button("Verify email") { openSignup(verifying: true) }
+                    Button("Create an account") { openForm(.create) }
+                    Button("Verify email") { openForm(.verify) }
+                    Button("Reset your password") { openForm(.forgot) }
                 }
                 .frame(minHeight: 44)
                 .disabled(accountLocked || model.api == nil)
-                Link("Reset your password", destination: URL(string: "https://thoughtjar.app/login")!)
-                    .font(JarStyle.body(15, relativeTo: .subheadline)).frame(minHeight: 44)
                 recordingPrivacy
             }.jarCard()
             sampleButton

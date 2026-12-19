@@ -44,6 +44,23 @@ private final class SignupProtocol: URLProtocol, @unchecked Sendable {
             case "012345": break
             default: fatalError("Unexpected verification code")
             }
+        case "/api/mobile/v1/forgot-password", "/api/mobile/v1/reset-password":
+            if url.lastPathComponent == "forgot-password" {
+                precondition(body == ["email": address])
+            } else {
+                precondition(body.count == 3 && body["password"] == password)
+                switch body["code"] {
+                case "000001": status = 400
+                case "000002": status = 429
+                case "012345": break
+                default: fatalError("Unexpected reset code")
+                }
+            }
+            if url.host == "offline.invalid" {
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+                return
+            }
+            json = url.host == "malformed.invalid" ? #"{"ok":false}"# : #"{"ok":true,"token":"ignored"}"#
         case "/api/mobile/v1/login":
             precondition(body == credentials)
             let verified = url.host == "verified.invalid"
@@ -69,7 +86,7 @@ private final class SignupProtocol: URLProtocol, @unchecked Sendable {
     }
 
     let api = try client("unverified")
-    let form = SignupForm(api: api, email: "bad")
+    let form = SignedOutForm(api: api, email: "bad")
     form.password = password
     await form.submit(.create)
     try check(form.step == .create && form.message?.contains("email") == true)
@@ -100,6 +117,39 @@ private final class SignupProtocol: URLProtocol, @unchecked Sendable {
     form.code = "012345"
     await form.submit(.verify)
     try check(form.step == .verified && form.code.isEmpty && api.token == nil)
+
+    let reset = SignedOutForm(api: api, email: "bad", entry: .forgot)
+    await reset.submit(.requestReset)
+    try check(reset.step == .forgot && reset.message?.contains("email") == true)
+    reset.email = " Jar+QA@example.com "
+    await reset.submit(.requestReset)
+    try check(reset.step == .reset && reset.email == address && reset.message == notice && api.token == nil)
+    reset.password = password
+    for invalid in ["", "12345", "1234567", "１２３４５６", "12345a"] {
+        reset.code = invalid
+        await reset.submit(.reset)
+        try check(reset.message?.contains("six-digit") == true && reset.pending == nil)
+    }
+    reset.code = "012345"
+    for invalid in ["1234567", String(repeating: "😀", count: 129)] {
+        reset.password = invalid
+        await reset.submit(.reset)
+        try check(reset.step == .reset && reset.message?.contains("password") == true)
+    }
+    reset.password = password
+    reset.code = "000001"
+    await reset.submit(.reset)
+    try check(reset.step == .reset && reset.code.isEmpty && reset.message?.contains("expired") == true)
+    reset.code = "000002"
+    await reset.submit(.reset)
+    try check(reset.message?.contains("Wait") == true && reset.code == "000002" && reset.pending == nil)
+    await reset.submit(.requestReset)
+    try check(reset.message == notice && reset.code.isEmpty && reset.password.isEmpty)
+    reset.code = "012345"
+    reset.password = password
+    await reset.submit(.reset)
+    try check(reset.step == .changed && reset.message == nil && api.token == nil)
+    try check(reset.email == address && reset.code.isEmpty && reset.password.isEmpty)
     do {
         _ = try await api.login(email: address, password: password)
         throw CheckFailure("Accepted an unverified session")
@@ -108,16 +158,27 @@ private final class SignupProtocol: URLProtocol, @unchecked Sendable {
     try check(signedIn.user.verified)
 
     for scenario in ["offline", "malformed", "limited"] {
-        let retry = SignupForm(api: try client(scenario), email: address)
+        let retry = SignedOutForm(api: try client(scenario), email: address)
         retry.password = password
         await retry.submit(.create)
         try check(retry.step == .create && retry.pending == nil && retry.password == password)
         try check(retry.message?.contains(scenario == "limited" ? "Wait" : "try again") == true)
+
+        let recovery = SignedOutForm(api: try client(scenario), email: address, entry: .forgot)
+        await recovery.submit(.requestReset)
+        try check(recovery.step == .forgot && recovery.pending == nil && recovery.message == retry.message)
+        recovery.useExistingCode()
+        recovery.code = "012345"
+        recovery.password = password
+        await recovery.submit(.reset)
+        try check(recovery.step == .reset && recovery.pending == nil && recovery.message == retry.message)
+        try check(recovery.code == "012345" && recovery.password == password)
     }
-    let resume = SignupForm(api: try client("limited"), email: address, verifying: true)
+    let resume = SignedOutForm(api: try client("limited"), email: address, entry: .verify)
     resume.code = "012345"
     await resume.submit(.resend)
     try check(resume.step == .verify && resume.pending == nil && resume.code == "012345")
     try check(resume.message?.contains("Wait") == true)
     print("Passed offline signup, verification, resend and verified sign-in checks.")
+    print("Passed offline password reset checks.")
 }

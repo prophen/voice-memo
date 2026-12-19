@@ -81,7 +81,7 @@ import Foundation
         try Self.validate(data, response)
         return try JSONDecoder().decode(T.self, from: data)
     }
-    func submit(_ request: SignupRequest) async throws {
+    func submit(_ request: SignedOutRequest) async throws {
         struct Ack: Decodable { let ok: Bool }
         let result: Ack = try await signedOutPost(request.path, fields: request.fields)
         guard result.ok else { throw URLError(.badServerResponse) }

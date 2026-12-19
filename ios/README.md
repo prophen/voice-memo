@@ -9,7 +9,7 @@ An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a sh
 3. From the repository root, run `xcodegen generate --spec ios/project.yml`. Open `ios/Thoughtjar.xcodeproj`.
 4. Select your signing team and, if necessary, a unique bundle identifier. Choose a physical iPhone and run the Thoughtjar scheme. A simulator can exercise screens but cannot prove lock-screen audio or interruption behavior.
 5. The configured server is `https://thoughtjar.app`. The `/api/mobile/v1` endpoints are live in production deployment 227 (source commit `678e10e5f7cad696cab1abaa2d08fb7af653846a`). To use a separate deployed development backend, change `ThoughtjarServerURL` in `project.yml` and regenerate. Only HTTPS origins are accepted; do not put service keys in the app.
-6. Sign in using a verified account. **Create an account** and **Verify email** (including resend) require the [mobile signup service](https://github.com/prophen/voice-memo/pull/77) on the configured server. Password reset stays on the web.
+6. Sign in using a verified account. **Create an account** and **Verify email** (including resend) require the [mobile signup service](https://github.com/prophen/voice-memo/pull/77) on the configured server. **Reset your password** requires the [mobile reset service](https://github.com/prophen/voice-memo/pull/80).
 
 Generated Xcode project and Info.plist files are ignored. `project.yml` is the source of truth. Signing team settings are local. The AppIcon asset set uses a single opaque 1024×1024 PNG adapted from `public/icon.png`. Distribution configuration remains release work.
 
@@ -36,8 +36,24 @@ app. Do not use a real account or send email for these checks.
 Source walkthrough: **Create an account** → show/hide password → **Create
 account** → **Resend code** or **Verify email** → **Continue to sign in**.
 Check the separate **Verify email** entry for returning users. Confirm that
-only the email carries back to sign-in and the sample and web reset remain
+only the email carries back to sign-in and the sample and native reset remain
 available. This is not a layout, delivery or device test.
+
+### Password reset — offline QA
+
+Use the iPhone revision pinned in the reset PR and the same Mac commands
+above. The `--signup` suite also prints “Passed offline password reset checks.”
+It matches the [reset contract at 19df48d](https://github.com/prophen/voice-memo/blob/19df48d30445c7edba03e56576a5ead70d560ec4/ios/README.md#L203-L212):
+only email goes to `forgot-password`; `reset-password` adds the six-digit
+string and untrimmed new password. Neither returns a usable session.
+
+Trace **Reset your password** → **Send reset code** (conditional notice)
+or **I already have a code** → **Change password** → **Continue to sign in**
+in source only. Check that the sign-in password is cleared, not prefilled.
+Fixtures cover invalid input, expired code, requesting another code,
+throttling, offline and negative acknowledgements, leading zeros and
+ignoring an unexpected token before separate verified sign-in. No launch,
+Simulator, device, account, service or email delivery is needed.
 
 ## First-use sample — offline QA
 
@@ -240,18 +256,20 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
 - `POST /signup`: `{ email, password }` (8–256 characters) → `{ ok: true }`.
 - `POST /send-verification`: `{ email }` → `{ ok: true }`.
 - `POST /verify-email`: `{ email, code }` (six-digit string) → `{ ok: true }`, then sign in separately.
+- `POST /forgot-password`: `{ email }` → `{ ok: true }` even for unknown addresses.
+- `POST /reset-password`: `{ email, code, password }` (six-digit string including leading zeros, new password 8–256 characters) → `{ ok: true }`. Return to normal sign-in; never store a session from this response.
 - `POST /login`: `{ email, password }` → `{ token, user }`, verified users only.
 
-  These four calls need no bearer token. Send credentials only in JSON bodies,
-  never in URLs or logs. Signup and resend acknowledge requests without confirming
+  These six calls need no bearer token. Send credentials only in JSON bodies,
+  never in URLs or logs. Signup and code requests acknowledge receipt without confirming
   account existence or delivery. Use “If eligible, check your email for a code.”
   The account service enforces expiry (400 for invalid/expired codes) and attempt
   limits (429; wait rather than retry automatically). Only login returns a session.
 
-  Offline QA from the repo root with dependencies installed:
+  Offline signup and password reset QA from the repo root with dependencies installed:
   `npm test -- tests/mobile-signup.test.ts`. The suite calls the route in memory
   with fake account and session services and blocks fetch. It checks validation,
-  non-disclosure, expired codes, throttling and the verified-login gate, not
+  non-disclosure, expired codes, throttling and verified login after reset, not
   delivery, provider timing or native UI.
 - `GET /session`: current verified account.
 - `POST /logout`: revoke sessions everywhere.
