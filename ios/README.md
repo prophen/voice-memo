@@ -297,6 +297,12 @@ Run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --pip` fro
 4. Change time zone or cross local midnight while a recap is loading or playing. Verify stale content and speech disappear. Sign out and switch accounts; check that neither audio nor prior answers remain.
 5. Dismiss during speech generation, start recording, lock/unlock and save. Check that speech never starts over the recording and the memo syncs once. Check headphone removal and interruption pause playback without auto-resuming.
 
+## Live Talk to Pip — offline conversation contract (#16)
+
+Run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --pip` from the repo root. No simulator, WebRTC, provider or account is needed. The checks replay web data-channel JSON and intercept the authenticated mobile Ask Pip request in memory. “When is class?” returns “Saturday.” with the Pottery memo; “Where?” uses that source ID in history and returns “Maple Street.”
+
+`PipLiveConversation` handles one session. Feed UTF-8 events to `receive`, forward `send` data as text frames, and call `end()` on teardown. Raw transcript captions are separate from cited `call.turns`: only Ask Pip can supply an answer and its sources. Checks also cover a correction during lookup, missing transcript, offline and uncited replies, and closure during debounce or lookup. This adapter isn't connected to production calls or the Debug controls.
+
 ## Live Talk to Pip — local transport experiment (#16)
 
 Run this **separate XCTest project**, not Thoughtjar. From the repo root:

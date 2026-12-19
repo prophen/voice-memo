@@ -1,0 +1,180 @@
+import Foundation
+
+/// One data channel per instance. Only Ask Pip responses can populate cited turns.
+@MainActor public final class PipLiveConversation {
+    public struct Caption {
+        public let isUser: Bool
+        public let start: Double
+        public fileprivate(set) var end: Double
+        public fileprivate(set) var text: String
+    }
+
+    private struct Event: Decodable {
+        struct Delegation: Decodable {
+            let id: String
+            let target: String
+        }
+        let type: String
+        let event_id: String?
+        let delegation: Delegation?
+        let delta: String?
+        let start_ms: Double?
+        let end_ms: Double?
+    }
+
+    private struct Commentary: Encodable {
+        let type = "session.commentary.append"
+        let event_id = UUID()
+        let delegation_id: String
+        let content: String
+    }
+
+    public private(set) var call = PipCall()
+    public private(set) var captions: [Caption] = []
+    private var seen: Set<String> = []
+    private var eventIDs: ArraySlice<String> = []
+    private var delegation: String?
+    private let send: (Data) -> Void
+    private let ask: @MainActor (PipRequest) async throws -> PipAnswer
+    package private(set) var pending: Task<Void, Never>?
+
+    public convenience init(voice: PipVoice, client: APIClient, send: @escaping (Data) -> Void) {
+        let token = client.token
+        self.init(voice: voice, send: send) { request in
+            guard let token, !token.isEmpty, client.token == token else {
+                throw URLError(.userAuthenticationRequired)
+            }
+            let answer = try await client.ask(request)
+            guard client.token == token else { throw URLError(.userAuthenticationRequired) }
+            return answer
+        }
+    }
+
+    package init(voice: PipVoice, send: @escaping (Data) -> Void,
+                 ask: @escaping @MainActor (PipRequest) async throws -> PipAnswer) {
+        self.send = send
+        self.ask = ask
+        call.start(voice: voice.rawValue)
+    }
+
+    public func receive(_ data: Data) {
+        guard let session = call.session,
+              let event = try? JSONDecoder().decode(Event.self, from: data) else { return }
+        if let id = event.event_id {
+            guard seen.insert(id).inserted else { return }
+            eventIDs.append(id)
+            if seen.count > 4000 { seen.remove(eventIDs.removeFirst()) }
+        }
+        switch event.type {
+        case "session.closed":
+            finish(sendClose: false)
+        case "error":
+            finish(sendClose: true, failure: "Connection lost. Try again.")
+        case "session.started":
+            call.connected(session)
+        case _ where call.phase == .connecting:
+            return
+        case "session.input_transcript.delta", "session.output_transcript.delta":
+            guard let delta = event.delta, let start = event.start_ms, let end = event.end_ms else { return }
+            let user = event.type == "session.input_transcript.delta"
+            if var last = captions.last, last.isUser == user, start - last.end < 1800 {
+                captions.removeLast()
+                last.text = Self.tail(last.text + delta, limit: 6000)
+                last.end = end
+                captions.append(last)
+            } else {
+                if captions.count == 20 { captions.removeFirst() }
+                captions.append(Caption(isUser: user, start: start, end: end, text: Self.tail(delta, limit: 6000)))
+            }
+            if user, let delegation { schedule(delegation, session: session) }
+        case "session.delegation.created":
+            guard let target = event.delegation, target.target == "client", !target.id.isEmpty else { return }
+            schedule(target.id, session: session)
+        default:
+            break
+        }
+    }
+
+    private static func tail(_ text: String, limit: Int) -> String {
+        var units = text.utf16.suffix(limit)
+        if let first = units.first, UTF16.isTrailSurrogate(first) { units = units.dropFirst() }
+        return String(decoding: units, as: UTF16.self)
+    }
+
+    private func schedule(_ id: String, session: UUID) {
+        pending?.cancel()
+        call.interrupt()
+        delegation = id
+        pending = Task { [weak self, ask] in
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            guard let request = self?.begin(id, session: session) else { return }
+            let answer = try? await ask(request)
+            guard !Task.isCancelled else { return }
+            self?.complete(answer, id: id, session: session)
+        }
+    }
+
+    private func begin(_ id: String, session: UUID) -> PipRequest? {
+        guard call.session == session, delegation == id else { return nil }
+        let text = Self.tail(captions.last(where: { $0.isUser })?.text ?? "", limit: 2000)
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            delegation = nil
+            pending = nil
+            append("The question transcript has not arrived. Please ask the user to repeat the question; no memo lookup has completed.", id: id)
+            return nil
+        }
+        let history = call.turns.suffix(6).filter { !$0.sources.isEmpty }.map {
+            PipRequest.Turn(question: $0.question, answer: $0.caption, sourceIds: $0.sources.map(\.id))
+        }
+        call.ask(text, session: session)
+        return PipRequest(question: Self.tail("user: " + text, limit: 2000),
+                          timezone: TimeZone.current.identifier, history: history)
+    }
+
+    private func complete(_ answer: PipAnswer?, id: String, session: UUID) {
+        guard call.session == session, delegation == id, let turn = call.turns.last?.id else { return }
+        delegation = nil
+        pending = nil
+        guard let answer, !answer.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !answer.sources.isEmpty, answer.sources.allSatisfy({
+                  !$0.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                  !$0.quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+              }) else {
+            call.resolved(nil, turn: turn)
+            append("Memo lookup failed. Tell the user it failed and invite them to try again. Do not invent an answer.", id: id)
+            return
+        }
+        call.resolved(answer, turn: turn)
+        call.caption(answer.answer, turn: turn, finished: true)
+        var chunk = ""
+        for scalar in answer.answer.unicodeScalars {
+            if chunk.utf8.count + scalar.utf8.count > 450 {
+                append(chunk, id: id)
+                chunk = ""
+            }
+            chunk.unicodeScalars.append(scalar)
+        }
+        append(chunk, id: id)
+    }
+
+    private func append(_ content: String, id: String) {
+        guard call.session != nil, !Task.isCancelled,
+              let data = try? JSONEncoder().encode(Commentary(delegation_id: id, content: content)) else { return }
+        send(data)
+    }
+
+    public func end() { finish(sendClose: true) }
+
+    private func finish(sendClose: Bool, failure: String? = nil) {
+        guard let session = call.session else { return }
+        let ready = call.phase != .connecting
+        pending?.cancel()
+        pending = nil
+        delegation = nil
+        captions.removeAll()
+        seen.removeAll()
+        eventIDs.removeAll()
+        if let failure { call.fail(failure, session: session) } else { call.end() }
+        if ready && sendClose { send(Data(#"{"type":"session.close"}"#.utf8)) }
+    }
+}
