@@ -39,17 +39,18 @@ import ThoughtjarCore
         try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
         try session.setActive(true)
         do {
-            let item = LocalRecording(ownerID: ownerID, server: server)
-            try store.save(item) // Persist ownership before opening the microphone.
-            let recorder = try AVAudioRecorder(url: store.audioURL(item.id), settings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: 44_100,
-                AVNumberOfChannelsKey: 1,
-                AVEncoderBitRateKey: 64_000,
-                AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
-            ])
-            recorder.delegate = self
-            guard recorder.record(forDuration: 900) else { throw APIError(status: 0, message: "The microphone could not start recording.") }
+            let (item, recorder) = try store.startRecording(ownerID: ownerID, server: server) { url in
+                let recorder = try AVAudioRecorder(url: url, settings: [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC,
+                    AVSampleRateKey: 44_100,
+                    AVNumberOfChannelsKey: 1,
+                    AVEncoderBitRateKey: 64_000,
+                    AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+                ])
+                recorder.delegate = self
+                guard recorder.record(forDuration: 900) else { throw APIError(status: 0, message: "The microphone could not start recording.") }
+                return recorder
+            }
             recordingInputIDs = Set(session.currentRoute.inputs.map(\.uid))
             current = item; audio = recorder; isRecording = true; startedAt = Date()
             updateActiveMicrophone()
