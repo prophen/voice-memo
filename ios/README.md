@@ -272,6 +272,10 @@ After regenerating the project, add `-simulatePipCall` to the Thoughtjar scheme�
 
 On a device or simulator:
 
+Select **Signed out**, **Expired**, or **Offline** before starting to simulate missing credentials, HTTP 401, or connection loss. Each should leave the call inactive with Retry. Choose **Signed in** to recover. End during Connecting and wait: the call must stay ended. The Debug screen sends a synthetic offer and the voice selected at start through the mobile client to an in-memory URLProtocol, not a server or WebRTC peer.
+
+Run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --pip` from the repository root to check the exact request, decoded session ID and answer, stale authorization, cancellation and failed exchanges offline.
+
 1. Start a call. Check Connecting → Listening. Choose Simulate speech → Ask about class. During the three-second lookup, choose Correct question. Only the location answer should appear, with rolling captions and a Weekend plans quote.
 2. Minimize during a reply and reopen. Check that captions continue. Interrupt a second reply; no late words should appear. Failed lookup should show an error without a made-up answer; ask again to recover.
 3. Mute and verify simulated speech is disabled. Change voice, go offline and retry: only the new call should use the selection. End during a lookup, restart and verify there are no stale turns.
