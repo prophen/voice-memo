@@ -52,7 +52,9 @@ struct SignInPasswordField: UIViewRepresentable {
 
     func updateUIView(_ field: UITextField, context: Context) {
         context.coordinator.parent = self
-        field.isEnabled = context.environment.isEnabled
+        if field.isEnabled != context.environment.isEnabled {
+            field.isEnabled = context.environment.isEnabled
+        }
         if field.text != text { field.text = text }
         Self.setVisible(visible, on: field)
         if focused && !field.isFirstResponder { field.becomeFirstResponder() }

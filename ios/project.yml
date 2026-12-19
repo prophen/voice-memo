@@ -64,6 +64,15 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.ios.signin-tests
       GENERATE_INFOPLIST_FILE: YES
+  SignInUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [SignInUITests]
+    dependencies:
+      - target: Thoughtjar
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.ios.signin-ui-tests
+      GENERATE_INFOPLIST_FILE: YES
 schemes:
   Thoughtjar:
     build:
@@ -73,4 +82,4 @@ schemes:
       config: Debug
     test:
       config: Debug
-      targets: [SignInTests]
+      targets: [SignInTests, SignInUITests]

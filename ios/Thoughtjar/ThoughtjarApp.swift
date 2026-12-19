@@ -117,8 +117,8 @@ struct ContentView: View {
     @State private var email = ""
     @State private var password = ""
     @State private var showPassword = false
-    private enum SignInField { case email, password }
-    @FocusState private var focusedField: SignInField?
+    @FocusState private var emailFocused: Bool
+    @State private var passwordFocused = false
     @State private var signInError = ""
     @State private var showingSignInError = false
     @State private var signup: SignupForm?
@@ -196,7 +196,7 @@ struct ContentView: View {
                 SignupView(form: form) {
                     email = form.email
                     signup = nil
-                    focusedField = .password
+                    passwordFocused = true
                 }
             }
             .onChange(of: model.account?.id) { showSample = false }
@@ -223,10 +223,15 @@ struct ContentView: View {
         !model.busy && !model.isSyncing && model.api != nil && !email.isEmpty && !password.isEmpty
     }
 
+    private func dismissSignInKeyboard() {
+        emailFocused = false
+        passwordFocused = false
+    }
+
     private func submitSignIn() {
         guard canSignIn else { return }
         showPassword = false
-        focusedField = nil
+        dismissSignInKeyboard()
         guard let address = validatedSignInEmail(email) else {
             signInError = "Enter a valid email address, like you@example.com."
             showingSignInError = true
@@ -252,7 +257,7 @@ struct ContentView: View {
     private func openSignup(verifying: Bool) {
         guard let api = model.api, !accountLocked, model.account == nil else { return }
         showPassword = false
-        focusedField = nil
+        dismissSignInKeyboard()
         password = ""
         signup = SignupForm(api: api, email: email, verifying: verifying)
     }
@@ -260,7 +265,7 @@ struct ContentView: View {
     private var sampleButton: some View {
         Button {
             showPassword = false
-            focusedField = nil
+            dismissSignInKeyboard()
             showSample = true
         } label: {
             Label("Explore a sample memo", systemImage: "waveform").frame(minHeight: 44)
@@ -272,13 +277,7 @@ struct ContentView: View {
             SignInPasswordField(
                 text: $password,
                 visible: showPassword,
-                focused: Binding(
-                    get: { focusedField == .password },
-                    set: { focused in
-                        if focused { focusedField = .password }
-                        else if focusedField == .password { focusedField = nil }
-                    }
-                ),
+                focused: $passwordFocused,
                 submit: submitSignIn
             )
             .privacySensitive()
@@ -311,9 +310,9 @@ struct ContentView: View {
                     TextField("you@example.com", text: $email)
                         .textContentType(.username).keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .focused($focusedField, equals: .email)
+                        .focused($emailFocused)
                         .submitLabel(.next)
-                        .onSubmit { focusedField = .password }
+                        .onSubmit { passwordFocused = true }
                         .padding(14).background(JarStyle.page, in: RoundedRectangle(cornerRadius: 8))
                     Text("Password").font(.subheadline.weight(.semibold))
                     passwordField
@@ -336,7 +335,7 @@ struct ContentView: View {
         }
         .alert("Couldn’t sign in", isPresented: $showingSignInError) {
             Button("OK") {
-                if validatedSignInEmail(email) == nil { focusedField = .email }
+                if validatedSignInEmail(email) == nil { emailFocused = true }
             }
         } message: {
             Text(signInError)

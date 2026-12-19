@@ -31,10 +31,12 @@ describe("iPhone sign-in password", () => {
       member("func openSignup("),
       member("var sampleButton:"),
     ]) {
-      expect(action).toMatch(/showPassword = false\s*focusedField = nil/);
+      expect(action).toMatch(
+        /showPassword = false\s*dismissSignInKeyboard\(\)/,
+      );
     }
     expect(submit).toMatch(
-      /focusedField = nil\s*guard let address = validatedSignInEmail\(email\)/,
+      /dismissSignInKeyboard\(\)\s*guard let address = validatedSignInEmail\(email\)/,
     );
   });
 
@@ -50,8 +52,9 @@ describe("iPhone sign-in password", () => {
   });
 
   it("keeps both modes in the existing Next, AutoFill and Go flow", () => {
-    expect(form).toContain(".onSubmit { focusedField = .password }");
+    expect(form).toContain(".onSubmit { passwordFocused = true }");
     expect(form).toMatch(/passwordField\s*\}.disabled\(model.busy\)/);
+    expect(field).toContain("focused: $passwordFocused");
     expect(field).toContain("submit: submitSignIn");
     expect(input).toContain("field.textContentType = .password");
     expect(input).toContain("field.autocapitalizationType = .none");
