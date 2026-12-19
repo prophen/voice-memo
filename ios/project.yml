@@ -20,6 +20,8 @@ targets:
     sources:
       - path: Thoughtjar
         excludes: [Info.plist, PrivacyInfo.xcprivacy]
+      - path: ../public/thoughtjar/voices
+        buildPhase: resources
       - path: Thoughtjar/PrivacyInfo.xcprivacy
         buildPhase: resources
     dependencies:

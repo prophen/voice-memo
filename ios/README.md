@@ -278,3 +278,21 @@ On a device or simulator:
 4. Lock or leave the app mid-turn. Returning should show an ended call, even when previously minimized.
 
 Before connecting a real transport, separately verify microphone exclusion with memo recording, audio routing, phone and headset interruptions, session revocation, timeout, and teardown on physical hardware. This simulation does not test audio ownership or background calling.
+
+## Pip voices and Morning Rewind (#15)
+
+Regenerate the Xcode project before building: the app bundles the web Marin and Cedar MP3 previews. The voice choice is device-local. Opening Ask Pip does not generate speech or a recap; use **Listen** or **Recap yesterday’s memos**. Replay reuses the loaded player until another item replaces it.
+
+### Backend release requirement
+
+Deploy the updated Worker separately before using these features against a live server. The bearer endpoints are POST `/api/mobile/v1/speech` (text and voice → MP3) and POST `/api/mobile/v1/memos/digest` (UTC start inclusive, end exclusive and device timezone → answer and sources). They reuse web model limits and the owner-scoped digest cache. No schema change or new credentials are required. A build or PR does not deploy the Worker. Use synthetic providers for QA unless real usage is approved.
+
+Run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --pip` from the repo root for focused calendar, conversation and authenticated audio checks without an audio output device.
+
+### Physical iPhone checks (pending)
+
+1. In Ask Pip, check the AI disclosure and preview both voices offline. Select Cedar, force-quit and reopen; verify the selection persists.
+2. Play a memo, then preview a voice, then listen to an answer. Verify only one plays, pause/resume and replay work, and changing voice stops old speech. Lose connectivity before Listen, then retry without asking again.
+3. Request a recap with no processed memos yesterday, then with a processed memo. Refresh, listen in both voices, and open a citation to verify the quote belongs to yesterday’s memo. Check entries exactly at midnight and days spanning each DST transition.
+4. Change time zone or cross local midnight while a recap is loading or playing. Verify stale content and speech disappear. Sign out and switch accounts; check that neither audio nor prior answers remain.
+5. Dismiss during speech generation, start recording, lock/unlock and save. Check that speech never starts over the recording and the memo syncs once. Check headphone removal and interruption pause playback without auto-resuming.

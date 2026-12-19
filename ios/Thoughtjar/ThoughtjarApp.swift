@@ -165,8 +165,13 @@ struct ContentView: View {
             .overlay { if model.account == nil, let reason = model.busyReason { ProgressView().padding(20).background(.regularMaterial, in: Capsule()).accessibilityLabel(reason) } }
             .refreshable { await model.refresh() }
             .task { await model.refresh(); await model.sync() }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in model.pip.updateDay() }
+            .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in model.pip.updateDay() }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await model.refresh(); await model.sync() } }
+                if phase == .active {
+                    model.pip.updateDay()
+                    Task { await model.refresh(); await model.sync() }
+                }
                 else { model.playback.suspend() }
             }
         }
