@@ -123,6 +123,58 @@ it.each([
     0,
   ]);
 });
+it("requires a verified session for the timeline", async () => {
+  mocks.session
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ ...user, verified: false });
+  const read = () => serveMobile(request("/memos/timeline"));
+  expect((await read()).status).toBe(401);
+  expect((await read()).status).toBe(403);
+  expect(mocks.query).not.toHaveBeenCalled();
+});
+it("preserves the owner's timeline across a local week and retry boundary", async () => {
+  const db = new DatabaseSync(":memory:");
+  const clock = vi
+    .spyOn(Date, "now")
+    .mockReturnValue(Date.parse("2026-03-09T07:10:00Z"));
+  try {
+    db.exec(readFileSync("migrations/001_initial.sql", "utf8"));
+    db.exec("ALTER TABLE memos ADD COLUMN owner_id TEXT");
+    mocks.query.mockImplementation((sql: string, values: SQLInputValue[]) =>
+      db.prepare(sql).all(...values),
+    );
+    const insert = db.prepare(`INSERT INTO memos
+      (id, owner_id, created_at, updated_at, status, audio_key)
+      VALUES (?, ?, ?, ?, ?, 'private')`);
+    // Los Angeles midnight after the spring DST change.
+    const sunday = "2026-03-09T06:59:59.999Z";
+    const monday = "2026-03-09T07:00:00.000Z";
+    insert.run("active", "alice", monday, monday, "processing");
+    insert.run("ready", "alice", monday, monday, "ready");
+    insert.run("stale", "alice", sunday, sunday, "processing");
+    insert.run("upload", "alice", sunday, sunday, "uploading");
+    insert.run("failed", "alice", sunday, sunday, "error");
+    insert.run("private", "bob", monday, monday, "ready");
+
+    const response = await serveMobile(request("/memos/timeline?ownerId=bob"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual([
+      { id: "ready", createdAt: monday, unfinished: false },
+      { id: "active", createdAt: monday, unfinished: false },
+      { id: "upload", createdAt: sunday, unfinished: true },
+      { id: "stale", createdAt: sunday, unfinished: true },
+      { id: "failed", createdAt: sunday, unfinished: true },
+    ]);
+    mocks.session.mockResolvedValueOnce({ ...user, id: "empty" });
+    expect(
+      await (await serveMobile(request("/memos/timeline"))).json(),
+    ).toEqual([]);
+  } finally {
+    clock.mockRestore();
+    db.close();
+  }
+});
 it("pages only the owner's literal matches inside a DST week", async () => {
   const db = new DatabaseSync(":memory:");
   try {
