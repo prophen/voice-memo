@@ -1,123 +1,96 @@
+import ThoughtjarCore
 import WebRTC
 import XCTest
 
-// The answering peer stands in for the server. Never send SDP outside this process.
 final class LiveSpikeTests: XCTestCase {
-    private struct Offer: Codable {
-        let sdp: String
-        let voice: String
-    }
-
-    private struct Answer: Codable {
-        struct Transport: Codable { let sdp: String }
-        let transport: Transport
-    }
-
-    private let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
-
+    @MainActor
     func testLocalTalkToPip() async throws {
         RTCInitializeSSL()
         defer { RTCCleanupSSL() }
-        let audio = RTCAudioSession.sharedInstance()
-        audio.useManualAudio = true
-        audio.isAudioEnabled = false
-
-        let factory = RTCPeerConnectionFactory()
-        let server = Events()
-        let client = Events()
-        let config = RTCConfiguration()
-        config.sdpSemantics = .unifiedPlan
-        let caller = try XCTUnwrap(factory.peerConnection(with: config, constraints: constraints, delegate: client))
-        defer { caller.close() }
-        let callee = try XCTUnwrap(factory.peerConnection(with: config, constraints: constraints, delegate: server))
-        defer { callee.close() }
-
-        for peer in [caller, callee] {
-            let track = factory.audioTrack(withTrackId: UUID().uuidString)
-            track.isEnabled = false
-            XCTAssertNotNil(peer.add(track, streamIds: ["pip"]))
-        }
-        let events = try XCTUnwrap(caller.dataChannel(forLabel: "oai-events", configuration: RTCDataChannelConfiguration()))
-        events.delegate = client
-        defer { events.close() }
-
-        let offer = try await caller.offer(for: constraints)
-        try await caller.setLocalDescription(offer)
-        await fulfillment(of: [client.gathered], timeout: 10)
-        let sdp = try XCTUnwrap(caller.localDescription?.sdp)
+        let peers = try LocalPeers()
+        defer { peers.close() }
+        try await peers.connect(voice: "cedar")
+        let sdp = try XCTUnwrap(peers.caller.localDescription?.sdp)
         XCTAssertTrue(sdp.hasPrefix("v=0"))
         XCTAssertTrue(sdp.contains("m=audio"))
         XCTAssertTrue(sdp.contains("m=application"))
         XCTAssertTrue(sdp.contains("a=candidate:"))
         XCTAssertLessThanOrEqual(sdp.utf16.count, 60000)
-        let body = try JSONEncoder().encode(Offer(sdp: sdp, voice: "cedar"))
-        XCTAssertLessThanOrEqual(body.count, 65000)
-        let request = try JSONDecoder().decode(Offer.self, from: body)
-        XCTAssertEqual(request.voice, "cedar")
-        try await callee.setRemoteDescription(RTCSessionDescription(type: .offer, sdp: request.sdp))
-
-        let answer = try await callee.answer(for: constraints)
-        try await callee.setLocalDescription(answer)
-        await fulfillment(of: [server.gathered], timeout: 10)
-        let response = try JSONEncoder().encode(Answer(transport: .init(sdp: XCTUnwrap(callee.localDescription?.sdp))))
-        let result = try JSONDecoder().decode(Answer.self, from: response)
-        try await caller.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: result.transport.sdp))
-        await fulfillment(of: [server.opened], timeout: 10)
-        let remote = try XCTUnwrap(server.channel)
+        XCTAssertLessThanOrEqual(peers.offerSize, 65000)
+        XCTAssertEqual(peers.receivedVoice, "cedar")
+        let remote = try XCTUnwrap(peers.server.channel)
         XCTAssertEqual(remote.label, "oai-events")
-        XCTAssertTrue(caller.receivers.contains { $0.track is RTCAudioTrack })
-        XCTAssertFalse(audio.isAudioEnabled)
+        XCTAssertTrue(peers.caller.receivers.contains { $0.track is RTCAudioTrack })
+        XCTAssertFalse(RTCAudioSession.sharedInstance().isAudioEnabled)
 
-        let started = #"{"type":"session.started"}"#
-        XCTAssertTrue(remote.sendData(RTCDataBuffer(data: Data(started.utf8), isBinary: false)))
-        await fulfillment(of: [client.received], timeout: 3)
-        XCTAssertEqual(client.text, started)
-        let close = #"{"type":"session.close"}"#
-        XCTAssertTrue(events.sendData(RTCDataBuffer(data: Data(close.utf8), isBinary: false)))
-        await fulfillment(of: [server.received], timeout: 3)
-        XCTAssertEqual(server.text, close)
-        events.close()
-        await fulfillment(of: [server.closed], timeout: 3)
-        caller.close()
-        callee.close()
-        XCTAssertEqual(caller.signalingState, .closed)
-        XCTAssertEqual(callee.signalingState, .closed)
+        var call = PipCall()
+        call.start(voice: "Cedar")
+        let session = try XCTUnwrap(call.session)
+        var deliveries = 0
+        peers.client.receive = { data in
+            call.receive(data, from: session)
+            deliveries += 1
+        }
+
+        // Wait for delivery even when the expected effect is no state change.
+        func deliver(_ packet: String) async throws {
+            let count = deliveries
+            try peers.send(packet, on: remote)
+            try await peers.wait { deliveries == count + 1 }
+        }
+
+        try await deliver("invalid")
+        try await deliver(#"{"type":"unknown"}"#)
+        XCTAssertEqual(call.phase, .connecting)
+        try await deliver(SampleReply.started)
+        XCTAssertEqual(call.phase, .listening)
+        call.ask("When?", session: session)
+        let first = SampleReply.packets(turn: try XCTUnwrap(call.turns.last?.id))
+        try await deliver(first[0])
+        try await deliver(first[1])
+        XCTAssertEqual(call.phase, .speaking)
+        XCTAssertEqual(call.turns.last?.sources.first?.title, "Weekend plans")
+        XCTAssertEqual(call.turns.last?.caption, "Your class")
+        call.interrupt()
+        try await deliver(first[2])
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertEqual(call.turns.last?.caption, "Your class")
+
+        call.ask("Again?", session: session)
+        let next = SampleReply.packets(turn: try XCTUnwrap(call.turns.last?.id))
+        try await deliver(next[0])
+        try await deliver(first[3])
+        XCTAssertEqual(call.phase, .speaking)
+        XCTAssertEqual(call.turns.last?.caption, "")
+        try await deliver(next[3])
+        XCTAssertEqual(call.turns.last?.caption, "Your class starts Saturday at ten.")
+        XCTAssertEqual(call.phase, .listening)
+
+        call.ask("Once more?", session: session)
+        let last = SampleReply.packets(turn: try XCTUnwrap(call.turns.last?.id))
+        try await deliver(last[0])
+        try await deliver(SampleReply.close)
+        try await deliver(last[3])
+        XCTAssertEqual(call.phase, .ended)
+        XCTAssertNil(call.session)
+        XCTAssertTrue(call.turns.isEmpty)
+        call.start(voice: "Marin")
+        try await deliver(SampleReply.started)
+        try await deliver(SampleReply.close)
+        XCTAssertEqual(call.phase, .connecting)
+        XCTAssertEqual(call.voice, "Marin")
+        call.end()
+
+        var reply: Data?
+        peers.server.receive = { reply = $0 }
+        try peers.send(SampleReply.close, on: peers.events)
+        try await peers.wait { reply != nil }
+        XCTAssertEqual(reply, Data(SampleReply.close.utf8))
+        peers.events.close()
+        try await peers.wait { remote.readyState == .closed }
+        peers.close()
+        XCTAssertEqual(peers.caller.signalingState, .closed)
+        XCTAssertEqual(peers.callee.signalingState, .closed)
+        XCTAssertFalse(RTCAudioSession.sharedInstance().isAudioEnabled)
     }
-}
-
-private final class Events: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate {
-    let gathered = XCTestExpectation(description: "ICE complete")
-    let opened = XCTestExpectation(description: "event channel open")
-    let received = XCTestExpectation(description: "text received")
-    let closed = XCTestExpectation(description: "event channel closed")
-    private(set) var channel: RTCDataChannel?
-    private(set) var text: String?
-
-    func peerConnection(_ peer: RTCPeerConnection, didChange state: RTCIceGatheringState) {
-        if state == .complete { gathered.fulfill() }
-    }
-
-    func peerConnection(_ peer: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {
-        channel = dataChannel
-        dataChannel.delegate = self
-        opened.fulfill()
-    }
-
-    func dataChannel(_ channel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
-        guard !buffer.isBinary else { return }
-        text = String(data: buffer.data, encoding: .utf8)
-        received.fulfill()
-    }
-
-    func dataChannelDidChangeState(_ channel: RTCDataChannel) {
-        if channel.readyState == .closed { closed.fulfill() }
-    }
-
-    func peerConnection(_ peer: RTCPeerConnection, didChange state: RTCSignalingState) {}
-    func peerConnection(_ peer: RTCPeerConnection, didAdd stream: RTCMediaStream) {}
-    func peerConnection(_ peer: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
-    func peerConnectionShouldNegotiate(_ peer: RTCPeerConnection) {}
-    func peerConnection(_ peer: RTCPeerConnection, didChange state: RTCIceConnectionState) {}
-    func peerConnection(_ peer: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {}
-    func peerConnection(_ peer: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
 }

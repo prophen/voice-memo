@@ -12,7 +12,10 @@ import Foundation
 }
 @MainActor public final class APIClient: MemoTransport, MemoDiscardTransport {
     public let baseURL: URL
-    public var token: String?
+    public var token: String? {
+        didSet { if oldValue != token { authorizationID = UUID() } }
+    }
+    private var authorizationID = UUID()
     #if DEBUG
     public var pauseNextUpload = false
     public var uploadPauseChanged: ((URLSessionTask?, Int64, Int64) -> Void)?
@@ -61,6 +64,39 @@ import Foundation
     }
     public func ask(_ input: PipRequest) async throws -> PipAnswer {
         try await call("memos/ask", method: "POST", body: JSONEncoder().encode(input))
+    }
+    public func startPipSession(offer: String, voice: PipVoice) async throws -> PipSession {
+        try Task.checkCancellation()
+        let signedOut = APIError(status: 401, message: "Sign in again to talk to Pip.")
+        guard let token, !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw signedOut }
+        let authorization = authorizationID
+        let body = try JSONEncoder().encode(["sdp": offer, "voice": voice.rawValue])
+        guard offer.hasPrefix("v=0"), (20...60000).contains(offer.utf16.count), body.count <= 65000 else {
+            throw APIError(status: 400, message: "Invalid call offer.")
+        }
+        var request = URLRequest(url: baseURL.appending(path: "api/mobile/v1/live"))
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        try Task.checkCancellation()
+        guard authorization == authorizationID else { throw signedOut }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        switch status {
+        case 401: throw signedOut
+        case 403: throw APIError(status: status, message: "Verify your account to talk to Pip.")
+        case 429: throw APIError(status: status, message: "Call limit reached. Try again later.")
+        case 201:
+            guard let result = try? JSONDecoder().decode(PipSession.self, from: data),
+                  !result.session.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !result.transport.sdp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw URLError(.badServerResponse)
+            }
+            return result
+        default: throw APIError(status: status, message: "Couldn’t connect to Pip. Try again.")
+        }
     }
     public func digest(_ day: RewindDay) async throws -> PipAnswer {
         try await call("memos/digest", method: "POST", body: JSONEncoder().encode(day))
@@ -121,7 +157,7 @@ import Foundation
     private func downloadAudio(_ input: URLRequest) async throws -> Data {
         var request = input
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        let (bytes, response) = try await session.bytes(for: request, delegate: NoAudioRedirect())
+        let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirect())
         if (response as? HTTPURLResponse)?.statusCode == 429 {
             throw APIError(status: 429, message: "Daily AI limit reached. Try again after midnight UTC.")
         }
@@ -165,7 +201,7 @@ private final class DebugUploadPauseDelegate: NSObject, URLSessionTaskDelegate, 
 }
 #endif
 
-private final class NoAudioRedirect: NSObject, URLSessionTaskDelegate, Sendable {
+private final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         completionHandler(nil)

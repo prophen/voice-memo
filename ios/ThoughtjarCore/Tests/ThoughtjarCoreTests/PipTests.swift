@@ -8,6 +8,7 @@ import ThoughtjarCore
     """.utf8))
     try pipCallChecks(answer: answer)
     try await liveConversationChecks(answer: answer)
+    try await pipSessionChecks()
     try await rewindChecks(answer)
     chat.draft = "  "
     try check(!chat.canSend)
