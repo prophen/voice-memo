@@ -893,12 +893,7 @@ struct MemoView: View {
         .toolbarBackground(JarStyle.page, for: .navigationBar)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            await refresh()
-            while !Task.isCancelled && memo.isUnfinished && model.account != nil {
-                do { try await Task.sleep(for: .seconds(4)) } catch { return }
-                guard !Task.isCancelled else { return }
-                await refresh()
-            }
+            await pollMemoDetail(ownerID: { model.account?.id }, current: { memo }, refresh: refresh)
         }
         .refreshable { await refresh() }
         .onDisappear { refreshID = UUID(); model.playback.stop() }
@@ -918,7 +913,7 @@ struct MemoView: View {
             if let savedID = api.draftGeneration.reconcile(updated) { selectedDraftID = savedID }
             memo = updated; error = nil
         } catch {
-            guard !Task.isCancelled, refreshID == requestID else { return }
+            guard !Task.isCancelled, model.account?.id == owner, refreshID == requestID else { return }
             model.handleAuthorization(error); self.error = error.localizedDescription
         }
     }

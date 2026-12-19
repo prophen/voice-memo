@@ -564,6 +564,11 @@ func signInEmailChecks() throws {
 
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--memo-polling"] {
+            try await memoPollingChecks()
+            print("Passed automatic memo completion and polling stop checks.")
+            if CommandLine.arguments.dropFirst() == ["--memo-polling"] { return }
+        }
         if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--export"] {
             try await originalAudioChecks()
             if CommandLine.arguments.dropFirst() == ["--export"] {
