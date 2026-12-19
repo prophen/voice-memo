@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   speech: vi.fn(),
+  deleteObject: vi.fn(),
+  mail: vi.fn(),
   query: vi.fn(),
   auth: vi.fn(),
   session: vi.fn(),
@@ -12,6 +16,12 @@ vi.mock("~/server/openai", () => ({
   getOpenAI: () => ({
     audio: { speech: { create: mocks.speech } },
     chat: { completions: { create: mocks.complete } },
+  }),
+}));
+vi.mock("~/server/harakumo", () => ({
+  getHarakumo: () => ({
+    mail: { send: mocks.mail },
+    storage: { deleteObject: mocks.deleteObject },
   }),
 }));
 vi.mock("~/server/db", () => ({ query: mocks.query }));
@@ -127,6 +137,105 @@ it("revokes the native token on logout", async () => {
     token: "valid.test.token",
     everywhere: true,
   });
+});
+
+it("leaves all memos intact on session rejection and deletes only the selection on retry", async ({
+  onTestFinished,
+}) => {
+  vi.stubEnv("HARAKUMO_BUCKET_ID", "1");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const id = crypto.randomUUID();
+  const sibling = crypto.randomUUID();
+  const rows = new Set([id, sibling]);
+  const send = () => serveMobile(request(`/memos/${id}/delete`, "POST"));
+  mocks.session.mockResolvedValueOnce(null);
+  mocks.query
+    .mockResolvedValueOnce([])
+    .mockImplementationOnce((sql: string, [selected, owner]: string[]) => {
+      expect(sql).toContain("DELETE FROM memos WHERE id = ? AND owner_id = ?");
+      expect(owner).toBe("alice");
+      if (selected && rows.delete(selected))
+        return [{ audio_key: "disposable.m4a" }];
+      return [];
+    });
+  expect((await send()).status).toBe(401);
+  expect(mocks.query).not.toHaveBeenCalled();
+  expect(mocks.deleteObject).not.toHaveBeenCalled();
+  expect(rows).toEqual(new Set([id, sibling]));
+  expect((await send()).status).toBe(200);
+  expect(rows).toEqual(new Set([sibling]));
+  expect(mocks.deleteObject).toHaveBeenCalledExactlyOnceWith(
+    1,
+    "disposable.m4a",
+  );
+});
+
+it("retries storage cleanup after processing beat a discard", async ({
+  onTestFinished,
+}) => {
+  vi.stubEnv("HARAKUMO_BUCKET_ID", "1");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(readFileSync("migrations/001_initial.sql", "utf8"));
+    db.exec("ALTER TABLE memos ADD COLUMN owner_id TEXT");
+    db.exec(readFileSync("migrations/002_accounts.sql", "utf8"));
+    db.exec(readFileSync("migrations/003_delight.sql", "utf8"));
+    const id = crypto.randomUUID();
+    db.prepare(
+      "INSERT INTO memos(id,owner_id,status,created_at,updated_at,audio_key) VALUES (?, 'alice','processing','now','now','synthetic.m4a')",
+    ).run(id);
+    mocks.query.mockImplementation((sql: string, args: string[]) =>
+      db.prepare(sql).all(...args),
+    );
+    const path = `/memos/${id}`;
+    expect((await serveMobile(request(path + "/discard", "POST"))).status).toBe(
+      200,
+    );
+    db.exec("UPDATE memos SET status = 'ready'");
+    mocks.deleteObject.mockRejectedValueOnce(new Error("offline"));
+    const send = () =>
+      serveMobile(request(path + "/delete", "POST", { ownerId: "bob" }));
+    expect((await send()).status).toBe(502);
+    expect(db.prepare("SELECT id FROM memos").all()).toEqual([]);
+    const retry = await send();
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual({ ok: true });
+    expect(mocks.deleteObject).toHaveBeenCalledTimes(2);
+    expect(mocks.deleteObject).toHaveBeenLastCalledWith(1, "synthetic.m4a");
+    expect(
+      db
+        .prepare("SELECT owner_id, audio_key FROM cancelled_user_uploads")
+        .all(),
+    ).toEqual([{ owner_id: "alice", audio_key: null }]);
+  } finally {
+    mocks.query.mockReset();
+    db.close();
+  }
+});
+
+it("never deletes on read, browser, invalid or unauthenticated requests", async () => {
+  const path = `/memos/${crypto.randomUUID()}/delete`;
+  expect((await serveMobile(request(path))).status).toBe(404);
+  expect(
+    (await serveMobile(request("/memos/invalid/delete", "POST"))).status,
+  ).toBe(400);
+  expect(
+    (
+      await serveMobile(
+        request(path, "POST", undefined, { origin: "https://example.com" }),
+      )
+    ).status,
+  ).toBe(403);
+  mocks.session.mockResolvedValueOnce(null);
+  expect((await serveMobile(request(path, "POST"))).status).toBe(401);
+  expect(mocks.query).not.toHaveBeenCalled();
+  expect((await serveMobile(request(path, "POST"))).status).toBe(404);
+  expect(mocks.deleteObject).not.toHaveBeenCalled();
 });
 
 it("requires a verified native session to delete a draft", async () => {
@@ -565,4 +674,86 @@ it("uses only the bearer owner's day, with empty, quota and cited digest results
     answer: "Train",
     sources: [{ id: trip.id, quote: trip.transcript }],
   });
+});
+
+const memoId = "ac8e387f-fb89-4a4e-94e0-12c53658c953";
+const emailPath = `/memos/${memoId}/email`;
+const emailInput = {
+  requestId: "534356ab-e082-45b3-959f-27da4c402ca2",
+  to: "friend@example.invalid",
+  includeSummary: true,
+};
+it("requires a valid recipient, ownership and transcript before reserving email", async () => {
+  const send = (body: unknown) => serveMobile(request(emailPath, "POST", body));
+  expect((await send({ ...emailInput, to: "bad" })).status).toBe(400);
+  expect((await send({ ...emailInput, requestId: null })).status).toBe(400);
+  expect(mocks.query).not.toHaveBeenCalled();
+  expect((await send({ ...emailInput, id: emailInput.requestId })).status).toBe(
+    404,
+  );
+  expect(mocks.query).toHaveBeenCalledWith(
+    expect.stringContaining("owner_id = ?"),
+    [memoId, user.id],
+  );
+  mocks.query.mockResolvedValueOnce([{ transcript: null }]);
+  expect((await send(emailInput)).status).toBe(412);
+  expect(mocks.query).toHaveBeenCalledTimes(2);
+  expect(mocks.mail).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  "reserves mobile email once across retries (summary: %s)",
+  async (includeSummary) => {
+    const db = new DatabaseSync(":memory:");
+    vi.stubEnv("HARAKUMO_PROJECT_ID", "96");
+    try {
+      db.exec(`
+      CREATE TABLE memos (id TEXT, owner_id TEXT, title TEXT, transcript TEXT, summary TEXT);
+      CREATE TABLE memo_emails (id TEXT PRIMARY KEY, owner_id TEXT, memo_id TEXT, created_at TEXT, status TEXT);
+    `);
+      db.prepare(
+        "INSERT INTO memos VALUES (?, ?, 'Title', 'Words', 'Overview')",
+      ).run(memoId, user.id);
+      mocks.query.mockImplementation((sql: string, values: SQLInputValue[]) =>
+        db.prepare(sql).all(...values),
+      );
+      // Simulate a lost acknowledgement after the provider accepted the message.
+      if (includeSummary)
+        mocks.mail.mockRejectedValueOnce(new Error("timeout"));
+      else mocks.mail.mockResolvedValueOnce({ message: { status: "sent" } });
+      const send = () =>
+        serveMobile(
+          request(emailPath, "POST", { ...emailInput, includeSummary }),
+        );
+      const response = await send();
+      expect(response.status).toBe(includeSummary ? 502 : 200);
+      if (!includeSummary) expect(await response.json()).toEqual({ ok: true });
+      expect((await send()).status).toBe(429);
+      expect(mocks.mail).toHaveBeenCalledTimes(1);
+      expect(mocks.mail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: emailInput.to,
+          text: includeSummary
+            ? "Title\n\nSummary\nOverview\n\nTranscript\nWords"
+            : "Title\n\nTranscript\nWords",
+        }),
+      );
+    } finally {
+      db.close();
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it("keeps public link changes separate from transcript sends", async () => {
+  const path = `/memos/${memoId}/share`;
+  for (const enabled of [true, false]) {
+    const token = enabled ? crypto.randomUUID() : null;
+    mocks.query
+      .mockResolvedValueOnce([{ status: "ready" }])
+      .mockResolvedValueOnce([{ share_token: token }]);
+    const response = await serveMobile(request(path, "POST", { enabled }));
+    expect(await response.json()).toEqual({ token });
+  }
+  expect(mocks.mail).not.toHaveBeenCalled();
 });

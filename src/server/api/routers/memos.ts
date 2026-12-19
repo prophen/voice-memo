@@ -185,7 +185,14 @@ export const memosRouter = createTRPCRouter({
       return { token: row.share_token };
     }),
   delete: protectedProcedure.input(idInput).mutation(async ({ input, ctx }) => {
-    // The database trigger removes dependent rows and prevents upload resurrection.
+    // The delete trigger ignores existing markers. A discard that lost to
+    // processing can leave one without the key needed for a cleanup retry.
+    await query(
+      `INSERT INTO cancelled_user_uploads (id, owner_id, audio_key)
+       SELECT id, owner_id, audio_key FROM memos WHERE id = ? AND owner_id = ?
+       ON CONFLICT(id, owner_id) DO UPDATE SET audio_key = excluded.audio_key`,
+      [input.id, ctx.user.id],
+    );
     const [removed] = await query<{ audio_key: string }>(
       "DELETE FROM memos WHERE id = ? AND owner_id = ? RETURNING audio_key",
       [input.id, ctx.user.id],

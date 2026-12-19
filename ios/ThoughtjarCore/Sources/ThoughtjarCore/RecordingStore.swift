@@ -48,7 +48,17 @@ import Foundation
         if FileManager.default.fileExists(atPath: audio.path) { try FileManager.default.removeItem(at: audio) }
         try FileManager.default.removeItem(at: root.appendingPathComponent(item.id.uuidString).appendingPathExtension("json"))
     }
+    public func pendingDeletions(ownerID: String, server: String) throws -> [MemoDeletion] {
+        try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "deletion" }
+            .map { try JSONDecoder().decode(MemoDeletion.self, from: Data(contentsOf: $0)) }
+            .filter { $0.ownerID == ownerID && $0.server == server }
+    }
     public func recordings(ownerID: String, server: String) throws -> [LocalRecording] {
+        let blocked = Set(try pendingDeletions(ownerID: ownerID, server: server).map(\.id))
+        return try allRecordings(ownerID: ownerID, server: server).filter { !blocked.contains($0.id) }
+    }
+    fileprivate func allRecordings(ownerID: String, server: String) throws -> [LocalRecording] {
         try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
             .map { try JSONDecoder().decode(LocalRecording.self, from: Data(contentsOf: $0)) }
@@ -123,5 +133,50 @@ public struct DebugSyncPause: Error { public init() {} }
             throw APIError(status: 409, message: "This thought is already processing or ready and was not discarded. Refresh its details.")
         } catch let error as APIError where error.status == 404 { }
         if let local { try store.remove(local) }
+    }
+}
+
+/// Freeze the selection while the dialog is open, even if the view refreshes.
+public struct MemoDeletionPrompt {
+    public private(set) var selection: MemoDeletion?
+    public init() {}
+    public mutating func present(_ target: MemoDeletion) { selection = target }
+    public mutating func cancel() { selection = nil }
+    public mutating func confirm() -> MemoDeletion? {
+        defer { selection = nil }
+        return selection
+    }
+}
+
+/// Confirmed deletions are retried explicitly, never by the upload queue.
+/// Keep a separate marker even for web memos: storage cleanup can fail
+/// after the memo has disappeared from the server's list.
+public struct MemoDeletion: Codable, Identifiable, Sendable {
+    public let id: UUID
+    public let ownerID: String
+    public let server: String
+    public let title: String
+    private let marker: UUID
+
+    public init(id: UUID, ownerID: String, server: String, title: String) {
+        self.id = id; self.ownerID = ownerID; self.server = server; self.title = title
+        marker = UUID()
+    }
+
+    @MainActor public func confirm(ownerID: String, server: String, store: RecordingStore,
+                                   api: any MemoDeleteTransport) async throws {
+        guard self.ownerID == ownerID, self.server == server else {
+            throw APIError(status: 409, message: "Reopen this memo in its original account.")
+        }
+        let local = try store.allRecordings(ownerID: ownerID, server: server).first { $0.id == id }
+        guard local?.phase != .recording else {
+            throw APIError(status: 409, message: "Finish recording before deleting.")
+        }
+        let pending = try store.pendingDeletions(ownerID: ownerID, server: server).first { $0.id == id } ?? self
+        let file = store.root.appendingPathComponent(pending.marker.uuidString).appendingPathExtension("deletion")
+        try JSONEncoder().encode(pending).write(to: file, options: .atomic)
+        try await api.deleteMemo(id: id)
+        if let local { try store.remove(local) }
+        try FileManager.default.removeItem(at: file)
     }
 }

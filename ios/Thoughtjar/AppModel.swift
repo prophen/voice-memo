@@ -19,6 +19,8 @@ import ThoughtjarCore
     var account: Account? {
         didSet {
             guard oldValue?.id != account?.id else { return }
+            pendingDeletions = []
+            deletedIDs = []
             #if DEBUG && LOCAL_PIP
             localCall.end()
             #endif
@@ -32,6 +34,8 @@ import ThoughtjarCore
         MemoLibraryState(page: memoPage, refreshFailed: refreshWarning != nil)
     }
     var recordings: [LocalRecording] = []
+    private(set) var pendingDeletions: [MemoDeletion] = []
+    private(set) var deletedIDs = Set<UUID>()
     var message: String?
     private(set) var refreshWarning: String?
     private(set) var busyReason: String?
@@ -157,7 +161,10 @@ import ThoughtjarCore
     }
     func reloadLocal() {
         guard let account, let store else { return }
-        do { recordings = try store.recordings(ownerID: account.id, server: server) }
+        do {
+            pendingDeletions = try store.pendingDeletions(ownerID: account.id, server: server)
+            recordings = try store.recordings(ownerID: account.id, server: server)
+        }
         catch { message = "Could not read saved recordings: \(error.localizedDescription)" }
     }
     func importAudio(_ url: URL, owner: String) async {
@@ -214,9 +221,13 @@ import ThoughtjarCore
     private func loadLibrary() async throws {
         guard let api, let owner = account?.id else { return }
         let token = api.token
-        let page = try await api.list()
+        var page = try await api.list()
         guard account?.id == owner, api.token == token else { return }
         let previous = Set(memos.filter { $0.status == "ready" }.map(\.id))
+        page.memos.removeAll { memo in
+            guard let id = UUID(uuidString: memo.id) else { return false }
+            return deletedIDs.contains(id)
+        }
         memoPage = page
         try await pip.reconcileLibrary(previous: previous, current: Set(page.memos.map(\.id))) { id in
             // A missing source can be older than the first page, not deleted.
@@ -253,6 +264,24 @@ import ThoughtjarCore
             return try await api.memo(id: id)
         }
         return try await api.confirm(id: id)
+    }
+    func deleteMemo(_ target: MemoDeletion) async throws {
+        guard !isSyncing, !audioBlocked, let account, let store, let api,
+              target.ownerID == account.id, target.server == server else {
+            throw APIError(status: 409, message: "Finish recording or syncing and reopen the memo to try again.")
+        }
+        busyReason = "Deleting memo…"
+        defer { busyReason = nil; reloadLocal() }
+        playback.stop(clearCache: true)
+        pip.reset()
+        #if DEBUG && LOCAL_PIP
+        localCall.end()
+        #endif
+        try await target.confirm(ownerID: account.id, server: server, store: store, api: api)
+        guard self.account?.id == account.id else { return }
+        deletedIDs.insert(target.id)
+        memoPage?.memos.removeAll { UUID(uuidString: $0.id) == target.id }
+        message = nil
     }
     private func finishDiscard(id: UUID) async throws {
         guard let api, let account, let store else { return }

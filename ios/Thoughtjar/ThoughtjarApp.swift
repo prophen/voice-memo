@@ -296,6 +296,13 @@ struct ContentView: View {
                 Text("Your memos").font(JarStyle.heading(22, relativeTo: .title2))
                 AskPipButton(model: model)
             }
+            ForEach(model.pendingDeletions) { target in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Deletion incomplete: \(target.title)").font(.headline)
+                    Text("Sync won’t upload this memo. Retry to finish removing it.")
+                    DeleteMemoButton(model: model, target: target, retry: true)
+                }.jarCard()
+            }
             if !model.recordings.isEmpty {
                 DisclosureGroup {
                     VStack(alignment: .leading, spacing: 18) {
@@ -474,6 +481,51 @@ struct PlaybackControls: View {
     }
 }
 
+private struct DeleteMemoButton: View {
+    let model: AppModel
+    let target: MemoDeletion
+    let retry: Bool
+    @State private var prompt = MemoDeletionPrompt()
+    @State private var confirming = false
+    @State private var deleting = false
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let failure {
+                Text(failure).font(.callout)
+            }
+            if deleting {
+                ProgressView("Deleting memo…")
+            } else {
+                Button(retry || failure != nil ? "Retry deletion" : "Delete memo", role: .destructive) {
+                    prompt.present(target)
+                    confirming = true
+                }
+                .frame(minHeight: 44)
+                .disabled(model.audioBlocked || model.isSyncing)
+            }
+        }
+        .confirmationDialog("Permanently delete “\(prompt.selection?.title ?? target.title)”?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Delete permanently", role: .destructive) {
+                guard !deleting, let selection = prompt.confirm() else { return }
+                deleting = true; failure = nil
+                Task {
+                    defer { deleting = false }
+                    do { try await model.deleteMemo(selection) }
+                    catch {
+                        model.handleAuthorization(error)
+                        failure = "Deletion didn’t finish. \(error.localizedDescription)"
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { prompt.cancel() }
+        } message: {
+            Text("This removes the memo, audio, transcript, drafts and public link from your account, plus its recording and queued upload on this iPhone. It also clears this Pip conversation. This can’t be undone.")
+        }
+    }
+}
+
 struct MemoView: View {
     @State var memo: Memo
     var isPipSource = false
@@ -483,7 +535,11 @@ struct MemoView: View {
     @State private var error: String?
     @State private var working = false
     @State private var confirmingDiscard = false
+    private var deletionPending: Bool {
+        model.pendingDeletions.contains { $0.id == UUID(uuidString: memo.id) }
+    }
     @State private var transcriptExpanded = false
+    @State private var transcriptEmail = TranscriptEmail()
     @State private var quoteRequest = 0
     @State private var refreshID = UUID()
     var body: some View {
@@ -498,13 +554,13 @@ struct MemoView: View {
                                 .font(JarStyle.body(15)).foregroundStyle(JarStyle.muted)
                         }
                         MemoTags(tags: memo.tags ?? [])
-                        if !isPipSource { AskPipButton(model: model) }
+                        if !isPipSource { AskPipButton(model: model).disabled(transcriptEmail.state == .sending) }
                         if memo.status == "ready", let id = UUID(uuidString: memo.id) {
                             NavigationLink {
                                 MemoSharingView(id: id, model: model)
                             } label: {
                                 Label("Public link", systemImage: "link").frame(minHeight: 44)
-                            }
+                            }.disabled(transcriptEmail.state == .sending)
                         }
                     }
                     if let id = UUID(uuidString: memo.id) {
@@ -514,7 +570,7 @@ struct MemoView: View {
                         }.jarCard()
                     }
                     if let error { Label(error, systemImage: "info.circle").font(JarStyle.body(15, relativeTo: .subheadline)).foregroundStyle(JarStyle.muted).jarCard() }
-                    if memo.isUnfinished {
+                    if memo.isUnfinished && !deletionPending {
                         VStack(alignment: .leading, spacing: 12) {
                             Label(memo.status == "processing" ? "Your thought is taking shape…" : memo.status == "error" ? "Processing needs attention" : "Audio upload unfinished", systemImage: "waveform")
                             if let message = memo.error { Text(message).font(JarStyle.body(15, relativeTo: .subheadline)) }
@@ -555,7 +611,7 @@ struct MemoView: View {
                         MemoReminderView(id: id, model: model).id(id).disabled(working)
                     }
                     SavedDraftsView(drafts: memo.savedDrafts, delete: deleteDraft)
-                        .id(memo.id).disabled(working)
+                        .id(memo.id).disabled(working || model.busy || deletionPending)
                     if let transcript = memo.transcript {
                         DisclosureGroup(isExpanded: $transcriptExpanded) {
                             TranscriptText(text: transcript,
@@ -566,12 +622,27 @@ struct MemoView: View {
                             Text("Transcript").font(JarStyle.heading(17, relativeTo: .headline)).foregroundStyle(JarStyle.ink)
                                 .frame(minHeight: 44)
                         }.jarCard()
+                        if !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                           let id = UUID(uuidString: memo.id), let owner = model.account?.id {
+                            TranscriptEmailView(memoID: id, owner: owner, hasSummary: memo.summary?.isEmpty == false, model: model, email: $transcriptEmail)
+                                .id(id).disabled(working)
+                        }
+                    }
+                    if let owner = model.account?.id, let id = UUID(uuidString: memo.id),
+                       !memo.canDiscard || deletionPending {
+                        DeleteMemoButton(model: model,
+                                         target: MemoDeletion(id: id, ownerID: owner, server: model.server,
+                                                              title: memo.title ?? "Memo from \(memo.createdAt)"),
+                                         retry: deletionPending)
+                            .disabled(working)
                     }
                 }.padding(16).frame(maxWidth: 720).frame(maxWidth: .infinity)
             }
         }
         .background(JarStyle.page).foregroundStyle(JarStyle.ink)
         .navigationTitle("Memo").navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(transcriptEmail.state == .sending)
+        .interactiveDismissDisabled(transcriptEmail.state == .sending)
         .toolbarBackground(JarStyle.page, for: .navigationBar)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
@@ -585,6 +656,9 @@ struct MemoView: View {
         .refreshable { await refresh() }
         .onDisappear { refreshID = UUID(); model.playback.stop() }
         .onChange(of: model.account?.id) { _, _ in dismiss() }
+        .onChange(of: model.deletedIDs, initial: true) { _, ids in
+            if let id = UUID(uuidString: memo.id), ids.contains(id) { dismiss() }
+        }
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.playback.suspend() } }
         .confirmationDialog("Discard this unfinished thought and its local audio?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
             Button("Discard thought", role: .destructive) { Task { await discard() } }
@@ -604,7 +678,7 @@ struct MemoView: View {
         }
     }
     private func deleteDraft(_ draft: SavedDraft) async throws {
-        guard !working, let owner = model.account?.id, let api = model.api else { throw CancellationError() }
+        guard !working, !model.busy, !deletionPending, let owner = model.account?.id, let api = model.api else { throw CancellationError() }
         refreshID = UUID()
         working = true
         defer { working = false }

@@ -353,6 +353,7 @@ describe("private accounts", () => {
 describe("memo tools and privacy", () => {
   it("deletes only an owner's memo and cleans its recording", async () => {
     mocks.query
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ audio_key: row.audio_key }])
       .mockResolvedValueOnce([]);
     mocks.deleteObject.mockResolvedValue({});
@@ -366,13 +367,14 @@ describe("memo tools and privacy", () => {
   it("supports retrying recording cleanup after the note was deleted", async () => {
     mocks.query
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ audio_key: row.audio_key }])
       .mockResolvedValueOnce([]);
     expect(await (await caller()).memos.delete({ id })).toEqual({ ok: true });
     expect(mocks.deleteObject).toHaveBeenCalledWith(7, row.audio_key);
   });
   it("reports storage deletion failures instead of claiming success", async () => {
-    mocks.query.mockResolvedValueOnce([{ audio_key: row.audio_key }]);
+    mocks.query.mockResolvedValueOnce([]).mockResolvedValueOnce([{ audio_key: row.audio_key }]);
     mocks.deleteObject.mockRejectedValue(new Error("storage unavailable"));
     await expect((await caller()).memos.delete({ id })).rejects.toMatchObject({
       code: "BAD_GATEWAY",
