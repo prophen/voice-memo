@@ -525,6 +525,9 @@ try {
   assert.equal((await mobileLogin.json()).token, token);
   assert.equal(mobileLogin.headers.get('set-cookie'), null);
   assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 200);
+  const nativeLive = await dispatch('/api/mobile/v1/live', { method: 'POST', headers: mobileHeaders, body: JSON.stringify({ sdp: 'v=0 synthetic mobile offer', voice: 'cedar' }) });
+  assert.equal(nativeLive.status, 201);
+  assert.deepEqual(await nativeLive.json(), { session: { id: 'live_synthetic' }, transport: { sdp: 'v=0 synthetic answer' } });
   assert.equal((await dispatch('/api/mobile/v1/memos', { headers: { cookie } })).status, 401);
   assert.equal((await dispatch('/api/mobile/v1/login', { method: 'POST', headers: { origin: base }, body: '{}' })).status, 403);
   const nativeID = randomUUID();
