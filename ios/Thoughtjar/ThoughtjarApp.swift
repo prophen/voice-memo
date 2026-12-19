@@ -219,7 +219,7 @@ struct ContentView: View {
             }
             .onChange(of: model.account?.id) { showSample = false }
             .overlay { if model.account == nil, let reason = model.busyReason { ProgressView().padding(20).background(.regularMaterial, in: Capsule()).accessibilityLabel(reason) } }
-            .refreshable { await model.refresh() }
+            .refreshable { await model.pullToRefresh() }
             .task { await model.refresh(); await model.sync() }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in model.pip.updateDay() }
             .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in model.pip.updateDay() }

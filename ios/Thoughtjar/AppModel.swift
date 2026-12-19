@@ -73,6 +73,13 @@ import ThoughtjarCore
     let recorder: Recorder?
     private var syncer: RecordingSync?
     var server: String { api?.baseURL.absoluteString ?? "" }
+    #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
+    init(offlineAPI: APIClient, account: Account) {
+        api = offlineAPI
+        store = nil; recorder = nil
+        self.account = account
+    }
+    #endif
     init() {
         #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
         if OfflineAudioExport.enabled {
@@ -206,6 +213,11 @@ import ThoughtjarCore
         busyReason = "Starting microphone…"; defer { busyReason = nil; playback.finishRecordingStartup() }
         do { try await recorder.start(ownerID: account.id, server: server); message = nil }
         catch { message = error.localizedDescription }
+    }
+    func pullToRefresh() async {
+        // SwiftUI can cancel the gesture task as the view updates. Keep the
+        // requests independent, but wait for them before ending the spinner.
+        await Task { await refresh() }.value
     }
     func refresh() async {
         guard !busy, !isSyncing, account != nil, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
