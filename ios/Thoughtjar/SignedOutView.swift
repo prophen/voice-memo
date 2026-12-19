@@ -1,18 +1,28 @@
 import SwiftUI
 import ThoughtjarCore
 
-struct SignupView: View {
-    @Bindable var form: SignupForm
+struct SignedOutView: View {
+    @Bindable var form: SignedOutForm
     let signIn: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var showPassword = false
 
+    private var title: String {
+        switch form.step {
+        case .create: "Create account"
+        case .verify, .verified: "Verify email"
+        case .forgot, .reset, .changed: "Reset password"
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                if form.step == .verified {
+                if form.step.finished {
                     Section {
-                        Text("Email verified. Sign in with your password to open your jar.")
+                        Text(form.step == .changed
+                             ? "Password changed. Sign in with your new password."
+                             : "Email verified. Sign in with your password to open your jar.")
                         Button("Continue to sign in", action: signIn)
                     }
                 } else {
@@ -22,8 +32,14 @@ struct SignupView: View {
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .accessibilityLabel("Email")
                     }
-                    if form.step == .create {
-                        Section("Password · 8 to 256 characters") {
+                    if form.step == .verify || form.step == .reset {
+                        Section(form.step == .reset ? "Password reset code" : "Email verification") {
+                            TextField("Six-digit code", text: $form.code)
+                                .textContentType(.oneTimeCode).keyboardType(.numberPad)
+                        }
+                    }
+                    if form.step == .create || form.step == .reset {
+                        Section(form.step == .reset ? "New password · 8 to 256 characters" : "Password · 8 to 256 characters") {
                             Group {
                                 if showPassword {
                                     TextField("Password", text: $form.password)
@@ -35,19 +51,23 @@ struct SignupView: View {
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             Toggle("Show password", isOn: $showPassword)
                         }
-                    } else {
-                        Section("Email verification") {
-                            TextField("Six-digit code", text: $form.code)
-                                .textContentType(.oneTimeCode).keyboardType(.numberPad)
-                        }
                     }
                     Section {
                         if let message = form.message { Text(message) }
-                        if form.step == .create {
+                        switch form.step {
+                        case .create:
                             submit("Create account", .create)
-                        } else {
+                        case .verify:
                             submit("Verify email", .verify)
                             submit("Resend code", .resend)
+                        case .forgot:
+                            submit("Send reset code", .requestReset)
+                            Button("I already have a code") { form.useExistingCode() }
+                        case .reset:
+                            submit("Change password", .reset)
+                            submit("Request a new code", .requestReset)
+                        case .verified, .changed:
+                            EmptyView()
                         }
                     }
                 }
@@ -55,10 +75,10 @@ struct SignupView: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden)
             .background(JarStyle.page)
-            .navigationTitle(form.step == .create ? "Create account" : "Verify email")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if form.step != .verified {
+                if !form.step.finished {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
                     }
@@ -66,10 +86,10 @@ struct SignupView: View {
             }
         }
         .disabled(form.pending != nil)
-        .interactiveDismissDisabled(form.pending != nil || form.step == .verified)
+        .interactiveDismissDisabled(form.pending != nil || form.step.finished)
     }
 
-    private func submit(_ title: String, _ action: SignupForm.Action) -> some View {
+    private func submit(_ title: String, _ action: SignedOutForm.Action) -> some View {
         Button {
             Task { await form.submit(action) }
         } label: {
