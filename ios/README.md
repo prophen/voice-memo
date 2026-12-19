@@ -152,6 +152,13 @@ Remaining device acceptance before the first TestFlight build:
 
 - Interrupt the audio transfer itself and retry; check that one memo is created. Recovery between upload and confirmation has passed.
 
+### Offline QA: recording privacy
+
+1. From the repo root, run `npx --no-install vitest run tests/ios-recording-privacy.test.ts`. These are static checks of the SwiftUI entry points, public web route and guidance, not a native build.
+2. Review the sign-in card and **Account** sheet in `Thoughtjar/ThoughtjarApp.swift`. Both should show **Privacy policy** pointing to `https://thoughtjar.app/privacy` without session parameters. Compare the storage and transcription text with `src/components/privacy-policy.tsx`. Do not open the link during offline QA.
+3. Compare the recorder and import hints with `AppModel.swift` (`onSaved`, `importAudio`, `sync`): save locally, then attempt automatic upload. In Account, check the offline retry label against **Sync saved recordings** and verify sign-out doesn't imply local deletion. Check `RecordingStore.swift` for retained synced copies.
+4. With the sample preview included, confirm **Explore a sample memo** remains separate from the policy on sign-in and available in the unfiltered empty library. No account, microphone, upload or network access is needed for this review. Layout, VoiceOver and browser handoff require separate native verification.
+
 ### Offline QA: saved recording progress
 
 From the repo root on a Mac, run `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --recording-progress`. The check uses temporary synthetic audio and a fake transport. No account, network, microphone or Simulator is needed.
