@@ -494,7 +494,7 @@ private struct LibraryFilters: View {
                     Button {
                         date = jar.id
                         weekOnly = !selected
-                        apply(MemoFilter(search: search, weekContaining: selected ? nil : jar.id))
+                        apply(MemoFilter(search: model.library.filter.search, weekContaining: selected ? nil : jar.id))
                     } label: {
                         VStack(spacing: 4) {
                             ThoughtJar(jar: jar).frame(width: 54, height: 71)
@@ -514,7 +514,6 @@ private struct LibraryFilters: View {
                 }
             }
         }
-        .disabled(tooLong)
     }
 
     var body: some View {

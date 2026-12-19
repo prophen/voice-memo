@@ -173,7 +173,8 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
   timestamps into local weeks on device. `unfinished` means retryable
   (uploading, failed, or processing past its lease).
   The recorder shows this week's jar. Tap a library jar to apply that
-  week with the search text, or tap again to remove only the week.
+  week with the applied search, or tap again to remove only the week.
+  Unsubmitted search edits remain drafts.
   Counts cover all timeline entries, not just search matches. Rings mark
   unfinished memos. Last successful jars stay in memory until account reset;
   a cold offline start has no timeline. Local-only audio stays separate.
