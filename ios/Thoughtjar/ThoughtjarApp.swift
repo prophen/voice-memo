@@ -12,7 +12,21 @@ import ThoughtjarCore
         }
     }
     var body: some Scene {
-        WindowGroup { ContentView(model: model).tint(JarStyle.link).font(JarStyle.body()) }
+        WindowGroup {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-simulatePipCall") {
+                SimulatedPipCall().tint(JarStyle.link).font(JarStyle.body())
+            } else {
+                root
+            }
+            #else
+            root
+            #endif
+        }
+    }
+
+    private var root: some View {
+        ContentView(model: model).tint(JarStyle.link).font(JarStyle.body())
     }
 }
 
