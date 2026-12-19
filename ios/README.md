@@ -266,6 +266,19 @@ User-confirmed reconciliation after processing retry: after returning home and r
 
 User-confirmed offline-discard recovery: a disposable memo paused after upload was discarded while Airplane Mode was on and Wi-Fi off. After restoring internet, **Sync saved recordings** initially did nothing because the Debug after-upload pause was still active. Tapping **Resume sync** released that pause, retried the queued discard, and removed the memo from both lists. This verifies recovery after a network failure in the running app; force-quit/relaunch recovery is not inferred. Future instructions for this Debug scenario must use **Resume sync** before ordinary syncing can run.
 
+## Local Talk to Pip controls (Debug only)
+
+After regenerating the project, add `-simulatePipCall` to the Thoughtjar scheme’s Run arguments. This substitutes an isolated call screen for the normal app, including a mock home screen when minimized. No account, network, microphone, speaker, persisted preferences or backend deployment is involved. Remove the argument to resume normal use. Release ignores it.
+
+On a device or simulator:
+
+1. Start a call. Check Connecting → Listening. Choose Simulate speech → Ask about class. During the three-second lookup, choose Correct question. Only the location answer should appear, with rolling captions and a Weekend plans quote.
+2. Minimize during a reply and reopen. Check that captions continue. Interrupt a second reply; no late words should appear. Failed lookup should show an error without a made-up answer; ask again to recover.
+3. Mute and verify simulated speech is disabled. Change voice, go offline and retry: only the new call should use the selection. End during a lookup, restart and verify there are no stale turns.
+4. Lock or leave the app mid-turn. Returning should show an ended call, even when previously minimized.
+
+Before connecting a real transport, separately verify microphone exclusion with memo recording, audio routing, phone and headset interruptions, session revocation, timeout, and teardown on physical hardware. This simulation does not test audio ownership or background calling.
+
 ## Pip voices and Morning Rewind (#15)
 
 Regenerate the Xcode project before building: the app bundles the web Marin and Cedar MP3 previews. The voice choice is device-local. Opening Ask Pip does not generate speech or a recap; use **Listen** or **Recap yesterday’s memos**. Replay reuses the loaded player until another item replaces it.
