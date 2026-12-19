@@ -19,6 +19,7 @@ import ThoughtjarCore
     var account: Account? {
         didSet {
             guard oldValue?.id != account?.id else { return }
+            pendingDeletions = []
             #if DEBUG && LOCAL_PIP
             localCall.end()
             #endif
@@ -34,6 +35,8 @@ import ThoughtjarCore
         return library.state
     }
     var recordings: [LocalRecording] = []
+    private(set) var pendingDeletions: [MemoDeletion] = []
+    var deletedIDs: Set<UUID> { library.deletedIDs }
     var message: String?
     private(set) var refreshWarning: String?
     private(set) var busyReason: String?
@@ -158,7 +161,10 @@ import ThoughtjarCore
     }
     func reloadLocal() {
         guard let account, let store else { return }
-        do { recordings = try store.recordings(ownerID: account.id, server: server) }
+        do {
+            pendingDeletions = try store.pendingDeletions(ownerID: account.id, server: server)
+            recordings = try store.recordings(ownerID: account.id, server: server)
+        }
         catch { message = "Could not read saved recordings: \(error.localizedDescription)" }
     }
     func startRecording() async {
@@ -243,6 +249,23 @@ import ThoughtjarCore
             return try await api.memo(id: id)
         }
         return try await api.confirm(id: id)
+    }
+    func deleteMemo(_ target: MemoDeletion) async throws {
+        guard !isSyncing, !audioBlocked, let account, let store, let api,
+              target.ownerID == account.id, target.server == server else {
+            throw APIError(status: 409, message: "Finish recording or syncing and reopen the memo to try again.")
+        }
+        busyReason = "Deleting memo…"
+        defer { busyReason = nil; reloadLocal() }
+        playback.stop(clearCache: true)
+        pip.reset()
+        #if DEBUG && LOCAL_PIP
+        localCall.end()
+        #endif
+        try await target.confirm(ownerID: account.id, server: server, store: store, api: api)
+        guard self.account?.id == account.id else { return }
+        library.remove(target.id)
+        message = nil
     }
     private func finishDiscard(id: UUID) async throws {
         guard let api, let account, let store else { return }

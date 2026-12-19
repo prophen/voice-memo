@@ -114,4 +114,25 @@ private func libraryPage(_ ids: Range<Int>, more: Bool) throws -> MemoPage {
         return match
     }
     try check(library.state == .empty && !library.filter.active && !library.failed && !library.loading)
+
+    let id = UUID()
+    let stale = try JSONDecoder().decode(MemoPage.self, from: Data(
+        #"{"memos":[{"id":"\#(id.uuidString.lowercased())","createdAt":"2026-03-08T12:00:00Z","status":"ready","durationMs":1,"canRetry":false}],"hasMore":true}"#.utf8))
+    try await library.load(filter: all) { _, _ in stale }
+    try await library.load(filter: combined) { _, _ in stale }
+    library.remove(id)
+    try check(library.memos.isEmpty && library.deletedIDs.contains(id))
+    do {
+        try await library.load(filter: all) { _, _ in throw URLError(.notConnectedToInternet) }
+    } catch is URLError {}
+    try check(library.memos.isEmpty)
+    try await library.load(filter: all) { _, _ in stale }
+    try check(library.memos.isEmpty && library.hasMore)
+    try await library.load(filter: all, more: true) { _, offset in
+        try check(offset == 1)
+        return match
+    }
+    try check(library.memos.map(\.id) == ["match"])
+    library.reset()
+    try check(library.deletedIDs.isEmpty)
 }

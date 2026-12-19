@@ -12,7 +12,7 @@ struct AskPipButton: View {
                 .padding(.horizontal, 16).frame(minHeight: 44)
                 .background(JarStyle.chip, in: Capsule())
         }
-        .disabled(model.account == nil || model.recorder?.isRecording == true)
+        .disabled(model.account == nil || model.audioBlocked)
         .onChange(of: model.account?.id) { presented = false }
         .sheet(isPresented: $presented) {
             if let owner = model.account?.id {
@@ -67,6 +67,7 @@ private struct AskPipSheet: View {
             .background(JarStyle.page)
             .safeAreaInset(edge: .bottom) { composer }
             .foregroundStyle(JarStyle.ink)
+            .disabled(model.busy)
             .navigationTitle("Ask Pip").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }

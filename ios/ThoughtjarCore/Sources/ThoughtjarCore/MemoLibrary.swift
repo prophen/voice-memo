@@ -44,6 +44,7 @@ public struct MemoDay: Identifiable, Sendable {
     public private(set) var filter = MemoFilter()
     public private(set) var loading = false
     public private(set) var failed = false
+    public private(set) var deletedIDs = Set<UUID>()
     private var page: MemoPage?
     private var offset = 0
     private var unfiltered: (page: MemoPage?, offset: Int)?
@@ -53,7 +54,9 @@ public struct MemoDay: Identifiable, Sendable {
     public var memos: [Memo] { page?.memos ?? [] }
     public var hasMore: Bool { page?.hasMore == true }
     public var state: MemoLibraryState {
-        MemoLibraryState(page: page, refreshFailed: failed)
+        // A page can contain only tombstones while older matches remain.
+        if hasMore { return .populated }
+        return MemoLibraryState(page: page, refreshFailed: failed)
     }
 
     public func days(calendar: Calendar = .current) -> [MemoDay] {
@@ -74,6 +77,7 @@ public struct MemoDay: Identifiable, Sendable {
     public func reset() {
         request = UUID()
         filter = MemoFilter()
+        deletedIDs = []
         page = nil
         offset = 0
         unfiltered = nil
@@ -82,8 +86,11 @@ public struct MemoDay: Identifiable, Sendable {
     }
 
     public func remove(_ id: UUID) {
-        request = UUID()
-        loading = false
+        deletedIDs.insert(id)
+        if page != nil {
+            request = UUID()
+            loading = false
+        }
         let matches: (Memo) -> Bool = { UUID(uuidString: $0.id) == id }
         if memos.contains(where: matches) {
             page?.memos.removeAll(where: matches)
@@ -124,7 +131,10 @@ public struct MemoDay: Identifiable, Sendable {
                 guard current == request else { return }
                 if result.hasMore && result.memos.isEmpty { throw URLError(.badServerResponse) }
                 cursor += result.memos.count
-                rows.append(contentsOf: result.memos.filter { seen.insert($0.id).inserted })
+                for memo in result.memos where seen.insert(memo.id).inserted {
+                    if let id = UUID(uuidString: memo.id), deletedIDs.contains(id) { continue }
+                    rows.append(memo)
+                }
                 if more || !result.hasMore || cursor >= depth {
                     page = MemoPage(memos: rows, hasMore: result.hasMore)
                     offset = cursor
