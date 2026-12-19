@@ -42,8 +42,17 @@ import Foundation
         configuration.timeoutIntervalForRequest = 180
         self.session = session ?? URLSession(configuration: configuration)
     }
-    private func call<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil) async throws -> T {
-        var request = URLRequest(url: baseURL.appending(path: "api/mobile/v1/" + path))
+    private func call<T: Decodable>(_ path: String, query: [URLQueryItem] = [], method: String = "GET", body: Data? = nil) async throws -> T {
+        var url = baseURL.appending(path: "api/mobile/v1/" + path)
+        if !query.isEmpty {
+            guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw URLError(.badURL) }
+            parts.queryItems = query
+            // URLSearchParams decodes a raw plus as a space.
+            parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+            guard let encoded = parts.url else { throw URLError(.badURL) }
+            url = encoded
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = method; request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
@@ -113,7 +122,9 @@ import Foundation
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return try await downloadAudio(request)
     }
-    public func list() async throws -> MemoPage { try await call("memos") }
+    public func list(filter: MemoFilter = MemoFilter(), offset: Int = 0) async throws -> MemoPage {
+        try await call("memos", query: filter.queryItems(offset: offset))
+    }
     public func memo(id: UUID) async throws -> Memo { try await call("memos/\(id.uuidString.lowercased())") }
     public func setSharing(id: UUID, enabled: Bool) async throws -> URL? {
         guard let token, !token.isEmpty else { throw APIError(status: 401, message: "Sign in again.") }
