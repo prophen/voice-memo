@@ -551,6 +551,14 @@ try {
   assert.equal(saved.answer, 'Prepare a demo.');
   assert.deepEqual(saved.sources, [citation]);
   assert.equal((await dispatch(`/api/mobile/v1/memos/${nativeID}/audio`, { headers: { ...mobileHeaders, range: 'bytes=2-5' } })).status, 206);
+  db.prepare("UPDATE memos SET created_at=? WHERE id=?").run(day.start, nativeID);
+  const rewind = await dispatch('/api/mobile/v1/memos/digest', { method: 'POST', headers: mobileHeaders, body: JSON.stringify(day) });
+  assert.equal(rewind.status, 200);
+  const recap = await rewind.json();
+  assert.equal(recap.sources[0].id, nativeID);
+  const spoken = await dispatch('/api/mobile/v1/speech', { method: 'POST', headers: mobileHeaders, body: JSON.stringify({ text: recap.answer, voice: 'cedar' }) });
+  assert.equal(spoken.headers.get('content-type'), 'audio/mpeg');
+  assert.equal(await spoken.text(), 'synthetic mp3');
   // Discard is retry-safe, owner scoped, and cannot resurrect a cancelled UUID.
   const discardedID = crypto.randomUUID();
   const discardedInput = { memoId: discardedID, contentType: 'audio/mp4', size: 8, durationMs: 1000 };
@@ -565,5 +573,5 @@ try {
   assert.equal((await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/logout', { method: 'POST', headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 401);
-  console.log('Packaged workerd integration passed: private avatar creation, reuse and deletion, story planning, reference permissions, generation, replacement, cancellation, export, byte ranges, expiry, revocation, rollback and cleanup, mobile login/upload/transcript/owner-scoped Ask/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
+  console.log('Packaged workerd integration passed: private avatar creation, reuse and deletion, story planning, reference permissions, generation, replacement, cancellation, export, byte ranges, expiry, revocation, rollback and cleanup, mobile login/upload/transcript/owner-scoped Ask/rewind/speech/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
 } finally { await mf.dispose(); db.close(); }

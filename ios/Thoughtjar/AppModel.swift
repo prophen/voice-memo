@@ -7,7 +7,7 @@ import ThoughtjarCore
     let playback = MemoPlayback()
     let pip = PipConversation()
     var account: Account? {
-        didSet { if oldValue?.id != account?.id { pip.reset() } }
+        didSet { if oldValue?.id != account?.id { pip.reset(); playback.stop(clearCache: true) } }
     }
     private var memoPage: MemoPage?
     var memos: [Memo] { memoPage?.memos ?? [] }
@@ -181,7 +181,7 @@ import ThoughtjarCore
     func play(_ id: UUID) {
         guard !audioBlocked, let account, let api else { return }
         let local = recordings.first { $0.id == id && $0.phase != .recording && $0.phase != .discarding }
-        playback.toggle(id: id, local: local.flatMap { store?.audioURL($0.id) }, api: api, owner: account.id) { [weak self] error in
+        playback.toggle(.memo(id), local: local.flatMap { store?.audioURL($0.id) }, api: api, owner: account.id) { [weak self] error in
             self?.handleAuthorization(error)
         }
     }
@@ -251,7 +251,19 @@ import ThoughtjarCore
 /// One player for the entire app. Its one-item memory cache never persists audio
 /// to disk, and is keyed by server/account/memo plus the current session token.
 @MainActor @Observable final class MemoPlayback: NSObject, AVAudioPlayerDelegate {
-    private(set) var memoID: UUID?
+    enum Item: Equatable {
+        case memo(UUID)
+        case preview(PipVoice)
+        case speech(UUID, PipVoice)
+    }
+    private(set) var item: Item?
+    var memoID: UUID? {
+        if case .memo(let id) = item { return id }
+        return nil
+    }
+    func stopPip() {
+        if item != nil && memoID == nil { stop() }
+    }
     private(set) var loading = false
     private(set) var playing = false
     private(set) var elapsed = 0.0
@@ -293,28 +305,42 @@ import ThoughtjarCore
     }
     func stop(clearCache: Bool = false) {
         generation = UUID(); task?.cancel(); task = nil; loading = false
-        pause(); player = nil; memoID = nil; elapsed = 0; duration = 0; error = nil
+        pause(); player = nil; item = nil; elapsed = 0; duration = 0; error = nil
         if clearCache { cacheKey = nil; cached = nil }
     }
     func seek(_ seconds: Double) {
         guard let player else { return }
         player.currentTime = min(max(0, seconds), duration); elapsed = player.currentTime
     }
-    func toggle(id: UUID, local: URL?, api: APIClient, owner: String, onFailure: @escaping (Error) -> Void) {
+    func toggle(_ selection: Item, local: URL? = nil, text: String? = nil, api: APIClient, owner: String, onFailure: @escaping (Error) -> Void) {
         guard !blocked else { return }
-        if memoID == id, let player {
+        if item == selection, let player {
             if playing { pause() } else { start(player) }
             return
         }
-        stop(); memoID = id; loading = true
+        stop(); item = selection; loading = true
         let request = generation
-        let key = "\(api.baseURL.absoluteString)|\(owner)|\(id)|\(api.token ?? "")"
         task = Task {
+            guard generation == request, !blocked, !Task.isCancelled else { return }
             do {
                 let audio: AVAudioPlayer
-                if let local, FileManager.default.fileExists(atPath: local.path) {
-                    audio = try AVAudioPlayer(contentsOf: local)
-                } else {
+                switch selection {
+                case .preview(let voice):
+                    guard let url = Bundle.main.url(forResource: voice.rawValue, withExtension: "mp3") else {
+                        throw APIError(status: 0, message: "This preview is unavailable.")
+                    }
+                    audio = try AVAudioPlayer(contentsOf: url)
+                case .speech(_, let voice):
+                    guard let text else { throw PlaybackFailure.preparation }
+                    let data = try await api.speech(text, voice: voice)
+                    try Task.checkCancellation()
+                    audio = try AVAudioPlayer(data: data)
+                case .memo(let id):
+                    if let local, FileManager.default.fileExists(atPath: local.path) {
+                        audio = try AVAudioPlayer(contentsOf: local)
+                        break
+                    }
+                    let key = "\(api.baseURL.absoluteString)|\(owner)|\(id)|\(api.token ?? "")"
                     let data: Data
                     if cacheKey == key, let cached { data = cached }
                     else {
@@ -346,7 +372,7 @@ import ThoughtjarCore
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio)
             try session.setActive(true)
-            if audio.currentTime >= audio.duration { audio.currentTime = 0 }
+            if elapsed >= duration || audio.currentTime >= audio.duration { audio.currentTime = 0; elapsed = 0 }
             guard audio.play() else { throw APIError(status: 0, message: "Audio could not start. Try again.") }
             playing = true; error = nil
             timer?.invalidate()
@@ -359,7 +385,9 @@ import ThoughtjarCore
         let identity = ObjectIdentifier(player)
         Task { @MainActor [weak self] in
             guard let self, let active = self.player, ObjectIdentifier(active) == identity else { return }
-            self.pause(); self.elapsed = self.duration
+            self.pause()
+            if flag { self.elapsed = self.duration }
+            else { self.player = nil; self.error = "Audio stopped unexpectedly. Try again." }
         }
     }
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
