@@ -324,15 +324,13 @@ import ThoughtjarCore
                     cacheKey = key; cached = data
                 }
                 guard generation == request, !blocked, !Task.isCancelled else { return }
-                guard audio.prepareToPlay() else {
-                    throw APIError(status: 0, message: "This audio format could not be played on this iPhone. Older WebM/Ogg recordings may need conversion; open Thoughtjar in a compatible browser to listen. Your original is preserved.")
-                }
+                guard audio.prepareToPlay() else { throw PlaybackFailure.preparation }
                 player = audio; audio.delegate = self; duration = audio.duration; loading = false
                 start(audio)
             } catch {
                 guard generation == request, !Task.isCancelled else { return }
                 loading = false; cached = nil; cacheKey = nil
-                self.error = (error is APIError || error is URLError || error is WebMPlayback.Failure) ? error.localizedDescription : "This audio format could not be played on this iPhone. Older WebM/Ogg recordings may need conversion; open Thoughtjar in a compatible browser to listen. Your original is preserved."
+                self.error = PlaybackFailure.message(for: error)
                 onFailure(error)
             }
         }

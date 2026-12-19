@@ -249,6 +249,7 @@ func require<T>(_ value: T?) throws -> T {
         print("Passed memo library state checks.")
         try await pipChecks()
         try failedStartsLeaveNoInterruptedRecording()
+        try playbackFailureChecks()
         try await webMPlaybackChecks()
         try memoMetadataAndQuotes()
         try await discardSurvivesFailureAndCannotResurrect()
