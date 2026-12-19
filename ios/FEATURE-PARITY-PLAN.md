@@ -29,7 +29,7 @@ Each issue includes scope, source references, acceptance criteria and validation
 | Record, 15-minute limit, save and transcription | Implemented, with durable local storage and offline recovery | Preserve; add near-limit and quiet-input feedback in phase 6 |
 | Recording preview, discard, original download; import audio | Local audio export only; stop automatically saves/syncs | Phase 6: preview/playback, explicit discard, Files import; retain immediate durable save |
 | Current/weekly jars, fireflies per memo, unfinished markers, audio-reactive jar | Decorative native jar only | Phase 6: real timeline, stable firefly positions, week selection, real input-level feedback |
-| Library search, full pagination, daily groups, weekly filters | Latest 50 memos only | Phase 6, using server search/range filters and timeline |
+| Library search, full pagination, daily groups, weekly filters | Implemented in source | Phase 6: requires mobile list filters and device checks |
 | Title, summary, full transcript, date/duration | Implemented; #13 adds tags, mood, energy and quote navigation locally | Focused device review pending |
 | Original audio playback and seek | #13 local/authenticated playback, seek and retry implemented locally | Local WebM/Opus wrapping implemented; physical retest and remaining unsupported formats pending |
 | Processing updates, retry, discard unfinished memo | #13 states, foreground polling, retry and durable discard implemented locally | Discard adapter requires backend release; device verification pending |

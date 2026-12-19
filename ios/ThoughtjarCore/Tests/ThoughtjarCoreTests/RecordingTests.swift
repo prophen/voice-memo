@@ -455,6 +455,9 @@ func signInEmailChecks() throws {
                 return
             }
         }
+        try await memoLibraryChecks()
+        print("Passed memo filters, pagination, local dates and account reset checks.")
+        if CommandLine.arguments.dropFirst() == ["--library"] { return }
         if CommandLine.arguments.dropFirst() == ["--pip"] {
             try await pipChecks()
             try await privateAudioContract()
