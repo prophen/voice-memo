@@ -13,6 +13,14 @@ An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a sh
 
 Generated Xcode project and Info.plist files are ignored. `project.yml` is the source of truth. Signing team settings are local. The AppIcon asset set uses a single opaque 1024×1024 PNG adapted from `public/icon.png`. Distribution configuration remains release work.
 
+## Files import
+
+Choose **Import audio from Files** on the recorder card. The original (up to 15 MB and 15 minutes) is saved under **On this iPhone** for the signed-in account before sync. Export uses the original; the Files source can be removed after import.
+
+MP3, audio-only M4A and WAV must decode on the device. Ogg and WebM support single-stream mono/stereo Opus with constant packet duration, mapping family zero and zero gain. Continued Ogg packets and laced WebM blocks aren't supported. Thoughtjar rewraps supported Opus packets as CAF for validation and playback only. Export other codecs as M4A first.
+
+On macOS with Swift and FFmpeg (libopus), run `ios/scripts/check-imports.sh` from the repository root. It generates temporary sine tones for all five containers and runs offline checks with a mock transport, without a microphone, audio output or Simulator.
+
 ## Build storage on Expansion
 
 When `/Volumes/Expansion` is mounted, project generation configures this project's Xcode workspace to use `/Volumes/Expansion/Developer/Thoughtjar/DerivedData` for build products, intermediates, indexes, and logs. The post-generation script reapplies the setting whenever XcodeGen regenerates the project, preserving other workspace settings. Without the volume, it warns and leaves Xcode's default build storage unchanged.
@@ -54,7 +62,7 @@ Open **Ask Pip** under **Your memos** or in a memo’s details. Both search the 
 
 ## Implemented slice
 
-- SwiftUI sign-in, recording, latest 50 memos, summary and transcript screens.
+- SwiftUI sign-in, recording, searchable paged library with local week filters and daily groups, summary and transcript screens.
 - Keychain session storage, token revocation on sign-out everywhere, and no browser cookie dependency.
 - Bluetooth hands-free microphone input is enabled. While recording, the screen shows the actual active input name from the audio session and updates when the route changes. Connect a headset before starting; the label confirms whether iOS selected it or the iPhone microphone. The update passed a signed device build and was installed and launched on the iPhone 12 Pro Max. The user confirmed headset input and the microphone label. The first disconnect test exposed continued recording after fallback to the iPhone microphone. The recorder now compares active input identifiers with the recording’s original input and stops/saves on a change, regardless of the route-change reason. The user confirmed the physical-device retest passed: disconnecting the headset saved and stopped the recording, with no automatic restart.
 - Mono AAC/M4A recording, up to 15 minutes, with the audio background mode and microphone usage description.

@@ -1,7 +1,7 @@
 import Foundation
 import ThoughtjarCore
 
-@MainActor private final class Transport: MemoTransport, MemoDiscardTransport, MemoDeleteTransport {
+@MainActor final class Transport: MemoTransport, MemoDiscardTransport, MemoDeleteTransport {
     var deletionIDs: [UUID] = []
     enum DeletionFailure { case rejected, lostResponse }
     var deletionFailure: DeletionFailure?
@@ -15,6 +15,7 @@ import ThoughtjarCore
     }
     var remote: Memo?
     var uploaded = 0
+    var uploadedFormat: RecordingFormat?
     var confirmations = 0
     var loseConfirmation = false
     var interruptUpload = false
@@ -32,7 +33,8 @@ import ThoughtjarCore
         uploadIDs.append(recording.id)
         return try JSONDecoder().decode(Upload.self, from: Data("{\"memoId\":\"\(recording.id.uuidString)\",\"url\":\"https://storage.example/upload\"}".utf8))
     }
-    func upload(file: URL, to: URL) async throws {
+    func upload(file: URL, format: RecordingFormat, to: URL) async throws {
+        uploadedFormat = format
         uploaded += 1
         if interruptUpload { throw URLError(.networkConnectionLost) }
     }
@@ -456,6 +458,14 @@ func signInEmailChecks() throws {
             try await recordingProgressChecks()
             if CommandLine.arguments.dropFirst() == ["--recording-progress"] { return }
         }
+        if CommandLine.arguments.dropFirst().first == "--imports" {
+            try await importChecks(fixtures: CommandLine.arguments.dropFirst(2).first)
+            return
+        }
+        if CommandLine.arguments.dropFirst().isEmpty { try await importChecks() }
+        try await memoLibraryChecks()
+        print("Passed memo filters, pagination, local dates and account reset checks.")
+        if CommandLine.arguments.dropFirst() == ["--library"] { return }
         if CommandLine.arguments.dropFirst() == ["--pip"] {
             try await pipChecks()
             try await privateAudioContract()

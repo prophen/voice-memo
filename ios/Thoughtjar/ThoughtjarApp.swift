@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreText
+import UniformTypeIdentifiers
 import ThoughtjarCore
 
 @main struct ThoughtjarApp: App {
@@ -75,6 +76,8 @@ struct ContentView: View {
     @State private var signInError = ""
     @State private var showingSignInError = false
     @State private var showAccount = false
+    @State private var choosingAudio = false
+    @State private var importOwner: String?
     private var recording: Bool { model.recorder?.isRecording == true }
     private var accountLocked: Bool { model.busy || model.isSyncing || recording || model.recorder?.isFinalizing == true }
 
@@ -130,6 +133,13 @@ struct ContentView: View {
                         Button { showAccount = true } label: { Image(systemName: "person.crop.circle") }
                             .accessibilityLabel("Account")
                     }
+                }
+            }
+            .fileImporter(isPresented: $choosingAudio, allowedContentTypes: [.audio] + (RecordingFormat.allCases.map(\.rawValue) + ["opus"]).compactMap { UTType(filenameExtension: $0) }) { result in
+                guard let owner = importOwner, owner == model.account?.id else { return }
+                switch result {
+                case .success(let url): Task { await model.importAudio(url, owner: owner) }
+                case .failure(let error): model.message = error.localizedDescription
                 }
             }
             .sheet(isPresented: $showAccount) { accountSheet }
@@ -225,7 +235,7 @@ struct ContentView: View {
                     .overlay(alignment: .topTrailing) {
                         Image("Firefly").resizable().scaledToFit().frame(width: 40, height: 40).offset(x: 22, y: -16)
                     }.accessibilityHidden(true)
-                Text(recording ? "Recording" : model.libraryState == .empty ? "Your jar is empty. Catch a thought." : "What’s on your mind?")
+                Text(recording ? "Recording" : model.libraryState == .empty && !model.library.filter.active ? "Your jar is empty. Catch a thought." : "What’s on your mind?")
                     .font(JarStyle.heading(26)).fixedSize(horizontal: false, vertical: true)
             }.padding(.vertical, 8)
             if recording, let recorder = model.recorder {
@@ -263,6 +273,14 @@ struct ContentView: View {
             Text("Up to 15 minutes · Saved on your iPhone first")
                 .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted).multilineTextAlignment(.center)
             if !recording {
+                Button {
+                    importOwner = model.account?.id
+                    choosingAudio = true
+                } label: {
+                    Label("Import audio from Files", systemImage: "folder").frame(minHeight: 44)
+                }.disabled(accountLocked)
+                Text("MP3, M4A, WAV or Opus in Ogg/WebM · Up to 15 MB")
+                    .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted)
                 Text("Using a headset? Connect it before you record.")
                     .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted).multilineTextAlignment(.center)
             }
@@ -293,7 +311,7 @@ struct ContentView: View {
                                 Text(item.createdAt, format: .dateTime.year().month(.abbreviated).day().hour().minute().second()).font(.subheadline.weight(.semibold))
                                 Text(model.recordingProgress.status(item))
                                     .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted)
-                                if item.phase != .recording && item.phase != .discarding, let file = model.store?.audioURL(item.id) {
+                                if item.phase != .recording && item.phase != .discarding, let file = model.store?.audioURL(item) {
                                     PlaybackControls(id: item.id, model: model, durationMs: item.durationMs)
                                     ShareLink(item: file) { Label("Export audio", systemImage: "square.and.arrow.up").font(JarStyle.body(15, relativeTo: .subheadline)).frame(minHeight: 44) }
                                 }
@@ -315,8 +333,14 @@ struct ContentView: View {
                     Label(model.isSyncing ? "Syncing saved recordings…" : "Sync saved recordings", systemImage: "arrow.triangle.2.circlepath").frame(minHeight: 44)
                 }.disabled(accountLocked)
             }
-            if model.libraryState == .loading {
-                Text("Loading your memos…").foregroundStyle(JarStyle.muted)
+            LibraryFilters(model: model).id(model.account?.id)
+            if model.library.loading || model.libraryState == .loading {
+                ProgressView("Loading your memos…")
+            } else if model.libraryState == .unavailable {
+                Button("Try again") { Task { await model.browse(model.library.filter) } }
+                    .disabled(accountLocked)
+            } else if model.libraryState == .empty && model.library.filter.active {
+                Text("No matching memos. Try a different search or week.").foregroundStyle(JarStyle.muted)
             } else if model.libraryState == .empty {
                 VStack(spacing: 12) {
                     Image("Firefly").resizable().scaledToFit().frame(width: 64, height: 64).accessibilityHidden(true)
@@ -324,21 +348,34 @@ struct ContentView: View {
                     Text("Your synced thoughts will appear here, with a summary and transcript.").foregroundStyle(JarStyle.muted)
                 }.multilineTextAlignment(.center).frame(maxWidth: .infinity).jarCard()
             }
-            ForEach(model.memos) { memo in
-                NavigationLink { MemoView(memo: memo, model: model) } label: {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .top) {
-                            Text(memo.title ?? "New memo").font(JarStyle.heading(18, relativeTo: .headline)).foregroundStyle(JarStyle.ink)
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(JarStyle.link).padding(.top, 7)
-                        }
-                        Text(memo.summary ?? memo.status.capitalized).font(JarStyle.body(15)).foregroundStyle(JarStyle.muted).lineLimit(2)
-                        MemoMetadata(memo: memo)
-                        MemoTags(tags: memo.tags ?? [])
-                    }.jarCard().contentShape(RoundedRectangle(cornerRadius: 10))
-                }.buttonStyle(.plain)
+            ForEach(model.library.days()) { day in
+                Text(day.id?.formatted(date: .complete, time: .omitted) ?? "Unknown date")
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                ForEach(day.memos) { memo in
+                    NavigationLink { MemoView(memo: memo, model: model) } label: {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(alignment: .top) {
+                                Text(memo.title ?? "New memo").font(JarStyle.heading(18, relativeTo: .headline)).foregroundStyle(JarStyle.ink)
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(JarStyle.link).padding(.top, 7)
+                            }
+                            Text(memo.summary ?? memo.status.capitalized).font(JarStyle.body(15)).foregroundStyle(JarStyle.muted).lineLimit(2)
+                            MemoMetadata(memo: memo)
+                            MemoTags(tags: memo.tags ?? [])
+                        }.jarCard().contentShape(RoundedRectangle(cornerRadius: 10))
+                    }.buttonStyle(.plain)
+                }
             }
-            if model.hasMore { Text("Showing your 50 most recent memos. Your full library is available on the web.").font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted) }
+            if model.library.failed && model.library.hasMore {
+                Text("Couldn’t update this list. Your loaded memos are still here.")
+                    .font(.subheadline).foregroundStyle(JarStyle.muted)
+            }
+            if model.library.hasMore {
+                Button("Load more memos") {
+                    Task { await model.browse(model.library.filter, more: true) }
+                }.frame(maxWidth: .infinity, minHeight: 44)
+                    .disabled(accountLocked || model.library.loading)
+            }
         }
     }
 
@@ -395,10 +432,56 @@ struct ContentView: View {
     #endif
 }
 
-func memoDate(_ timestamp: String) -> Date? {
-    let fractional = ISO8601DateFormatter()
-    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return fractional.date(from: timestamp) ?? ISO8601DateFormatter().date(from: timestamp)
+private struct LibraryFilters: View {
+    let model: AppModel
+    @State private var search = ""
+    @State private var weekOnly = false
+    @State private var date = Date()
+    @FocusState private var focused: Bool
+
+    private var filter: MemoFilter { MemoFilter(search: search, weekContaining: weekOnly ? date : nil) }
+    private var tooLong: Bool { filter.search.utf16.count > 200 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            TextField("Search memos", text: $search)
+                .textFieldStyle(.roundedBorder).submitLabel(.search).focused($focused)
+                .onSubmit { if !tooLong { apply(filter) } }
+            if tooLong { Text("Shorten your search to 200 characters.").font(.caption) }
+            Toggle("Filter by week", isOn: $weekOnly)
+            if let week = filter.week {
+                DatePicker("Choose a day", selection: $date, displayedComponents: .date)
+                Text("Week of \(week.start.formatted(date: .complete, time: .omitted))")
+                    .font(.subheadline).foregroundStyle(JarStyle.muted)
+            }
+            HStack {
+                Button("Apply filters") { apply(filter) }.disabled(tooLong)
+                Spacer()
+                if model.library.filter.active || !search.isEmpty || weekOnly {
+                    Button("Clear filters") {
+                        search = ""
+                        weekOnly = false
+                        date = Date()
+                        apply(MemoFilter())
+                    }
+                }
+            }.frame(minHeight: 44)
+            if filter != model.library.filter {
+                Text("Apply filters to update results.").font(.caption)
+            }
+        }.jarCard()
+        .disabled(model.audioBlocked || model.isSyncing)
+        .onAppear {
+            search = model.library.filter.search
+            weekOnly = model.library.filter.week != nil
+            date = model.library.filter.week?.start ?? Date()
+        }
+    }
+
+    private func apply(_ selection: MemoFilter) {
+        focused = false
+        Task { await model.browse(selection) }
+    }
 }
 
 private struct MemoMetadata: View {

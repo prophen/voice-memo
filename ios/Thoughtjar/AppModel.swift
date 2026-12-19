@@ -20,22 +20,23 @@ import ThoughtjarCore
         didSet {
             guard oldValue?.id != account?.id else { return }
             pendingDeletions = []
-            deletedIDs = []
             #if DEBUG && LOCAL_PIP
             localCall.end()
             #endif
+            library.reset()
+            refreshWarning = nil
             pip.reset()
             playback.stop(clearCache: true)
         }
     }
-    private var memoPage: MemoPage?
-    var memos: [Memo] { memoPage?.memos ?? [] }
+    let library = MemoLibrary()
     var libraryState: MemoLibraryState {
-        MemoLibraryState(page: memoPage, refreshFailed: refreshWarning != nil)
+        if library.state == .loading && refreshWarning != nil { return .unavailable }
+        return library.state
     }
     var recordings: [LocalRecording] = []
     private(set) var pendingDeletions: [MemoDeletion] = []
-    private(set) var deletedIDs = Set<UUID>()
+    var deletedIDs: Set<UUID> { library.deletedIDs }
     var message: String?
     private(set) var refreshWarning: String?
     private(set) var busyReason: String?
@@ -66,7 +67,6 @@ import ThoughtjarCore
         await sync()
     }
     #endif
-    var hasMore: Bool { memoPage?.hasMore == true }
     let api: APIClient?
     let store: RecordingStore?
     let recorder: Recorder?
@@ -158,7 +158,7 @@ import ThoughtjarCore
         syncPaused = false; pauseNextSync = false; pauseNextUpload = false
         #endif
         recordingProgress = RecordingProgress()
-        api?.token = nil; account = nil; memoPage = nil; recordings = []; message = nil; refreshWarning = nil
+        api?.token = nil; account = nil; recordings = []; message = nil; refreshWarning = nil
     }
     func reloadLocal() {
         guard let account, let store else { return }
@@ -167,6 +167,27 @@ import ThoughtjarCore
             recordings = try store.recordings(ownerID: account.id, server: server)
         }
         catch { message = "Could not read saved recordings: \(error.localizedDescription)" }
+    }
+    func importAudio(_ url: URL, owner: String) async {
+        guard account?.id == owner, let store else { return }
+        guard !audioBlocked, !isSyncing else {
+            message = "Wait for recording or syncing to finish, then choose the file again."
+            return
+        }
+        busyReason = "Checking audio…"
+        do {
+            defer { busyReason = nil }
+            let audio = try await AudioImport.read(url)
+            try Task.checkCancellation()
+            guard account?.id == owner else { return }
+            try store.saveImport(audio, ownerID: owner, server: server)
+            message = nil
+            reloadLocal()
+        } catch {
+            message = error.localizedDescription
+            return
+        }
+        await sync()
     }
     func startRecording() async {
         guard let account, let recorder, !busy else { return }
@@ -198,20 +219,26 @@ import ThoughtjarCore
     private func reportRefreshFailure(_ error: Error) {
         refreshWarning = "Could not refresh your library: \(error.localizedDescription) Your saved recordings are still on this iPhone. Pull to refresh to try again."
     }
+    func browse(_ filter: MemoFilter, more: Bool = false) async {
+        guard !audioBlocked, !isSyncing, let owner = account?.id, let api else { return }
+        do {
+            try await library.load(filter: filter, more: more) { try await api.list(filter: $0, offset: $1) }
+            if owner == account?.id && !library.failed { refreshWarning = nil }
+        } catch {
+            guard owner == account?.id else { return }
+            handleAuthorization(error)
+            if account != nil { reportRefreshFailure(error) }
+        }
+    }
     private func loadLibrary() async throws {
         guard let api, let owner = account?.id else { return }
         let token = api.token
-        var page = try await api.list()
+        let previous = Set(library.memos.filter { $0.status == "ready" }.map(\.id))
+        try await library.load(filter: library.filter) { try await api.list(filter: $0, offset: $1) }
         guard account?.id == owner, api.token == token else { return }
-        let previous = Set(memos.filter { $0.status == "ready" }.map(\.id))
-        page.memos.removeAll { memo in
-            guard let id = UUID(uuidString: memo.id) else { return false }
-            return deletedIDs.contains(id)
-        }
-        memoPage = page
-        try await pip.reconcileLibrary(previous: previous, current: Set(page.memos.map(\.id))) { id in
-            // A missing source can be older than the first page, not deleted.
-            guard page.hasMore, let uuid = UUID(uuidString: id) else { return false }
+        try await pip.reconcileLibrary(previous: previous, current: Set(library.memos.map(\.id))) { id in
+            // A missing source can be outside the loaded pages or filters, not deleted.
+            guard library.filter.active || library.hasMore, let uuid = UUID(uuidString: id) else { return false }
             guard self.account?.id == owner, api.token == token else { return true }
             do {
                 _ = try await api.memo(id: uuid)
@@ -226,7 +253,7 @@ import ThoughtjarCore
     func play(_ id: UUID) {
         guard !audioBlocked, let account, let api else { return }
         let local = recordings.first { $0.id == id && $0.phase != .recording && $0.phase != .discarding }
-        playback.toggle(.memo(id), local: local.flatMap { store?.audioURL($0.id) }, api: api, owner: account.id) { [weak self] error in
+        playback.toggle(.memo(id), local: local.flatMap { store?.audioURL($0) }, api: api, owner: account.id) { [weak self] error in
             self?.handleAuthorization(error)
         }
     }
@@ -261,14 +288,13 @@ import ThoughtjarCore
         #endif
         try await target.confirm(ownerID: account.id, server: server, store: store, api: api)
         guard self.account?.id == account.id else { return }
-        deletedIDs.insert(target.id)
-        memoPage?.memos.removeAll { UUID(uuidString: $0.id) == target.id }
+        library.remove(target.id)
         message = nil
     }
     private func finishDiscard(id: UUID) async throws {
         guard let api, let account, let store else { return }
         try await RecordingDiscard.run(id: id, ownerID: account.id, server: server, store: store, api: api)
-        memoPage?.memos.removeAll { UUID(uuidString: $0.id) == id }
+        library.remove(id)
     }
     func discard(_ id: UUID) async throws {
         guard !busy, !isSyncing, !audioBlocked else { throw APIError(status: 409, message: "Finish recording or syncing before discarding.") }
@@ -401,7 +427,8 @@ import ThoughtjarCore
                     try Task.checkCancellation()
                     audio = try AVAudioPlayer(data: data)
                 case .memo(let id):
-                    if let local, FileManager.default.fileExists(atPath: local.path) {
+                    let saved = local.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+                    if let local = saved, !["webm", "ogg"].contains(local.pathExtension) {
                         audio = try AVAudioPlayer(contentsOf: local)
                         break
                     }
@@ -409,7 +436,9 @@ import ThoughtjarCore
                     let data: Data
                     if cacheKey == key, let cached { data = cached }
                     else {
-                        let original = try await api.audio(id: id)
+                        let original: Data
+                        if let saved { original = try Data(contentsOf: saved) }
+                        else { original = try await api.audio(id: id) }
                         let conversion = Task.detached(priority: .userInitiated) { try WebMPlayback.prepare(original) }
                         data = try await withTaskCancellationHandler {
                             try await conversion.value
