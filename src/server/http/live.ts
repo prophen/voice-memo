@@ -6,7 +6,11 @@ import { getOpenAI } from "../openai";
 import { liveVoices } from "~/lib/live";
 import { logFailure } from "../diagnostics";
 import { runtimeEnv } from "../runtime";
-const input = z.object({ sdp: z.string().min(20).max(60000).startsWith("v=0"), voice: z.enum(liveVoices).default("marin") });
+export const liveBodyLimit = 65000;
+export const liveInput = z.object({
+  sdp: z.string().min(20).max(60000).startsWith("v=0"),
+  voice: z.enum(liveVoices).default("marin"),
+});
 // Pip's frontend voice prompt. Pip is scoped to the user's memos only: it must
 // not act as a general assistant (no advice, small talk, or trivia), because
 // anything it says without a backend lookup is ungrounded.
@@ -21,35 +25,75 @@ export const pipInstructions = [
   "Speak naturally, warmly, and briefly, without a canned greeting or exaggerated enthusiasm. Let the user interrupt or correct you. Start by briefly saying you are Pip and inviting the user to ask about their memos.",
 ].join(" ");
 const attempts = new Map<string, { count: number; until: number }>();
+export async function createLiveSession(
+  ownerId: string,
+  data: z.infer<typeof liveInput>,
+  signal: AbortSignal,
+) {
+  const now = Date.now();
+  for (const [key, value] of attempts)
+    if (value.until <= now) attempts.delete(key);
+  const limit = attempts.get(ownerId) ?? { count: 0, until: now + 60000 };
+  if (++limit.count > 6)
+    throw new TRPCError({
+      code: "TOO_MANY_REQUESTS",
+      message: "Please wait a minute before starting another conversation.",
+    });
+  attempts.set(ownerId, limit);
+  await reserveModelOperation(ownerId);
+  try {
+    const result = await getOpenAI().live.create(
+      {
+        session: {
+          model: runtimeEnv("OPENAI_LIVE_MODEL") ?? "gpt-live-1.1",
+          store: false,
+          instructions: pipInstructions,
+          audio: { output: { voice: data.voice } },
+          delegation: { type: "client" },
+        },
+        transport: { type: "webrtc", sdp: data.sdp },
+      },
+      { signal },
+    );
+    return {
+      session: { id: result.session.id },
+      transport: { sdp: result.transport.sdp },
+    };
+  } catch (error) {
+    logFailure("live-session", error);
+    throw new TRPCError({ code: "BAD_GATEWAY", message: connectionError });
+  }
+}
+const connectionError =
+  "Could not connect to GPT-Live. Please try again, or type your question.";
 export async function serveLive(request: Request) {
   const headers = { "Cache-Control": "private, no-store" };
   try {
     const user = await routeUser(request);
-    if (!user) return new Response("Please sign in again.", { status: 401, headers });
-    let data: z.infer<typeof input>;
-    try { data = input.parse(JSON.parse(new TextDecoder().decode(await boundedBody(request, 65000)))); }
-    catch { return new Response("Invalid conversation request.", { status: 400, headers }); }
-    const now = Date.now();
-    for (const [key, value] of attempts) if (value.until < now) attempts.delete(key);
-    const limit = attempts.get(user.id) ?? { count: 0, until: now + 60000 };
-    if (++limit.count > 6) return new Response("Please wait a minute before starting another conversation.", { status: 429, headers });
-    attempts.set(user.id, limit);
-    await reserveModelOperation(user.id);
-    const result = await getOpenAI().live.create({
-      session: {
-        model: runtimeEnv("OPENAI_LIVE_MODEL") ?? "gpt-live-1.1",
-        store: false,
-        instructions: pipInstructions,
-        audio: { output: { voice: data.voice } },
-        delegation: { type: "client" },
-      },
-      transport: { type: "webrtc", sdp: data.sdp },
-    }, { signal: request.signal });
-    return Response.json({ session: { id: result.session.id }, transport: { sdp: result.transport.sdp } }, { status: 201, headers });
+    if (!user)
+      return new Response("Please sign in again.", { status: 401, headers });
+    let data: z.infer<typeof liveInput>;
+    try {
+      data = liveInput.parse(
+        JSON.parse(
+          new TextDecoder().decode(await boundedBody(request, liveBodyLimit)),
+        ),
+      );
+    } catch {
+      return new Response("Invalid conversation request.", {
+        status: 400,
+        headers,
+      });
+    }
+    return Response.json(
+      await createLiveSession(user.id, data, request.signal),
+      { status: 201, headers },
+    );
   } catch (error) {
     if (error instanceof TRPCError && error.code === "TOO_MANY_REQUESTS")
       return new Response(error.message, { status: 429, headers });
-    logFailure("live-session", error);
-    return new Response("Could not connect to GPT-Live. Please try again, or type your question.", { status: 502, headers });
+    if (!(error instanceof TRPCError && error.code === "BAD_GATEWAY"))
+      logFailure("live-session", error);
+    return new Response(connectionError, { status: 502, headers });
   }
 }

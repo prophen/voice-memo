@@ -6,6 +6,7 @@ import { getSession, SESSION_COOKIE } from "~/lib/session";
 import { authAction } from "~/server/services/auth";
 import { boundedBody } from "~/server/route-auth";
 import { serveAudio } from "./audio";
+import { createLiveSession, liveBodyLimit, liveInput } from "./live";
 
 const login = z.object({
   email: z
@@ -79,6 +80,11 @@ export async function serveMobile(request: Request) {
       return json(await caller.auth.me());
     if (path === "/logout" && request.method === "POST")
       return json(await caller.auth.logout());
+    if (path === "/live" && request.method === "POST") {
+      const user = await caller.auth.me();
+      const input = liveInput.strict().parse(await body(request, liveBodyLimit));
+      return json(await createLiveSession(user.id, input, request.signal), 201);
+    }
     if (path === "/memos" && request.method === "GET") {
       const offset = z.coerce
         .number()
