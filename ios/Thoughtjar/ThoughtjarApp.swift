@@ -85,7 +85,11 @@ struct ContentView: View {
                     if let message = model.message { notice(message, icon: "info.circle") }
                     if let warning = model.refreshWarning { notice(warning, icon: "arrow.clockwise") }
                     #if DEBUG && LOCAL_PIP
-                    LocalCallEntry()
+                    if model.account != nil {
+                        LocalCallEntry(local: model.localCall)
+                    } else {
+                        Button("Sign in to sample account") { model.signInSample() }
+                    }
                     #else
                     if model.account == nil { signIn } else {
                         recorderCard

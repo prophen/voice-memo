@@ -17,8 +17,10 @@ final class LocalLifecycleTests: XCTestCase {
     @MainActor
     func testInterruptionDuringLookupAndHeadsetLoss() async throws {
         let center = NotificationCenter()
-        let call = LocalCall(notifications: center)
-        defer { call.end() }
+        let model = AppModel()
+        let call = model.localCall
+        call.notifications = center
+        defer { model.localCall.end() }
         func interrupt(_ type: AVAudioSession.InterruptionType) {
             center.post(name: AVAudioSession.interruptionNotification, object: nil,
                         userInfo: [AVAudioSessionInterruptionTypeKey: type.rawValue])
@@ -77,8 +79,10 @@ final class LocalLifecycleTests: XCTestCase {
     @MainActor
     func testSceneExitAndRouteDeliveryAcrossRestart() async throws {
         let center = NotificationCenter()
-        let call = LocalCall(notifications: center)
-        defer { call.end() }
+        let model = AppModel()
+        let call = model.localCall
+        call.notifications = center
+        defer { model.localCall.end() }
         call.start()
         call.sceneChanged(.inactive)
         call.sceneChanged(.active)
@@ -122,8 +126,9 @@ final class LocalLifecycleTests: XCTestCase {
     @MainActor
     func testExclusiveOwnershipAndStaleReplyAfterRestart() async throws {
         let mic = MicrophoneCoordinator.shared
-        let call = LocalCall()
-        defer { call.end() }
+        let model = AppModel()
+        let call = model.localCall
+        defer { model.localCall.end() }
 
         let recording = try await mic.start(.memo) {}
         call.start()
@@ -173,5 +178,141 @@ final class LocalLifecycleTests: XCTestCase {
         XCTAssertNil(LocalService.peers)
         let final = try await mic.start(.memo) {}
         mic.release(final) {}
+    }
+
+    @MainActor
+    func testStalledOfferReleasesRecorderAndRequiresExplicitRetry() async throws {
+        let model = AppModel()
+        let call = model.localCall
+        defer { model.localCall.end(); LocalService.fault = nil }
+        LocalService.fault = .stall
+        call.connectionTimeout = .seconds(2)
+        call.start()
+        try await waitFor { LocalService.stalled }
+        let old = try XCTUnwrap(call.live)
+        XCTAssertEqual(old.call.phase, .connecting)
+        try await waitFor { call.failure != nil && !LocalService.stalled }
+        XCTAssertEqual(call.failure, "Connection timed out. Try again.")
+        XCTAssertNil(old.call.session)
+        XCTAssertNil(LocalService.peers)
+        XCTAssertNil(call.live)
+        let mic = MicrophoneCoordinator.shared
+        let recording = try await mic.start(.memo) {}
+        call.end()
+        var released = false
+        mic.release(recording) { released = true }
+        XCTAssertTrue(released)
+
+        LocalService.fault = nil
+        call.start()
+        try await waitFor { call.live?.call.phase == .listening }
+        try await Task.sleep(for: .milliseconds(2100))
+        XCTAssertEqual(call.live?.call.phase, .listening)
+        XCTAssertNil(call.failure)
+    }
+
+    @MainActor
+    func testExpiredSetupAndForbiddenLookupClearAppSession() async throws {
+        let model = AppModel()
+        let call = model.localCall
+        defer { model.localCall.end(); LocalService.fault = nil }
+        LocalService.fault = .expired
+        call.start()
+        try await waitFor { model.account == nil }
+        XCTAssertNil(model.api?.token)
+        XCTAssertNil(LocalService.peers)
+        XCTAssertNil(call.live)
+        call.start()
+        XCTAssertNil(call.live)
+        XCTAssertNotNil(call.failure)
+
+        model.signInSample("second")
+        XCTAssertNil(call.live)
+        LocalService.fault = .forbiddenLookup
+        call.start()
+        try await waitFor { call.live?.call.phase == .listening }
+        let old = try XCTUnwrap(call.live)
+        call.ask("When is pottery class?")
+        try await waitFor { old.call.phase == .thinking }
+        old.setMinimized(true)
+        try await waitFor { model.account == nil }
+        XCTAssertNil(model.api?.token)
+        XCTAssertNil(LocalService.peers)
+        XCTAssertNil(call.live)
+        XCTAssertTrue(old.captions.isEmpty)
+        XCTAssertTrue(old.call.turns.isEmpty)
+        XCTAssertFalse(old.call.minimized)
+        let mic = MicrophoneCoordinator.shared
+        let recording = try await mic.start(.memo) {}
+        defer { mic.release(recording) {} }
+        model.signInSample("third")
+        call.start()
+        try await waitFor { call.failure != nil }
+        XCTAssertNil(call.live)
+        XCTAssertNil(LocalService.peers)
+    }
+
+    @MainActor
+    func testRefreshRevocationDuringSetupCannotEndNewAccountCall() async throws {
+        let model = AppModel()
+        let call = model.localCall
+        defer { model.localCall.end(); LocalService.fault = nil }
+        LocalService.fault = .stall
+        call.start()
+        try await waitFor { LocalService.stalled }
+        LocalService.fault = .expired
+        await model.refresh()
+        XCTAssertNil(model.account)
+        XCTAssertNil(call.live)
+        XCTAssertNil(LocalService.peers)
+        LocalService.fault = nil
+        model.signInSample("new")
+        XCTAssertNil(call.live)
+        call.start()
+        try await waitFor { !LocalService.stalled && call.live?.call.phase == .listening }
+        XCTAssertEqual(model.account?.id, "new")
+        XCTAssertNil(call.failure)
+    }
+
+    @MainActor
+    func testLogoutAndTokenReplacementDiscardPendingAnswers() async throws {
+        let model = AppModel()
+        let call = model.localCall
+        defer { model.localCall.end() }
+        call.start()
+        try await waitFor { call.live?.call.phase == .listening }
+        let old = try XCTUnwrap(call.live)
+        call.ask("When is pottery class?")
+        try await waitFor { old.call.turns.last?.sources.first?.id == "pottery" }
+        call.ask("Where is it?")
+        try await waitFor { old.call.phase == .thinking }
+        await model.logout()
+        XCTAssertNil(model.account)
+        XCTAssertNil(model.api?.token)
+        XCTAssertNil(call.live)
+        XCTAssertNil(LocalService.peers)
+        XCTAssertTrue(old.call.turns.isEmpty)
+        XCTAssertTrue(old.captions.isEmpty)
+
+        model.signInSample("other")
+        XCTAssertNil(call.live)
+        call.start()
+        try await waitFor { call.live?.call.phase == .listening }
+        let other = try XCTUnwrap(call.live)
+        call.ask("When is choir rehearsal?")
+        try await waitFor { other.call.phase == .thinking }
+        let token = model.api?.token
+        model.api?.token = nil
+        model.api?.token = token
+        XCTAssertNil(call.live)
+        XCTAssertNil(LocalService.peers)
+        call.start()
+        try await waitFor { call.live?.call.phase == .listening }
+        call.ask("When is choir rehearsal?")
+        try await waitFor { call.live?.call.turns.last?.sources.first?.id == "choir" }
+        XCTAssertEqual(call.live?.call.turns.count, 1)
+        XCTAssertTrue(old.call.turns.isEmpty && old.captions.isEmpty)
+        XCTAssertTrue(other.call.turns.isEmpty && other.captions.isEmpty)
+        XCTAssertEqual(model.account?.id, "other")
     }
 }

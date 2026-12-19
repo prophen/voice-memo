@@ -6,8 +6,25 @@ import ThoughtjarCore
 @MainActor @Observable final class AppModel {
     let playback = MemoPlayback()
     let pip = PipConversation()
+    #if DEBUG && LOCAL_PIP
+    let localCall = LocalCall()
+    func signInSample(_ id: String = "practice") {
+        let fields: [String: Any] = ["id": id, "email": id + "@example.invalid", "verified": true]
+        let data = try! JSONSerialization.data(withJSONObject: fields)
+        api?.token = UUID().uuidString
+        account = try! JSONDecoder().decode(Account.self, from: data)
+        message = nil
+    }
+    #endif
     var account: Account? {
-        didSet { if oldValue?.id != account?.id { pip.reset(); playback.stop(clearCache: true) } }
+        didSet {
+            guard oldValue?.id != account?.id else { return }
+            #if DEBUG && LOCAL_PIP
+            localCall.end()
+            #endif
+            pip.reset()
+            playback.stop(clearCache: true)
+        }
     }
     private var memoPage: MemoPage?
     var memos: [Memo] { memoPage?.memos ?? [] }
@@ -53,7 +70,14 @@ import ThoughtjarCore
     var server: String { api?.baseURL.absoluteString ?? "" }
     init() {
         #if DEBUG && LOCAL_PIP
-        api = nil; store = nil; recorder = nil
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LocalService.self]
+        api = try! APIClient(baseURL: URL(string: "https://local.invalid")!, session: URLSession(configuration: config))
+        store = nil; recorder = nil
+        LocalService.app = self
+        localCall.model = self
+        api?.authorizationChanged = { [weak self] in self?.localCall.end() }
+        signInSample()
         #else
         do {
             let configured = Bundle.main.object(forInfoDictionaryKey: "ThoughtjarServerURL") as? String ?? "https://thoughtjar.app"
@@ -111,6 +135,9 @@ import ThoughtjarCore
     }
     func logout() async {
         guard let api, !busy, !isSyncing, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
+        #if DEBUG && LOCAL_PIP
+        localCall.end()
+        #endif
         busyReason = "Signing out…"; defer { busyReason = nil }
         do {
             // Revocation failure leaves the session intact so it can be retried.
@@ -120,7 +147,9 @@ import ThoughtjarCore
     }
     private func clearSession() throws {
         playback.stop(clearCache: true)
+        #if !(DEBUG && LOCAL_PIP)
         try KeychainSession.clear(server: server)
+        #endif
         #if DEBUG
         syncPaused = false; pauseNextSync = false; pauseNextUpload = false
         #endif

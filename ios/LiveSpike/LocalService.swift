@@ -11,8 +11,12 @@ struct LocalMemo {
     ]
 }
 
-// Intercept every request on the call's private session, including unexpected paths.
+// Intercept every request on the sample app's private session, including unexpected paths.
 final class LocalService: URLProtocol, @unchecked Sendable {
+    enum Fault { case stall, expired, forbiddenLookup }
+    @MainActor static var fault: Fault?
+    @MainActor static private(set) var stalled = false
+    @MainActor static weak var app: AppModel?
     @MainActor static weak var peers: LocalPeers?
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -21,6 +25,7 @@ final class LocalService: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         work = Task { @MainActor in
             do {
+                try Task.checkCancellation()
                 let (status, data) = try await responseData()
                 try Task.checkCancellation()
                 let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
@@ -51,13 +56,32 @@ final class LocalService: URLProtocol, @unchecked Sendable {
     }
 
     @MainActor private func responseData() async throws -> (Int, Data) {
-        guard let peers = Self.peers, request.url?.host == "local.invalid",
-              request.httpMethod == "POST",
-              request.value(forHTTPHeaderField: "Authorization") == "Bearer \(peers.id)" else {
-            throw URLError(.badURL)
+        guard request.url?.host == "local.invalid" else { throw URLError(.badURL) }
+        guard let user = Self.app?.account, let token = Self.app?.api?.token,
+              request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)" else {
+            return (401, Data())
         }
+        if request.httpMethod == "GET" {
+            switch request.url?.path {
+            case "/api/mobile/v1/session":
+                if Self.fault == .expired { return (401, Data()) }
+                return (200, try JSONEncoder().encode(user))
+            case "/api/mobile/v1/memos":
+                return (200, Data(#"{"memos":[],"hasMore":false}"#.utf8))
+            default: throw URLError(.badURL)
+            }
+        }
+        guard request.httpMethod == "POST" else { throw URLError(.badURL) }
+        if request.url?.path == "/api/mobile/v1/logout" { return (200, Data(#"{"ok":true}"#.utf8)) }
+        guard let peers = Self.peers else { throw URLError(.cancelled) }
         switch request.url?.path {
         case "/api/mobile/v1/live":
+            if Self.fault == .stall {
+                Self.stalled = true
+                defer { Self.stalled = false }
+                try await Task.sleep(for: .seconds(60))
+            }
+            if Self.fault == .expired { return (401, Data()) }
             let offer = try JSONDecoder().decode([String: String].self, from: body())
             guard let sdp = offer["sdp"], let voice = offer["voice"], ["marin", "cedar"].contains(voice)
             else { throw URLError(.badURL) }
@@ -78,6 +102,7 @@ final class LocalService: URLProtocol, @unchecked Sendable {
                 followUp ? query.history.last?.sourceIds.contains($0.id) == true : question.contains($0.id)
             }
             try await Task.sleep(for: .milliseconds(900))
+            if Self.fault == .forbiddenLookup { return (403, Data()) }
             guard let memo else { return (404, Data()) }
             let source = ["id": memo.id, "title": memo.title, "quote": memo.transcript,
                           "createdAt": "2026-01-01T00:00:00Z"]

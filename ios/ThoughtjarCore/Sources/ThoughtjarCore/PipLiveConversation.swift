@@ -39,15 +39,22 @@ import Observation
     private let ask: @MainActor (PipRequest) async throws -> PipAnswer
     package private(set) var pending: Task<Void, Never>?
 
-    public convenience init(voice: PipVoice, client: APIClient, send: @escaping (Data) -> Void) {
-        let token = client.token
+    public convenience init(voice: PipVoice, client: APIClient,
+                            authorizationFailed: @escaping @MainActor (APIError) -> Void = { _ in },
+                            send: @escaping (Data) -> Void) {
+        let authorization = client.authorizationID
         self.init(voice: voice, send: send) { request in
-            guard let token, !token.isEmpty, client.token == token else {
+            guard client.token?.isEmpty == false, client.authorizationID == authorization else {
                 throw URLError(.userAuthenticationRequired)
             }
-            let answer = try await client.ask(request)
-            guard client.token == token else { throw URLError(.userAuthenticationRequired) }
-            return answer
+            do {
+                let answer = try await client.ask(request)
+                guard client.authorizationID == authorization else { throw URLError(.userAuthenticationRequired) }
+                return answer
+            } catch let error as APIError where error.status == 401 || error.status == 403 {
+                if !Task.isCancelled, client.authorizationID == authorization { authorizationFailed(error) }
+                throw error
+            }
         }
     }
 
