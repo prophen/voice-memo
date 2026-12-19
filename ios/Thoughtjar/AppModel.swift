@@ -57,12 +57,22 @@ import ThoughtjarCore
     private var pausedUploadTask: URLSessionTask?
     func resumeUpload() {
         pausedUploadTask = nil; uploadTest.resume()
+        #if targetEnvironment(simulator) && !LOCAL_PIP
+        if Self.simulatingUpload {
+            uploadTest.report(.init(sent: 25, expected: 100), didPause: false)
+            finishSimulatedUpload(.networkConnectionLost)
+            return
+        }
+        #endif
         api?.resumeDebugUpload()
     }
     func cancelPausedUpload() {
         let task = pausedUploadTask
         pausedUploadTask = nil; uploadTest.resume()
         task?.cancel()
+        #if targetEnvironment(simulator) && !LOCAL_PIP
+        if Self.simulatingUpload { finishSimulatedUpload(.cancelled) }
+        #endif
     }
     var pauseNextSync = false
     private(set) var syncPaused = false
@@ -77,6 +87,23 @@ import ThoughtjarCore
     private var syncer: RecordingSync?
     var server: String { api?.baseURL.absoluteString ?? "" }
     #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
+    static let simulatingUpload = ProcessInfo.processInfo.arguments.contains("-simulateUploadPause")
+
+    func simulateUpload(partial: Bool) {
+        guard Self.simulatingUpload, pauseNextUpload, !uploadTest.paused else { return }
+        uploadTest.enter(.uploading)
+        if partial {
+            uploadTest.report(.init(sent: 7, expected: 100), didPause: true)
+        } else {
+            finishSimulatedUpload(.notConnectedToInternet)
+        }
+    }
+
+    private func finishSimulatedUpload(_ code: URLError.Code) {
+        uploadTest.finish(error: URLError(code))
+        pauseNextUpload = false
+    }
+
     init(offlineAPI: APIClient, account: Account) {
         api = offlineAPI
         store = nil; recorder = nil
@@ -85,6 +112,11 @@ import ThoughtjarCore
     #endif
     init() {
         #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
+        if Self.simulatingUpload {
+            api = nil; store = nil; recorder = nil
+            pauseNextUpload = true
+            return
+        }
         if OfflineAudioExport.enabled {
             api = OfflineAudioExport.makeClient()
             store = nil; recorder = nil

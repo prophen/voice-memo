@@ -255,6 +255,14 @@ If the pause does not appear, note the stage, failure and last byte report. Ordi
 
 Local check: `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --mid-upload` on macOS exercises the byte stream and diagnostics with simulated progress and retries a simulated network failure without running the separate confirmation interruption test. Physical mid-transfer network loss remains **unverified and required before TestFlight**; the previous post-upload check does not count.
 
+For a **synthetic UI check only**, install the standard Debug app in a disposable Simulator and run `xcrun simctl launch --terminate-running-process booted app.thoughtjar.ios -simulateUploadPause`. The fixture opens the recorder without a client, account, recording store or microphone. It is unavailable on devices and in Release.
+
+- Check **Upload pause armed**, tap **Simulate partial send** and check the pinned **Paused during upload** card (7 of 100).
+- Tap **Resume upload**. Check the last count (25 of 100), count at pause (7 of 100) and failure after the pause. No connectivity change is needed.
+- Tap **Rearm fixture**, then **Simulate failure before pause**. Check for no byte report and a failure before the pause. Relaunch without the flag to leave the fixture.
+
+These values are injected, not measured URLSession or receiver bytes. This check does not exercise transport, storage or recovery.
+
 ## Next milestones
 
 1. Complete the remaining device acceptance checks above, especially interrupted upload retry and session/account changes. Production deployment, basic end-to-end use, short and extended lock-screen recording, offline recovery with automatic sync, phone-call interruption handling, and headset disconnection handling are verified; simulator compilation and signed device build/install/launch also pass.

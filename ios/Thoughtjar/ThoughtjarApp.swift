@@ -159,18 +159,15 @@ struct ContentView: View {
                         Button("Sign in to sample account") { model.signInSample() }
                     }
                     #else
-                    if model.account == nil { signIn } else {
-                        #if DEBUG
-                        if !model.uploadTest.paused && (model.pauseNextUpload || model.uploadTest.outcome != nil) {
-                            uploadStatus
-                        }
-                        #endif
-                        recorderCard
-                        #if DEBUG
-                        debugControls
-                        #endif
-                        library
+                    #if DEBUG && targetEnvironment(simulator)
+                    if AppModel.simulatingUpload {
+                        recorderSection
+                    } else {
+                        home
                     }
+                    #else
+                    home
+                    #endif
                     #endif
                 }.padding(16).frame(maxWidth: 720).frame(maxWidth: .infinity)
             }
@@ -247,6 +244,28 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(appearance.colorScheme)
+    }
+
+    @ViewBuilder private var home: some View {
+        if model.account == nil { signIn } else {
+            recorderSection
+            #if DEBUG
+            debugControls
+            #endif
+            library
+        }
+    }
+
+    @ViewBuilder private var recorderSection: some View {
+        #if DEBUG
+        if !model.uploadTest.paused && (model.pauseNextUpload || model.uploadTest.outcome != nil) {
+            uploadStatus
+        }
+        #endif
+        recorderCard
+            #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
+            .disabled(AppModel.simulatingUpload)
+            #endif
     }
 
     private var canSignIn: Bool {
@@ -575,9 +594,27 @@ struct ContentView: View {
             .accessibilityLabel("Status: \(text)")
     }
     #if DEBUG
+    private var pauseInstructions: String {
+        #if targetEnvironment(simulator) && !LOCAL_PIP
+        if AppModel.simulatingUpload { return "Resume to simulate network loss. No connection change needed." }
+        #endif
+        return "Turn on Airplane Mode with Wi-Fi off, then resume. Wait for a network error before reconnecting."
+    }
+
     private var uploadStatus: some View {
         let test = model.uploadTest
         return VStack(alignment: .leading, spacing: 8) {
+            #if targetEnvironment(simulator) && !LOCAL_PIP
+            if AppModel.simulatingUpload {
+                Text("Simulator fixture · Synthetic counts · No network").font(.caption.bold())
+                if test.outcome != nil {
+                    Button("Rearm fixture") { model.pauseNextUpload = true }
+                } else if !test.paused {
+                    Button("Simulate partial send") { model.simulateUpload(partial: true) }
+                    Button("Simulate failure before pause") { model.simulateUpload(partial: false) }
+                }
+            }
+            #endif
             if test.paused {
                 Label("Paused during upload", systemImage: "pause.circle.fill").font(.headline)
             } else if model.pauseNextUpload && test.pauseBytes == nil {
@@ -594,8 +631,7 @@ struct ContentView: View {
                 }
             }
             if test.paused {
-                Text("Turn on Airplane Mode with Wi-Fi off, then resume. Wait for a network error before reconnecting.")
-                    .font(.caption)
+                Text(pauseInstructions).font(.caption)
                 Button("Resume upload") { model.resumeUpload() }
                     .buttonStyle(.borderedProminent).controlSize(.large)
                 Button("Cancel test upload", role: .destructive) { model.cancelPausedUpload() }
