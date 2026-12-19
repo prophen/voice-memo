@@ -223,6 +223,79 @@ it("permits six long turns, bounds the body and reuses web validation", async ()
   expect(mocks.complete).not.toHaveBeenCalled();
 });
 
+it("answers the iPhone starter with one owner-scoped read and no model call", async () => {
+  mocks.query.mockResolvedValueOnce([
+    {
+      ...trip,
+      summary: "You planned a train trip.",
+      pull_quote: "leaves Friday",
+    },
+  ]);
+  const response = await serveMobile(
+    request("/memos/ask", "POST", {
+      ...ask,
+      question: "What did I talk about in my latest memo?",
+    }),
+  );
+  expect(await response.json()).toEqual({
+    answer: "You planned a train trip.",
+    sources: [
+      {
+        id: trip.id,
+        title: trip.title,
+        createdAt: trip.created_at,
+        quote: "leaves Friday",
+      },
+    ],
+  });
+  expect(mocks.query).toHaveBeenCalledTimes(1);
+  expect(mocks.query).toHaveBeenCalledWith(
+    expect.stringMatching(
+      /owner_id = \? AND status = 'ready'.*\s+ORDER BY created_at DESC, id DESC LIMIT 1/,
+    ),
+    ["alice"],
+  );
+  expect(mocks.complete).not.toHaveBeenCalled();
+});
+
+it("falls back to normal retrieval when the saved quote is not verbatim", async () => {
+  mocks.query
+    .mockResolvedValueOnce([
+      { ...trip, summary: "Old", pull_quote: "Saturday" },
+    ])
+    .mockResolvedValueOnce([trip])
+    .mockResolvedValueOnce([{ operations: 1 }]);
+  mocks.complete
+    .mockResolvedValueOnce(completion({ evidence: [] }))
+    .mockResolvedValueOnce(
+      completion({ answer: "Friday", sourceIds: [trip.id] }),
+    );
+  const response = await serveMobile(
+    request("/memos/ask", "POST", {
+      ...ask,
+      question: "What was my last memo about?",
+    }),
+  );
+  expect(await response.json()).toMatchObject({
+    answer: "Friday",
+    sources: [{ quote: trip.transcript }],
+  });
+  expect(mocks.complete).toHaveBeenCalledTimes(2);
+});
+
+it("does not shortcut a comparison involving the latest memo", async () => {
+  await serveMobile(
+    request("/memos/ask", "POST", {
+      ...ask,
+      question: "Summarize my latest memo and compare it with yesterday's.",
+    }),
+  );
+  expect(mocks.query).toHaveBeenCalledWith(
+    expect.stringContaining("LIMIT 96"),
+    ["alice", "", ""],
+  );
+});
+
 it("answers from the bearer owner's memos with exact citations and drops stale history", async () => {
   const turn = { question: "Where?", answer: "Trip", sourceIds: [trip.id] };
   mocks.query

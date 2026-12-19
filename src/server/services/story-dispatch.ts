@@ -14,15 +14,18 @@ import { generateScene, illustrateMissing } from "./story-images";
 import { readAudio } from "./storage";
 
 type Job = z.infer<typeof job>;
-// Explicit opt-in for either one verified account or a general release.
+// Explicit opt-in for verified accounts or a general release.
 function storyAudience() {
-  return runtimeEnv("STORY_VIDEOS_ENABLED") === "1"
-    ? runtimeEnv("STORY_VIDEO_OWNER_ID")?.trim()
-    : undefined;
+  if (runtimeEnv("STORY_VIDEOS_ENABLED") !== "1") return [];
+  const value = runtimeEnv("STORY_VIDEO_OWNER_ID")?.trim();
+  if (!value) return [];
+  if (value === "*") return "*" as const;
+  const owners = value.split(",").map((id) => id.trim());
+  return owners.some((id) => !id || id.includes("*")) ? [] : owners;
 }
 export function storiesEnabled(ownerId: string) {
   const audience = storyAudience();
-  return !!audience && (audience === "*" || audience === ownerId);
+  return audience === "*" || audience.includes(ownerId);
 }
 export async function wake() {
   await mediaRequest("/private/wake", {
@@ -221,13 +224,17 @@ async function perform(ownerId: string, task: Job) {
 
 export async function advanceStory(renderId?: string) {
   const audience = storyAudience();
-  if (!audience) return;
+  if (!audience.length) return;
+  const owners = audience === "*" ? [] : audience;
+  const filter = owners.length
+    ? `AND owner_id IN (${owners.map(() => "?").join(",")})`
+    : "";
   // Internal scheduler only. The job supplies owner identity for every subsequent operation.
   const [row] = await query<{ id: string; owner_id: string }>(
     renderId
-      ? "SELECT id,owner_id FROM story_jobs WHERE id=? AND phase='render' AND state='running' AND (?='*' OR owner_id=?)"
-      : `SELECT id,owner_id FROM story_jobs WHERE (state='queued' OR (state='running' AND lease_until_ms<=?)) AND (?='*' OR owner_id=?) ORDER BY created_at,rowid LIMIT 1`,
-    [renderId ?? Date.now(), audience, audience],
+      ? `SELECT id,owner_id FROM story_jobs WHERE id=? AND phase='render' AND state='running' ${filter}`
+      : `SELECT id,owner_id FROM story_jobs WHERE (state='queued' OR (state='running' AND lease_until_ms<=?)) ${filter} ORDER BY created_at,rowid LIMIT 1`,
+    [renderId ?? Date.now(), ...owners],
   );
   if (!row) return;
   const store = storyVideos(row.owner_id);
