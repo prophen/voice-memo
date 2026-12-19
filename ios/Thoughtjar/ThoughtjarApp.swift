@@ -632,8 +632,9 @@ struct ContentView: View {
             }
             if test.paused {
                 Text(pauseInstructions).font(.caption)
-                Button("Resume upload") { model.resumeUpload() }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
+                Button { model.resumeUpload() } label: {
+                    Text("Resume upload").bold().foregroundStyle(JarStyle.page)
+                }.buttonStyle(.borderedProminent).tint(JarStyle.link).controlSize(.large)
                 Button("Cancel test upload", role: .destructive) { model.cancelPausedUpload() }
             }
             if let outcome = test.outcome { Text(outcome).bold() }
