@@ -8,7 +8,9 @@ Snapshot: December 19, 2026 · [main at bff24c2](https://github.com/prophen/voic
 
 **Phase 6: make the recorder jar react to sound.** The [jar draws weekly fireflies](https://github.com/prophen/voice-memo/blob/bff24c28be0819a86d3b1c6db0537d4ed7249d28/ios/Thoughtjar/ThoughtjarApp.swift#L35-L81) and the [recording card](https://github.com/prophen/voice-memo/blob/bff24c28be0819a86d3b1c6db0537d4ed7249d28/ios/Thoughtjar/ThoughtjarApp.swift#L307-L324) has a separate meter. Feed that same level into the jar during recording, like the [web waveform](https://github.com/prophen/voice-memo/blob/bff24c28be0819a86d3b1c6db0537d4ed7249d28/src/components/recorder.tsx#L247-L267). Restore the timeline when recording stops. No new microphone session or service is needed; test with synthetic levels before checking real input on iPhone.
 
-Other local gaps: sign-in still uses a [masked field only](https://github.com/prophen/voice-memo/blob/bff24c28be0819a86d3b1c6db0537d4ed7249d28/ios/Thoughtjar/ThoughtjarApp.swift#L274-L291), unlike signup. Original audio export is [local-file only](https://github.com/prophen/voice-memo/blob/bff24c28be0819a86d3b1c6db0537d4ed7249d28/ios/Thoughtjar/ThoughtjarApp.swift#L385-L399); remote playback is not a download action. Live Pip still needs production integration, not another transport demo.
+Other local gaps: sign-in still uses a [masked field only](https://github.com/prophen/voice-memo/blob/bff24c28be0819a86d3b1c6db0537d4ed7249d28/ios/Thoughtjar/ThoughtjarApp.swift#L274-L291), unlike signup. Live Pip still needs production integration, not another transport demo.
+
+Original audio: memo detail now offers **Save original audio to Files** for synced memos without a local copy, separately from playback. Local files still use the system share sheet.
 
 ## Open work — do not duplicate
 

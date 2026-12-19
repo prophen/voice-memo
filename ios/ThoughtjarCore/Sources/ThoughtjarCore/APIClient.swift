@@ -145,7 +145,7 @@ import Foundation
         request.httpMethod = "POST"
         request.httpBody = try JSONEncoder().encode(["text": text, "voice": voice.rawValue])
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        return try await downloadAudio(request)
+        return try await downloadAudio(request).data
     }
     public func timeline() async throws -> [TimelineMemo] {
         guard token?.isEmpty == false else { throw APIError(status: 401, message: "Sign in again.") }
@@ -263,10 +263,20 @@ import Foundation
     /// Bounded, cookie-free download. Redirects are refused so credentials never
     /// travel to a storage/CDN URL. The caller owns the private session cache.
     public func audio(id: UUID) async throws -> Data {
-        let request = URLRequest(url: baseURL.appending(path: "api/mobile/v1/memos/\(id.uuidString.lowercased())/audio"))
-        return try await downloadAudio(request)
+        try await downloadAudio(memoAudioRequest(id)).data
     }
-    private func downloadAudio(_ input: URLRequest) async throws -> Data {
+    public func originalAudio(id: UUID) async throws -> OriginalAudio {
+        guard token?.isEmpty == false else { throw URLError(.userAuthenticationRequired) }
+        let authorization = authorizationID
+        let (data, response) = try await downloadAudio(memoAudioRequest(id))
+        guard authorization == authorizationID else { throw CancellationError() }
+        return try OriginalAudio(id: id, data: data, contentType: response.mimeType,
+                                 expectedLength: response.expectedContentLength, status: response.statusCode)
+    }
+    private func memoAudioRequest(_ id: UUID) -> URLRequest {
+        URLRequest(url: baseURL.appending(path: "api/mobile/v1/memos/\(id.uuidString.lowercased())/audio"))
+    }
+    private func downloadAudio(_ input: URLRequest) async throws -> (data: Data, response: HTTPURLResponse) {
         var request = input
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirect())
@@ -283,7 +293,8 @@ import Foundation
             data.append(byte)
         }
         guard !data.isEmpty else { throw APIError(status: 0, message: "This audio file is empty.") }
-        return data
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (data, http)
     }
     public func confirm(id: UUID) async throws -> Memo {
         try await call("memos/\(id.uuidString.lowercased())/confirm", method: "POST")

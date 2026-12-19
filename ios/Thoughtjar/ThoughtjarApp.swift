@@ -785,6 +785,10 @@ struct MemoView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Original audio").font(JarStyle.heading(17, relativeTo: .headline))
                             PlaybackControls(id: id, model: model, durationMs: memo.durationMs)
+                            if !deletionPending {
+                                OriginalAudioExport(id: id, model: model, session: model.audioSessionID)
+                                    .id(model.audioSessionID).id(id)
+                            }
                         }.jarCard()
                     }
                     if let error { Label(error, systemImage: "info.circle").font(JarStyle.body(15, relativeTo: .subheadline)).foregroundStyle(JarStyle.muted).jarCard() }

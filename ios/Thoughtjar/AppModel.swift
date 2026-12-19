@@ -16,9 +16,11 @@ import ThoughtjarCore
         message = nil
     }
     #endif
+    private(set) var audioSessionID = UUID()
     var account: Account? {
         didSet {
             guard oldValue?.id != account?.id else { return }
+            audioSessionID = UUID()
             pendingDeletions = []
             #if DEBUG && LOCAL_PIP
             localCall.end()
@@ -79,7 +81,6 @@ import ThoughtjarCore
         store = nil; recorder = nil
         LocalService.app = self
         localCall.model = self
-        api?.authorizationChanged = { [weak self] in self?.localCall.end() }
         signInSample()
         #else
         do {
@@ -120,6 +121,12 @@ import ThoughtjarCore
             }
         } catch { message = error.localizedDescription }
         #endif
+        api?.authorizationChanged = { [weak self] in
+            self?.audioSessionID = UUID()
+            #if DEBUG && LOCAL_PIP
+            self?.localCall.end()
+            #endif
+        }
     }
     func login(email: String, password: String) async throws {
         guard let api, !busy, !isSyncing else { return }
