@@ -131,6 +131,7 @@ import ThoughtjarCore
         #endif
         api?.authorizationChanged = { [weak self] in
             self?.audioSessionID = UUID()
+            self?.playback.stop(clearCache: true)
             #if DEBUG && LOCAL_PIP
             self?.localCall.end()
             #endif
