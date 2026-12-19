@@ -34,8 +34,14 @@ import ThoughtjarCore
 // The same jar proportions and resting waveform as the web mascot, drawn natively.
 private struct ThoughtJar: View {
     var jar: WeeklyJar?
+    var recorder: Recorder?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let bars = RecordingFeedback.jarBars(
+            recording: recorder?.isRecording == true ? recorder?.feedback : nil,
+            hasMemos: jar != nil, reduceMotion: reduceMotion
+        )
         Canvas { context, size in
             let scale = min(size.width / 48, size.height / 63)
             context.scaleBy(x: scale, y: scale)
@@ -46,7 +52,11 @@ private struct ThoughtJar: View {
             rounded(CGRect(x: 8.2, y: 8.5, width: 31.6, height: 5), 1.5, JarStyle.amber)
             rounded(CGRect(x: 3, y: 12.3, width: 42, height: 50.1), 9, JarStyle.amber)
             rounded(CGRect(x: 5.7, y: 16.7, width: 36.6, height: 37.6), 4, JarStyle.page)
-            if let jar {
+            if let bars {
+                for (index, height) in bars.enumerated() {
+                    rounded(CGRect(x: 23 + 3.7 * Double(index - 4), y: 35.5 - height / 2, width: 1.9, height: height), 0.95, JarStyle.amber)
+                }
+            } else if let jar {
                 for fly in jar.fireflies {
                     let x = 10 + fly.x * 28
                     let y = 21 + fly.y * 29
@@ -58,10 +68,6 @@ private struct ThoughtJar: View {
                         context.stroke(halo, with: .color(JarStyle.ink), lineWidth: 0.9)
                     }
                 }
-                return
-            }
-            for (index, height) in [3.0, 6, 10, 15, 21, 15, 10, 6, 3].enumerated() {
-                rounded(CGRect(x: 23 + 3.7 * Double(index - 4), y: 35.5 - height / 2, width: 1.9, height: height), 0.95, JarStyle.amber)
             }
         }
         .accessibilityHidden(true)
@@ -307,7 +313,8 @@ struct ContentView: View {
         let control = RecordControl(recording: recording, finalizing: model.recorder?.isFinalizing == true, busyReason: model.busyReason)
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 24) {
-                ThoughtJar(jar: model.library.jars.first(where: { $0.id == MemoFilter(weekContaining: Date()).week?.start }))
+                ThoughtJar(jar: model.library.jars.first(where: { $0.id == MemoFilter(weekContaining: Date()).week?.start }),
+                           recorder: model.recorder)
                     .frame(width: 70, height: 92)
                     .overlay(alignment: .topTrailing) {
                         Image("Firefly").resizable().scaledToFit().frame(width: 40, height: 40).offset(x: 22, y: -16)
