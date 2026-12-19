@@ -116,7 +116,7 @@ it("offers font and color controls only on Caption Story boards", () => {
     links: [],
     board: {
       scenes: [],
-      captions: [{ text: "A first line" }],
+      captions: [{ text: "A first line", startMs: 0, endMs: 1000 }],
       people: [],
       appearance: { font: "Serif", palette: "Paper" },
     },
@@ -126,6 +126,9 @@ it("offers font and color controls only on Caption Story boards", () => {
   expect(render()).toContain("Color palette");
   expect(render()).toContain("DejaVu Serif");
   expect(render()).toContain("A first line");
+  expect(render()).toContain(">1 line<");
+  data.board.captions.push({ text: "Next", startMs: 1000, endMs: 2000 });
+  expect(render()).toContain(">2 lines<");
   data.video.settings.style = "scrapbook";
   expect(render()).not.toContain("Caption font");
   state.data = null;
@@ -259,6 +262,7 @@ it("splits creation into six steps and opens the first one still to do", () => {
   state.data = data;
   let html = render();
   expect(html).toContain('role="tablist"');
+  expect(html).toContain(">1 line<");
   for (const step of [
     "setup",
     "people",
