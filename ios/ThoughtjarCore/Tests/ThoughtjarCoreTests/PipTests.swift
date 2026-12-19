@@ -6,6 +6,7 @@ import ThoughtjarCore
     let answer = try JSONDecoder().decode(PipAnswer.self, from: Data("""
     {"answer":"On Friday","sources":[{"id":"ac8e387f-fb89-4a4e-94e0-12c53658c953","title":"Trip","quote":"Train leaves Friday","createdAt":"2026-01-01T00:00:00Z"}]}
     """.utf8))
+    try await rewindChecks(answer)
     chat.draft = "  "
     try check(!chat.canSend)
     chat.draft = String(repeating: "🚂", count: 1001)
@@ -71,4 +72,43 @@ import ThoughtjarCore
         return answer
     }
     print("Passed Ask Pip history, source, input, retry and stale response checks.")
+}
+
+@MainActor private func rewindChecks(_ answer: PipAnswer) async throws {
+    let la = try require(TimeZone(identifier: "America/Los_Angeles"))
+    let now = try Date("2026-03-09T07:00:00Z", strategy: .iso8601)
+    let spring = RewindDay(now: now, zone: la)
+    try check(spring.start == "2026-03-08T08:00:00.000Z" && spring.end == "2026-03-09T07:00:00.000Z")
+    let before = RewindDay(now: now.addingTimeInterval(-1), zone: la)
+    try check(before.end == spring.start)
+    let fall = RewindDay(now: try Date("2026-11-02T20:00:00Z", strategy: .iso8601), zone: la)
+    try check(fall.start == "2026-11-01T07:00:00.000Z" && fall.end == "2026-11-02T08:00:00.000Z")
+    let chat = PipConversation()
+    try await chat.refreshRewind(day: before) { _ in
+        chat.updateDay(spring)
+        return answer
+    }
+    try check(chat.rewind == nil && !chat.isRewinding)
+    do {
+        try await chat.refreshRewind(day: spring) { _ in throw URLError(.timedOut) }
+        throw CheckFailure("Expected rewind error")
+    } catch is URLError {}
+    try check(chat.rewindFailure != nil)
+    try await chat.refreshRewind(day: spring) { day in
+        try check(day.timezone == la.identifier && day == spring)
+        return answer
+    }
+    chat.updateDay(spring)
+    try check(chat.rewind?.response.sources.first?.title == "Trip" && chat.rewindFailure == nil)
+    chat.updateDay(RewindDay(now: now, zone: try require(TimeZone(identifier: "America/Vancouver"))))
+    try check(chat.rewind == nil)
+    try await chat.refreshRewind { _ in
+        chat.reset()
+        return answer
+    }
+    try check(chat.rewind == nil && !chat.isRewinding)
+    try await chat.refreshRewind { _ in answer }
+    try await chat.reconcileLibrary(previous: [], current: [])
+    try check(chat.rewind == nil)
+    print("Passed Morning Rewind midnight, DST, timezone, refresh, account and deletion checks.")
 }

@@ -232,13 +232,19 @@ private final class AudioProtocol: URLProtocol, @unchecked Sendable {
     try check(data == Data("audio".utf8))
     do { _ = try await api.audio(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!); throw CheckFailure("Expected size limit") }
     catch let error as APIError { try check(error.status == 413) }
+    for voice in PipVoice.allCases {
+        let speech = try await api.speech("Hello", voice: voice)
+        try check(speech == Data("audio".utf8))
+    }
     api.token = nil
+    do { _ = try await api.speech("Hello", voice: .marin); throw CheckFailure("Expected expired speech auth") }
+    catch let error as APIError { try check(error.status == 401) }
     do { _ = try await api.audio(id: UUID()); throw CheckFailure("Expected expired auth") }
     catch let error as APIError { try check(error.status == 401) }
 }
 struct CheckFailure: Error { let message: String; init(_ message: String) { self.message = message } }
-func check(_ value: @autoclosure () throws -> Bool) throws {
-    guard try value() else { throw CheckFailure("Assertion failed") }
+func check(_ value: @autoclosure () throws -> Bool, file: StaticString = #fileID, line: UInt = #line) throws {
+    guard try value() else { throw CheckFailure("Assertion failed at \(file):\(line)") }
 }
 func require<T>(_ value: T?) throws -> T {
     guard let value else { throw CheckFailure("Missing value") }; return value
@@ -276,7 +282,6 @@ func signInEmailChecks() throws {
         try await pipChecks()
         try failedStartsLeaveNoInterruptedRecording()
         try playbackFailureChecks()
-        try await webMPlaybackChecks()
         try memoMetadataAndQuotes()
         try await discardSurvivesFailureAndCannotResurrect()
         try await privateAudioContract()
@@ -291,5 +296,6 @@ func signInEmailChecks() throws {
         print("Passed debug pause/retry check.")
         #endif
         print("Passed 5 Swift core checks: durable storage, account isolation, lost-response recovery, HTTPS configuration, interrupted-upload recovery.")
+        try await webMPlaybackChecks()
     }
 }

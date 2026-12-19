@@ -62,6 +62,16 @@ import Foundation
     public func ask(_ input: PipRequest) async throws -> PipAnswer {
         try await call("memos/ask", method: "POST", body: JSONEncoder().encode(input))
     }
+    public func digest(_ day: RewindDay) async throws -> PipAnswer {
+        try await call("memos/digest", method: "POST", body: JSONEncoder().encode(day))
+    }
+    public func speech(_ text: String, voice: PipVoice) async throws -> Data {
+        var request = URLRequest(url: baseURL.appending(path: "api/mobile/v1/speech"))
+        request.httpMethod = "POST"
+        request.httpBody = try JSONEncoder().encode(["text": text, "voice": voice.rawValue])
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        return try await downloadAudio(request)
+    }
     public func list() async throws -> MemoPage { try await call("memos") }
     public func memo(id: UUID) async throws -> Memo { try await call("memos/\(id.uuidString.lowercased())") }
     public func presign(_ recording: LocalRecording, size: Int) async throws -> Upload {
@@ -105,9 +115,16 @@ import Foundation
     /// Bounded, cookie-free download. Redirects are refused so credentials never
     /// travel to a storage/CDN URL. The caller owns the private session cache.
     public func audio(id: UUID) async throws -> Data {
-        var request = URLRequest(url: baseURL.appending(path: "api/mobile/v1/memos/\(id.uuidString.lowercased())/audio"))
+        let request = URLRequest(url: baseURL.appending(path: "api/mobile/v1/memos/\(id.uuidString.lowercased())/audio"))
+        return try await downloadAudio(request)
+    }
+    private func downloadAudio(_ input: URLRequest) async throws -> Data {
+        var request = input
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         let (bytes, response) = try await session.bytes(for: request, delegate: NoAudioRedirect())
+        if (response as? HTTPURLResponse)?.statusCode == 429 {
+            throw APIError(status: 429, message: "Daily AI limit reached. Try again after midnight UTC.")
+        }
         try Self.validate(Data(), response)
         let limit = 15 * 1024 * 1024
         guard response.expectedContentLength <= limit else { throw APIError(status: 413, message: "Audio exceeds the 15 MB playback limit.") }

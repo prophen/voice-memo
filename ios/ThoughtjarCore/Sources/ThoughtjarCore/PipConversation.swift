@@ -1,6 +1,27 @@
 import Foundation
 import Observation
 
+public enum PipVoice: String, CaseIterable, Sendable {
+    case marin, cedar
+}
+
+public struct RewindDay: Encodable, Equatable, Sendable {
+    public let start: String
+    public let end: String
+    public let timezone: String
+
+    public init(now: Date = Date(), zone: TimeZone = .current) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let today = calendar.startOfDay(for: now)
+        let yesterday = calendar.startOfDay(for: today.addingTimeInterval(-1))
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        start = yesterday.formatted(format)
+        end = today.formatted(format)
+        timezone = zone.identifier
+    }
+}
+
 public struct PipAnswer: Decodable, Sendable {
     public struct Source: Decodable, Identifiable, Sendable {
         public let id: String
@@ -30,6 +51,12 @@ public struct PipRequest: Encodable, Sendable {
         public let response: PipAnswer
     }
 
+    public private(set) var rewind: Exchange?
+    public private(set) var rewindFailure: String?
+    private var rewindDay: RewindDay?
+    private var pendingRewind: UUID?
+    public var isRewinding: Bool { pendingRewind != nil }
+
     public var draft = ""
     public private(set) var exchanges: [Exchange] = []
     public private(set) var failure: String?
@@ -41,7 +68,38 @@ public struct PipRequest: Encodable, Sendable {
 
     public init() {}
 
+    public func updateDay(_ day: RewindDay = RewindDay()) {
+        guard rewindDay != day else { return }
+        rewindDay = day
+        rewind = nil
+        rewindFailure = nil
+        pendingRewind = nil
+    }
+
+    public func refreshRewind(day: RewindDay = RewindDay(),
+                              using send: @MainActor (RewindDay) async throws -> PipAnswer) async throws {
+        updateDay(day)
+        guard !isRewinding else { return }
+        let id = UUID()
+        pendingRewind = id
+        rewindFailure = nil
+        defer { if pendingRewind == id { pendingRewind = nil } }
+        do {
+            let response = try await send(day)
+            guard pendingRewind == id, !Task.isCancelled else { return }
+            rewind = Exchange(question: "Yesterday", response: response)
+        } catch {
+            guard pendingRewind == id, !Task.isCancelled else { return }
+            rewindFailure = error.localizedDescription
+            throw error
+        }
+    }
+
     public func reset() {
+        rewindDay = nil
+        pendingRewind = nil
+        rewind = nil
+        rewindFailure = nil
         pending = nil
         exchanges = []
         draft = ""
@@ -50,13 +108,15 @@ public struct PipRequest: Encodable, Sendable {
 
     public func reconcileLibrary(previous: Set<String>, current: Set<String>,
                                  existsOutsidePage: @MainActor (String) async throws -> Bool = { _ in false }) async throws {
-        let cited = Set(exchanges.flatMap { $0.response.sources.map(\.id) })
+        let cited = Set(exchanges.flatMap { $0.response.sources.map(\.id) } + (rewind?.response.sources.map(\.id) ?? []))
+        let rewindAtRefresh = pendingRewind
         let pendingAtRefresh = pending
-        let relevant = isAsking ? cited.union(previous) : cited
+        let relevant = isAsking || isRewinding ? cited.union(previous) : cited
         for id in relevant.subtracting(current) {
             guard try await !existsOutsidePage(id) else { continue }
             let stillCited = exchanges.contains { $0.response.sources.contains { $0.id == id } }
-            if stillCited || (isAsking && pending == pendingAtRefresh) {
+            if stillCited || rewind?.response.sources.contains(where: { $0.id == id }) == true ||
+                (isAsking && pending == pendingAtRefresh) || (isRewinding && pendingRewind == rewindAtRefresh) {
                 reset()
                 return
             }
