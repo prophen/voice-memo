@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
+  speech: vi.fn(),
   query: vi.fn(),
   auth: vi.fn(),
   session: vi.fn(),
@@ -8,7 +9,10 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("~/server/openai", () => ({
   models: { text: "synthetic" },
-  getOpenAI: () => ({ chat: { completions: { create: mocks.complete } } }),
+  getOpenAI: () => ({
+    audio: { speech: { create: mocks.speech } },
+    chat: { completions: { create: mocks.complete } },
+  }),
 }));
 vi.mock("~/server/db", () => ({ query: mocks.query }));
 vi.mock("~/server/services/auth", () => ({ authAction: mocks.auth }));
@@ -380,4 +384,118 @@ it("enforces quota, handles no matches and hides provider errors", async () => {
   const failed = await send();
   expect(failed.status).toBe(500);
   expect(await failed.text()).not.toContain("private");
+});
+
+const day = {
+  start: "2026-01-01T00:00:00.000Z",
+  end: "2026-01-02T00:00:00.000Z",
+  timezone: "UTC",
+};
+it.each(["/speech", "/memos/digest"])(
+  "protects %s with a verified native session",
+  async (path) => {
+    const send = (headers: Record<string, string> = {}) =>
+      serveMobile(
+        request(
+          path,
+          "POST",
+          path === "/speech" ? { text: "Hi" } : day,
+          headers,
+        ),
+      );
+    expect(
+      (
+        await send({
+          authorization: "",
+          cookie: "memo_account=valid.test.token",
+        })
+      ).status,
+    ).toBe(401);
+    expect((await send({ origin: "https://example.com" })).status).toBe(403);
+    mocks.session
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...user, verified: false });
+    expect((await send()).status).toBe(401);
+    expect((await send()).status).toBe(403);
+    expect(mocks.query).not.toHaveBeenCalled();
+  },
+);
+it("bounds speech, reserves owner quota before generation and streams both voices", async () => {
+  const send = (input: unknown) =>
+    serveMobile(request("/speech", "POST", input));
+  for (const input of [
+    { text: " " },
+    { text: "a".repeat(4097) },
+    { text: "Hello", voice: "other" },
+    { action: "transcribe", ticket: "x" },
+    { text: "Hi", padding: "x".repeat(20000) },
+  ]) {
+    expect((await send(input)).status).toBe(400);
+  }
+  expect(mocks.query).not.toHaveBeenCalled();
+  expect((await send({ text: "Hello" })).status).toBe(429);
+  expect(mocks.speech).not.toHaveBeenCalled();
+  mocks.query.mockResolvedValue([{ operations: 1 }]);
+  for (const voice of ["marin", "cedar"]) {
+    mocks.speech.mockResolvedValueOnce(new Response("audio"));
+    const response = await send({ text: "Hello", voice });
+    expect(mocks.query).toHaveBeenCalledWith(
+      expect.stringContaining("model_usage"),
+      ["alice"],
+    );
+    expect(mocks.speech).toHaveBeenCalledWith(
+      expect.objectContaining({
+        voice,
+        input: "Hello",
+        response_format: "mp3",
+      }),
+    );
+    expect(response.headers.get("content-type")).toBe("audio/mpeg");
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.text()).toBe("audio");
+  }
+  mocks.speech.mockRejectedValueOnce(new Error("private detail"));
+  const failed = await send({ text: "Hi" });
+  expect(failed.status).toBe(503);
+  expect(await failed.text()).not.toContain("private");
+});
+it("uses only the bearer owner's day, with empty, quota and cited digest results", async () => {
+  const send = () =>
+    serveMobile(request("/memos/digest", "POST", { ...day, ownerId: "bob" }));
+  expect(
+    (
+      await serveMobile(
+        request("/memos/digest", "POST", { ...day, end: day.start }),
+      )
+    ).status,
+  ).toBe(400);
+  mocks.query.mockResolvedValueOnce([{ ...trip, created_at: day.end }]);
+  expect(await (await send()).json()).toEqual({
+    answer: expect.stringContaining("No memos") as unknown,
+    sources: [],
+  });
+  expect(mocks.query).toHaveBeenCalledWith(
+    expect.stringContaining("owner_id = ?"),
+    ["alice", day.start, day.end],
+  );
+  mocks.query.mockResolvedValueOnce([trip]);
+  expect((await send()).status).toBe(429);
+  expect(mocks.complete).not.toHaveBeenCalled();
+  mocks.query
+    .mockResolvedValueOnce([trip])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{ operations: 1 }]);
+  mocks.complete
+    .mockResolvedValueOnce(
+      completion({
+        evidence: [{ id: trip.id, quote: trip.transcript, relevance: 10 }],
+      }),
+    )
+    .mockResolvedValueOnce(
+      completion({ answer: "Train", sourceIds: [trip.id] }),
+    );
+  expect(await (await send()).json()).toMatchObject({
+    answer: "Train",
+    sources: [{ id: trip.id, quote: trip.transcript }],
+  });
 });
