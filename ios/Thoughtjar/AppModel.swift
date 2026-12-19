@@ -202,8 +202,8 @@ import ThoughtjarCore
     }
     func startRecording() async {
         guard let account, let recorder, !busy else { return }
-        playback.stop(); playback.blocked = true
-        busyReason = "Starting microphone…"; defer { busyReason = nil; playback.blocked = false }
+        playback.beginRecording()
+        busyReason = "Starting microphone…"; defer { busyReason = nil; playback.finishRecordingStartup() }
         do { try await recorder.start(ownerID: account.id, server: server); message = nil }
         catch { message = error.localizedDescription }
     }
@@ -394,12 +394,10 @@ import ThoughtjarCore
     private(set) var elapsed = 0.0
     private(set) var duration = 0.0
     private(set) var error: String?
-    var blocked = false
+    private let load = PlaybackLoad()
     private var player: AVAudioPlayer?
-    private var generation = UUID()
     private var cacheKey: String?
     private var cached: Data?
-    private var task: Task<Void, Never>?
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
     override init() {
@@ -425,13 +423,22 @@ import ThoughtjarCore
     /// Backgrounding cancels pending work but keeps a loaded player's position.
     /// Resumption always requires an explicit press of Play.
     func suspend() {
-        generation = UUID(); task?.cancel(); task = nil; loading = false
+        load.cancel(); loading = false
         pause()
     }
+    func beginRecording() {
+        load.beginRecording()
+        resetPlayer()
+    }
+    func finishRecordingStartup() { load.finishRecordingStartup() }
     func stop(clearCache: Bool = false) {
-        generation = UUID(); task?.cancel(); task = nil; loading = false
-        pause(); player = nil; item = nil; elapsed = 0; duration = 0; error = nil
+        load.cancel()
+        resetPlayer()
         if clearCache { cacheKey = nil; cached = nil }
+    }
+    private func resetPlayer() {
+        loading = false
+        pause(); player = nil; item = nil; elapsed = 0; duration = 0; error = nil
     }
     func seek(_ seconds: Double) {
         guard let player else { return }
@@ -444,70 +451,67 @@ import ThoughtjarCore
         togglePlayback(.sample, local: nil, text: nil, api: nil, owner: nil) { _ in }
     }
     private func togglePlayback(_ selection: Item, local: URL?, text: String?, api: APIClient?, owner: String?, onFailure: @escaping (Error) -> Void) {
-        guard !blocked else { return }
+        guard !load.blocked else { return }
         if item == selection, let player {
             if playing { pause() } else { start(player) }
             return
         }
         stop(); item = selection; loading = true
-        let request = generation
-        task = Task {
-            guard generation == request, !blocked, !Task.isCancelled else { return }
-            do {
-                let audio: AVAudioPlayer
-                switch selection {
-                case .sample:
-                    guard let url = Bundle.main.url(forResource: "sample-memo", withExtension: "m4a") else {
-                        throw APIError(status: 0, message: "Sample audio is unavailable.")
-                    }
-                    audio = try AVAudioPlayer(contentsOf: url)
-                case .preview(let voice):
-                    guard let url = Bundle.main.url(forResource: voice.rawValue, withExtension: "mp3") else {
-                        throw APIError(status: 0, message: "This preview is unavailable.")
-                    }
-                    audio = try AVAudioPlayer(contentsOf: url)
-                case .speech(_, let voice):
-                    guard let api, let text else { throw PlaybackFailure.preparation }
-                    let data = try await api.speech(text, voice: voice)
-                    try Task.checkCancellation()
-                    audio = try AVAudioPlayer(data: data)
-                case .memo(let id):
-                    guard let api, let owner else { throw PlaybackFailure.preparation }
-                    let saved = local.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
-                    if let local = saved, !["webm", "ogg"].contains(local.pathExtension) {
-                        audio = try AVAudioPlayer(contentsOf: local)
-                        break
-                    }
-                    let key = "\(api.baseURL.absoluteString)|\(owner)|\(id)|\(api.token ?? "")"
-                    let data: Data
-                    if cacheKey == key, let cached { data = cached }
-                    else {
-                        let original: Data
-                        if let saved { original = try Data(contentsOf: saved) }
-                        else { original = try await api.audio(id: id) }
-                        let conversion = Task.detached(priority: .userInitiated) { try WebMPlayback.prepare(original) }
-                        data = try await withTaskCancellationHandler {
-                            try await conversion.value
-                        } onCancel: { conversion.cancel() }
-                    }
-                    guard generation == request, !blocked, !Task.isCancelled else { return }
-                    audio = try AVAudioPlayer(data: data)
-                    cacheKey = key; cached = data
+        load.start { [self] in
+            let audio: AVAudioPlayer
+            switch selection {
+            case .sample:
+                guard let url = Bundle.main.url(forResource: "sample-memo", withExtension: "m4a") else {
+                    throw APIError(status: 0, message: "Sample audio is unavailable.")
                 }
-                guard generation == request, !blocked, !Task.isCancelled else { return }
-                guard audio.prepareToPlay() else { throw PlaybackFailure.preparation }
-                player = audio; audio.delegate = self; duration = audio.duration; loading = false
-                start(audio)
-            } catch {
-                guard generation == request, !Task.isCancelled else { return }
-                loading = false; cached = nil; cacheKey = nil
-                self.error = PlaybackFailure.message(for: error)
-                onFailure(error)
+                audio = try AVAudioPlayer(contentsOf: url)
+            case .preview(let voice):
+                guard let url = Bundle.main.url(forResource: voice.rawValue, withExtension: "mp3") else {
+                    throw APIError(status: 0, message: "This preview is unavailable.")
+                }
+                audio = try AVAudioPlayer(contentsOf: url)
+            case .speech(_, let voice):
+                guard let api, let text else { throw PlaybackFailure.preparation }
+                let data = try await api.speech(text, voice: voice)
+                try Task.checkCancellation()
+                audio = try AVAudioPlayer(data: data)
+            case .memo(let id):
+                guard let api, let owner else { throw PlaybackFailure.preparation }
+                let saved = local.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+                if let local = saved, !["webm", "ogg"].contains(local.pathExtension) {
+                    audio = try AVAudioPlayer(contentsOf: local)
+                    break
+                }
+                let key = "\(api.baseURL.absoluteString)|\(owner)|\(id)|\(api.token ?? "")"
+                let data: Data
+                if cacheKey == key, let cached { data = cached }
+                else {
+                    let original: Data
+                    if let saved { original = try Data(contentsOf: saved) }
+                    else { original = try await api.audio(id: id) }
+                    try Task.checkCancellation()
+                    let conversion = Task.detached(priority: .userInitiated) { try WebMPlayback.prepare(original) }
+                    data = try await withTaskCancellationHandler {
+                        try await conversion.value
+                    } onCancel: { conversion.cancel() }
+                }
+                try Task.checkCancellation()
+                audio = try AVAudioPlayer(data: data)
+                cacheKey = key; cached = data
             }
+            return audio
+        } play: { [self] audio in
+            guard audio.prepareToPlay() else { throw PlaybackFailure.preparation }
+            player = audio; audio.delegate = self; duration = audio.duration; loading = false
+            start(audio)
+        } onFailure: { [self] error in
+            loading = false; cached = nil; cacheKey = nil
+            self.error = PlaybackFailure.message(for: error)
+            onFailure(error)
         }
     }
     private func start(_ audio: AVAudioPlayer) {
-        guard !blocked else { return }
+        guard !load.blocked else { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio)

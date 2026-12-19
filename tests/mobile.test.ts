@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
+  transcribe: vi.fn(),
+  enrich: vi.fn(),
   transform: vi.fn(),
   speech: vi.fn(),
   deleteObject: vi.fn(),
@@ -13,6 +15,8 @@ const mocks = vi.hoisted(() => ({
     vi.fn<(input: { messages: { content: string }[] }) => Promise<unknown>>(),
 }));
 vi.mock("~/server/openai", () => ({
+  transcribe: mocks.transcribe,
+  enrich: mocks.enrich,
   transform: mocks.transform,
   models: { text: "synthetic" },
   getOpenAI: () => ({
@@ -35,6 +39,7 @@ vi.mock("~/lib/session", () => ({
   sessionCookie: () => "",
 }));
 import { serveMobile } from "~/server/http/mobile";
+import * as storage from "~/server/services/storage";
 import { DELETE, POST } from "~/app/api/mobile/v1/[...path]/route";
 const user = { id: "alice", email: "alice@example.com", verified: true };
 function request(
@@ -297,6 +302,77 @@ it("leaves all memos intact on session rejection and deletes only the selection 
   );
 });
 
+it("recovers the same uploaded memo after a temporary summary failure", async ({
+  onTestFinished,
+}) => {
+  const db = new DatabaseSync(":memory:");
+  const audio = new Uint8Array([1, 2, 3]);
+  const read = vi.spyOn(storage, "readAudio").mockResolvedValue(audio);
+  onTestFinished(() => {
+    read.mockRestore();
+    db.close();
+  });
+  db.exec(readFileSync("migrations/001_initial.sql", "utf8"));
+  db.exec(readFileSync("migrations/004_model_usage.sql", "utf8"));
+  db.exec("ALTER TABLE memos ADD COLUMN owner_id TEXT");
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO memos
+      (id, owner_id, status, created_at, updated_at, audio_key, audio_bytes, audio_content_type, duration_ms)
+      VALUES (?, ?, 'uploading', 'now', 'now', 'synthetic.m4a', ?, 'audio/mp4', 1000)`,
+  ).run(id, user.id, audio.length);
+  mocks.query.mockImplementation((sql: string, values: SQLInputValue[]) =>
+    db.prepare(sql).all(...values),
+  );
+  const transcript = "I planted basil today.";
+  const summary = "Planted basil.";
+  mocks.transcribe.mockResolvedValueOnce(transcript);
+  mocks.enrich
+    .mockRejectedValueOnce(new Error("temporary outage"))
+    .mockResolvedValueOnce({
+      title: "Garden",
+      summary,
+      tags: [],
+      pullQuote: transcript,
+    });
+  const path = `/memos/${id}`;
+  const confirm = () => serveMobile(request(path + "/confirm", "POST"));
+  const failed = await confirm();
+  expect(failed.status).toBe(200);
+  const failure: unknown = await failed.json();
+  expect(failure).toMatchObject({
+    id,
+    status: "error",
+    canRetry: true,
+  });
+  expect(failure).toHaveProperty("error", expect.stringContaining("retry"));
+  expect(await (await serveMobile(request(path))).json()).toMatchObject({
+    id,
+    status: "error",
+    canRetry: true,
+    transcript,
+  });
+  expect(await (await confirm()).json()).toMatchObject({
+    id,
+    status: "ready",
+    canRetry: false,
+    error: null,
+    summary,
+  });
+  expect(await (await serveMobile(request(path))).json()).toMatchObject({
+    id,
+    status: "ready",
+    transcript,
+    summary,
+  });
+  expect(db.prepare("SELECT id, audio_key FROM memos").all()).toEqual([
+    { id, audio_key: "synthetic.m4a" },
+  ]);
+  expect(read).toHaveBeenCalledExactlyOnceWith("synthetic.m4a", audio.length);
+  expect(mocks.transcribe).toHaveBeenCalledTimes(1);
+  expect(mocks.enrich.mock.calls).toEqual([[transcript], [transcript]]);
+  expect(mocks.deleteObject).not.toHaveBeenCalled();
+});
 it("retries storage cleanup after processing beat a discard", async ({
   onTestFinished,
 }) => {
