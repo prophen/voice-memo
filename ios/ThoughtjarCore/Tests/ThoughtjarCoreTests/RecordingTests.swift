@@ -513,6 +513,10 @@ func signInEmailChecks() throws {
 }
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--signup"] {
+            try await signupChecks()
+            if CommandLine.arguments.dropFirst() == ["--signup"] { return }
+        }
         if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--sample"] {
             try sampleMemoChecks()
             if CommandLine.arguments.dropFirst() == ["--sample"] { return }

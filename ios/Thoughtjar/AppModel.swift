@@ -119,7 +119,7 @@ import ThoughtjarCore
         }
         recorder?.onError = { [weak self] in self?.message = $0 }
         do {
-            if let session = try KeychainSession.load(server: server) {
+            if let session = try KeychainSession.load(server: server), session.user.verified {
                 account = session.user; api?.token = session.token; reloadLocal()
             }
         } catch { message = error.localizedDescription }
