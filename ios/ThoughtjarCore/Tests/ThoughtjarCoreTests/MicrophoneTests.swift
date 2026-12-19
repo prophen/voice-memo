@@ -1,6 +1,38 @@
 import ThoughtjarCore
 
+private func recordingFeedbackChecks() throws {
+    var feedback = RecordingFeedback()
+    try check(feedback.level == 0 && !feedback.isQuiet && feedback.finalSeconds == nil)
+    feedback.sample(averagePower: 3, elapsed: 0)
+    try check(feedback.level == 1)
+    feedback.sample(averagePower: -30, elapsed: 1)
+    try check(feedback.level == 0.5)
+    for second in 2...6 {
+        feedback.sample(averagePower: -160, elapsed: Double(second))
+        try check(feedback.level == 0 && !feedback.isQuiet)
+    }
+    feedback.sample(averagePower: -60, elapsed: 7)
+    try check(!feedback.isQuiet)
+    feedback.sample(averagePower: -90, elapsed: 8)
+    feedback.sample(averagePower: -90, elapsed: 839.9)
+    try check(!feedback.isQuiet && feedback.finalSeconds == nil)
+    feedback.sample(averagePower: .nan, elapsed: 840)
+    try check(feedback.level == 0 && feedback.finalSeconds == 60)
+    for second in 841...846 {
+        feedback.sample(averagePower: -75, elapsed: Double(second))
+        try check(feedback.isQuiet == (second == 846))
+    }
+    try check(feedback.finalSeconds == 54)
+    feedback.sample(averagePower: -20, elapsed: 846.1)
+    try check(!feedback.isQuiet && feedback.finalSeconds == 54)
+    feedback.sample(averagePower: -20, elapsed: 899.99)
+    try check(feedback.finalSeconds == 1)
+    feedback.sample(averagePower: -20, elapsed: 900)
+    try check(feedback.finalSeconds == nil)
+}
+
 @MainActor func microphoneChecks() async throws {
+    try recordingFeedbackChecks()
     let microphone = MicrophoneCoordinator.shared
     var starts = 0
     var stops = 0

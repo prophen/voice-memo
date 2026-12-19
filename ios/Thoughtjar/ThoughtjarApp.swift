@@ -52,6 +52,29 @@ private struct ThoughtJar: View {
     }
 }
 
+private struct RecordingMeter: View {
+    let recorder: Recorder
+
+    var body: some View {
+        let feedback = recorder.feedback
+        VStack(alignment: .leading, spacing: 8) {
+            ProgressView(value: feedback.level) {
+                Text("Microphone level").font(.caption)
+            }
+            .tint(JarStyle.link)
+            .accessibilityValue(feedback.level.formatted(.percent.precision(.fractionLength(0))))
+            if let seconds = feedback.finalSeconds {
+                Label("Auto-save in \(seconds / 60):\(seconds % 60, specifier: "%02d")", systemImage: "timer")
+                    .monospacedDigit()
+            }
+            if feedback.isQuiet {
+                Label("Very little sound. Move closer to the microphone or check that it isn’t muted.", systemImage: "exclamationmark.triangle")
+            }
+        }
+        .font(.subheadline)
+    }
+}
+
 private enum AppAppearance: String, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
@@ -247,6 +270,7 @@ struct ContentView: View {
                     Label(recorder.activeMicrophone ?? "Checking input…", systemImage: "mic.fill")
                         .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted)
                         .accessibilityLabel("Microphone: \(recorder.activeMicrophone ?? "Checking input")")
+                    RecordingMeter(recorder: recorder)
                 }
             }
             if control.enabled {
