@@ -324,10 +324,21 @@ import ThoughtjarCore
     let audio = Data("retained audio".utf8)
     try audio.write(to: store.audioURL(item.id))
     let api = Transport(); api.interruptUpload = true
+    let sync = RecordingSync(store: store, api: api)
+    #if DEBUG
+    var stages: [DebugUploadDiagnostics.Stage] = []
+    var diagnostics = DebugUploadDiagnostics()
+    sync.uploadStage = { stages.append($0); diagnostics.enter($0) }
+    sync.syncFinished = { diagnostics.finish(error: $0) }
+    #endif
     do {
-        try await RecordingSync(store: store, api: api).sync(item, ownerID: item.ownerID, server: item.server)
+        try await sync.sync(item, ownerID: item.ownerID, server: item.server)
         throw CheckFailure("Expected interrupted upload")
     } catch is URLError { }
+    #if DEBUG
+    try check(stages == [.lookup, .preparing, .signing, .uploading])
+    try check(diagnostics.bytes == nil && diagnostics.outcome?.contains("before reaching the pause") == true)
+    #endif
     let reopened = try RecordingStore(root: root)
     let saved = try require(reopened.recordings(ownerID: item.ownerID, server: item.server).first)
     try check(saved.phase == .pending && api.confirmations == 0)
@@ -640,6 +651,30 @@ func signInEmailChecks() throws {
     try check(validatedSignInEmail("x" + limit) == nil)
 }
 #if DEBUG
+private func debugUploadDiagnosticsChecks() throws {
+    var test = DebugUploadDiagnostics()
+    test.enter(.signing)
+    test.finish(error: APIError(status: 503, message: "private server detail"))
+    try check(test.stage == .signing && test.bytes == nil)
+    try check(test.outcome?.contains("HTTP 503") == true && test.outcome?.contains("private") == false)
+
+    test = DebugUploadDiagnostics()
+    test.enter(.uploading)
+    test.report(.init(sent: 0, expected: -1), didPause: false)
+    try check(!test.paused && test.bytes?.description.contains("unknown total") == true)
+    test.report(.init(sent: 7, expected: 100), didPause: true)
+    test.report(.init(sent: 12, expected: 100), didPause: false)
+    try check(test.paused && test.bytes?.sent == 12)
+    test.resume()
+    try check(!test.paused)
+    test.report(.init(sent: 25, expected: 100), didPause: false)
+    test.finish(error: URLError(.networkConnectionLost))
+    test.report(.init(sent: 100, expected: 100), didPause: false)
+    try check(test.bytes == DebugUploadBytes(sent: 25, expected: 100))
+    try check(test.pauseBytes == DebugUploadBytes(sent: 7, expected: 100))
+    try check(test.stage == .uploading && test.outcome?.contains("after reaching the pause") == true)
+}
+
 @MainActor private func debugUploadBodyChecks() throws {
     for size in [3, 49_153, 600_001] {
         let audio = Data((0..<size).map { UInt8(truncatingIfNeeded: $0) })
@@ -665,7 +700,7 @@ func signInEmailChecks() throws {
         try drain(to: prefix)
         try check(!body.observe(sent: 0))
         try check(!body.observe(sent: Int64(size)))
-        try check(body.observe(sent: Int64(prefix)))
+        try check(body.observe(sent: Int64(max(1, prefix / 2))))
         try check(!body.observe(sent: Int64(prefix)))
         RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         try check(!body.input.hasBytesAvailable && !body.finishedWriting)
@@ -716,8 +751,15 @@ func signInEmailChecks() throws {
             if CommandLine.arguments.dropFirst() == ["--signup"] { return }
         }
         #if DEBUG
-        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--upload"] {
+        let midUpload = CommandLine.arguments.dropFirst() == ["--mid-upload"]
+        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--upload"] || midUpload {
+            try debugUploadDiagnosticsChecks()
             try debugUploadBodyChecks()
+            if midUpload {
+                try await interruptedUploadRetainsAudioAndRetriesSameMemo()
+                print("Passed Debug mid-upload diagnostics, stream and interrupted retry checks.")
+                return
+            }
             if CommandLine.arguments.dropFirst() == ["--upload"] {
                 try await interruptedUploadRetainsAudioAndRetriesSameMemo()
                 try await pauseBeforeConfirmationPreservesRetry()

@@ -78,12 +78,27 @@ public struct DebugSyncPause: Error { public init() {} }
 @MainActor public final class RecordingSync {
     #if DEBUG
     public var beforeConfirmation: (() throws -> Void)?
+    public var uploadStage: ((DebugUploadDiagnostics.Stage) -> Void)?
+    public var syncFinished: ((Error?) -> Void)?
     #endif
     private let store: RecordingStore
     private let api: any MemoTransport
     private var active = Set<UUID>()
     public init(store: RecordingStore, api: any MemoTransport) { self.store = store; self.api = api }
     public func sync(_ recording: LocalRecording, ownerID: String, server: String) async throws {
+        do {
+            try await performSync(recording, ownerID: ownerID, server: server)
+            #if DEBUG
+            syncFinished?(nil)
+            #endif
+        } catch {
+            #if DEBUG
+            syncFinished?(error)
+            #endif
+            throw error
+        }
+    }
+    private func performSync(_ recording: LocalRecording, ownerID: String, server: String) async throws {
         guard recording.ownerID == ownerID, recording.server == server else {
             throw APIError(status: 403, message: "Sign in to the account that recorded this memo.")
         }
@@ -94,23 +109,39 @@ public struct DebugSyncPause: Error { public init() {} }
         var item = recording
         // Reconcile before retrying: the previous confirmation response may have been lost.
         var remote: Memo?
+        #if DEBUG
+        uploadStage?(.lookup)
+        #endif
         do { remote = try await api.memo(id: item.id) }
         catch let error as APIError where error.status == 404 { remote = nil }
         if remote?.status == "ready" {
             item.phase = .synced; try store.save(item); return
         }
         if remote == nil || (remote?.status == "uploading" && item.phase != .uploaded) {
+            #if DEBUG
+            uploadStage?(.preparing)
+            #endif
             let file = store.audioURL(item)
             let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
             guard size > 0, size <= AudioImport.maxBytes, (1...AudioImport.maxDurationMs).contains(item.durationMs) else {
                 throw APIError(status: 400, message: "Recording must contain audio and be no longer than 15 minutes or 15 MB.")
             }
+            #if DEBUG
+            uploadStage?(.signing)
+            #endif
             let upload = try await api.presign(item, size: size)
+            #if DEBUG
+            uploadStage?(.uploading)
+            #endif
             try await api.upload(file: file, format: item.format, to: upload.url)
+            #if DEBUG
+            uploadStage?(.saving)
+            #endif
             item.phase = .uploaded; try store.save(item)
         }
         #if DEBUG
         try beforeConfirmation?()
+        uploadStage?(.confirming)
         #endif
         let confirmed = try await api.confirm(id: item.id)
         if confirmed.status == "ready" { item.phase = .synced; try store.save(item) }

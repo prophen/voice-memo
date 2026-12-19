@@ -28,7 +28,7 @@ import Foundation
     private(set) var authorizationID = UUID()
     #if DEBUG
     public var pauseNextUpload = false
-    public var uploadPauseChanged: ((URLSessionTask?, Int64, Int64) -> Void)?
+    public var uploadProgress: ((DebugUploadBytes, URLSessionTask?) -> Void)?
     private var debugBody: DebugUploadBody?
     public func resumeDebugUpload() { debugBody?.resume() }
     #endif
@@ -198,18 +198,18 @@ import Foundation
             defer {
                 debugBody?.close()
                 debugBody = nil
-                uploadPauseChanged?(nil, 0, 0)
             }
             let audio = try Data(contentsOf: file, options: .mappedIfSafe)
             let body = try DebugUploadBody(audio: audio)
             debugBody = body
             request.setValue(String(audio.count), forHTTPHeaderField: "Content-Length")
             request.httpBodyStream = body.input
-            let progress = DebugUploadProgress { [weak self, weak body] task, sent in
-                guard let self, let body, self.debugBody === body, task.state == .running,
-                      body.observe(sent: sent) else { return }
-                self.uploadPauseChanged?(task, sent, Int64(audio.count))
+            let progress = DebugUploadProgress { [weak self, weak body] task, bytes in
+                guard let self, let body, self.debugBody === body else { return }
+                let paused = task.state == .running && body.observe(sent: bytes.sent)
+                self.uploadProgress?(bytes, paused ? task : nil)
             }
+            defer { if let last = progress.snapshot { uploadProgress?(last, nil) } }
             let (data, response) = try await session.data(for: request, delegate: progress)
             guard body.finishedWriting else {
                 throw APIError(status: 0, message: "The test upload ended before all bytes were supplied. Interruption not verified.")

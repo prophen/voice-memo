@@ -48,18 +48,31 @@ import ThoughtjarCore
     private var syncRequested = false
     #if DEBUG
     var pauseNextUpload = false {
-        didSet { api?.pauseNextUpload = pauseNextUpload }
+        didSet {
+            api?.pauseNextUpload = pauseNextUpload
+            if pauseNextUpload { uploadTest = DebugUploadDiagnostics() }
+        }
     }
-    private(set) var uploadPauseProgress: String?
+    private(set) var uploadTest = DebugUploadDiagnostics()
     private var pausedUploadTask: URLSessionTask?
     func resumeUpload() {
-        pausedUploadTask = nil; uploadPauseProgress = nil
+        pausedUploadTask = nil; uploadTest.resume()
+        #if targetEnvironment(simulator) && !LOCAL_PIP
+        if Self.simulatingUpload {
+            uploadTest.report(.init(sent: 25, expected: 100), didPause: false)
+            finishSimulatedUpload(.networkConnectionLost)
+            return
+        }
+        #endif
         api?.resumeDebugUpload()
     }
     func cancelPausedUpload() {
         let task = pausedUploadTask
-        pausedUploadTask = nil; uploadPauseProgress = nil
+        pausedUploadTask = nil; uploadTest.resume()
         task?.cancel()
+        #if targetEnvironment(simulator) && !LOCAL_PIP
+        if Self.simulatingUpload { finishSimulatedUpload(.cancelled) }
+        #endif
     }
     var pauseNextSync = false
     private(set) var syncPaused = false
@@ -74,6 +87,23 @@ import ThoughtjarCore
     private var syncer: RecordingSync?
     var server: String { api?.baseURL.absoluteString ?? "" }
     #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
+    static let simulatingUpload = ProcessInfo.processInfo.arguments.contains("-simulateUploadPause")
+
+    func simulateUpload(partial: Bool) {
+        guard Self.simulatingUpload, pauseNextUpload, !uploadTest.paused else { return }
+        uploadTest.enter(.uploading)
+        if partial {
+            uploadTest.report(.init(sent: 7, expected: 100), didPause: true)
+        } else {
+            finishSimulatedUpload(.notConnectedToInternet)
+        }
+    }
+
+    private func finishSimulatedUpload(_ code: URLError.Code) {
+        uploadTest.finish(error: URLError(code))
+        pauseNextUpload = false
+    }
+
     init(offlineAPI: APIClient, account: Account) {
         api = offlineAPI
         store = nil; recorder = nil
@@ -82,6 +112,11 @@ import ThoughtjarCore
     #endif
     init() {
         #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
+        if Self.simulatingUpload {
+            api = nil; store = nil; recorder = nil
+            pauseNextUpload = true
+            return
+        }
         if OfflineAudioExport.enabled {
             api = OfflineAudioExport.makeClient()
             store = nil; recorder = nil
@@ -110,11 +145,21 @@ import ThoughtjarCore
             api = nil; store = nil; recorder = nil; message = error.localizedDescription
         }
         #if DEBUG
-        api?.uploadPauseChanged = { [weak self] task, sent, total in
+        syncer?.uploadStage = { [weak self] stage in
+            guard let self, self.pauseNextUpload else { return }
+            if stage == .lookup { self.uploadTest = DebugUploadDiagnostics() }
+            self.uploadTest.enter(stage)
+        }
+        api?.uploadProgress = { [weak self] bytes, task in
             guard let self else { task?.cancel(); return }
-            self.pauseNextUpload = false
-            self.pausedUploadTask = task
-            self.uploadPauseProgress = task == nil ? nil : "Paused during upload. URLSession reports: \(sent) of \(total) bytes sent."
+            if let task { self.pausedUploadTask = task }
+            self.uploadTest.report(bytes, didPause: task != nil)
+        }
+        syncer?.syncFinished = { [weak self] error in
+            guard let self, self.pauseNextUpload else { return }
+            self.pausedUploadTask = nil
+            self.uploadTest.finish(error: error)
+            if error != nil || self.api?.pauseNextUpload == false { self.pauseNextUpload = false }
         }
         syncer?.beforeConfirmation = { [weak self] in
             guard let self, self.pauseNextSync else { return }
@@ -175,6 +220,7 @@ import ThoughtjarCore
         #endif
         #if DEBUG
         syncPaused = false; pauseNextSync = false; pauseNextUpload = false
+        uploadTest = DebugUploadDiagnostics()
         #endif
         recordingProgress = RecordingProgress()
         api?.token = nil; account = nil; recordings = []; message = nil; refreshWarning = nil
