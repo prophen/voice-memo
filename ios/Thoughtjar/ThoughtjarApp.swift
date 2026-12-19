@@ -133,8 +133,9 @@ struct ContentView: View {
     @AppStorage("thoughtjar.appearance") private var appearance = AppAppearance.system
     @State private var email = ""
     @State private var password = ""
-    private enum SignInField { case email, password }
-    @FocusState private var focusedField: SignInField?
+    @State private var showPassword = false
+    @FocusState private var emailFocused: Bool
+    @State private var passwordFocused = false
     @State private var signInError = ""
     @State private var showingSignInError = false
     @State private var signedOutForm: SignedOutForm?
@@ -213,7 +214,7 @@ struct ContentView: View {
                     email = form.email
                     password = ""
                     signedOutForm = nil
-                    focusedField = .password
+                    passwordFocused = true
                 }
             }
             .onChange(of: model.account?.id) { showSample = false }
@@ -240,9 +241,15 @@ struct ContentView: View {
         !model.busy && !model.isSyncing && model.api != nil && !email.isEmpty && !password.isEmpty
     }
 
+    private func dismissSignInKeyboard() {
+        emailFocused = false
+        passwordFocused = false
+    }
+
     private func submitSignIn() {
         guard canSignIn else { return }
-        focusedField = nil
+        showPassword = false
+        dismissSignInKeyboard()
         guard let address = validatedSignInEmail(email) else {
             signInError = "Enter a valid email address, like you@example.com."
             showingSignInError = true
@@ -267,18 +274,48 @@ struct ContentView: View {
 
     private func openForm(_ entry: SignedOutForm.Entry) {
         guard let api = model.api, !accountLocked, model.account == nil else { return }
-        focusedField = nil
+        showPassword = false
+        dismissSignInKeyboard()
         password = ""
         signedOutForm = SignedOutForm(api: api, email: email, entry: entry)
     }
 
     private var sampleButton: some View {
         Button {
-            focusedField = nil
+            showPassword = false
+            dismissSignInKeyboard()
             showSample = true
         } label: {
             Label("Explore a sample memo", systemImage: "waveform").frame(minHeight: 44)
         }.disabled(accountLocked)
+    }
+
+    private var passwordField: some View {
+        HStack(spacing: 4) {
+            SignInPasswordField(
+                text: $password,
+                visible: showPassword,
+                focused: $passwordFocused,
+                submit: submitSignIn
+            )
+            .privacySensitive()
+            .padding(.vertical, 14)
+
+            Button {
+                showPassword.toggle()
+            } label: {
+                Image(systemName: showPassword ? "eye.slash" : "eye")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(showPassword ? "Hide password" : "Show password")
+        }
+        .padding(.leading, 14).padding(.trailing, 4)
+        .background(JarStyle.page, in: RoundedRectangle(cornerRadius: 8))
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { showPassword = false }
+        }
+        .onDisappear { showPassword = false }
     }
 
     private var signIn: some View {
@@ -291,16 +328,12 @@ struct ContentView: View {
                     TextField("you@example.com", text: $email)
                         .textContentType(.username).keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .focused($focusedField, equals: .email)
+                        .focused($emailFocused)
                         .submitLabel(.next)
-                        .onSubmit { focusedField = .password }
+                        .onSubmit { passwordFocused = true }
                         .padding(14).background(JarStyle.page, in: RoundedRectangle(cornerRadius: 8))
                     Text("Password").font(.subheadline.weight(.semibold))
-                    SecureField("Password", text: $password).textContentType(.password)
-                        .focused($focusedField, equals: .password)
-                        .submitLabel(.go)
-                        .onSubmit(submitSignIn)
-                        .padding(14).background(JarStyle.page, in: RoundedRectangle(cornerRadius: 8))
+                    passwordField
                 }.disabled(model.busy)
                 Button(action: submitSignIn) {
                     Text("Sign in").font(.headline).foregroundStyle(JarStyle.page).frame(maxWidth: .infinity).padding(.vertical, 10)
@@ -319,7 +352,7 @@ struct ContentView: View {
         }
         .alert("Couldn’t sign in", isPresented: $showingSignInError) {
             Button("OK") {
-                if validatedSignInEmail(email) == nil { focusedField = .email }
+                if validatedSignInEmail(email) == nil { emailFocused = true }
             }
         } message: {
             Text(signInError)
@@ -893,12 +926,7 @@ struct MemoView: View {
         .toolbarBackground(JarStyle.page, for: .navigationBar)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            await refresh()
-            while !Task.isCancelled && memo.isUnfinished && model.account != nil {
-                do { try await Task.sleep(for: .seconds(4)) } catch { return }
-                guard !Task.isCancelled else { return }
-                await refresh()
-            }
+            await pollMemoDetail(ownerID: { model.account?.id }, current: { memo }, refresh: refresh)
         }
         .refreshable { await refresh() }
         .onDisappear { refreshID = UUID(); model.playback.stop() }
@@ -918,7 +946,7 @@ struct MemoView: View {
             if let savedID = api.draftGeneration.reconcile(updated) { selectedDraftID = savedID }
             memo = updated; error = nil
         } catch {
-            guard !Task.isCancelled, refreshID == requestID else { return }
+            guard !Task.isCancelled, model.account?.id == owner, refreshID == requestID else { return }
             model.handleAuthorization(error); self.error = error.localizedDescription
         }
     }

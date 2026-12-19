@@ -628,6 +628,11 @@ func signInEmailChecks() throws {
             print("Passed uploaded memo discard recovery after process exit.")
         }
         #endif
+        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--memo-polling"] {
+            try await memoPollingChecks()
+            print("Passed automatic memo completion and polling stop checks.")
+            if CommandLine.arguments.dropFirst() == ["--memo-polling"] { return }
+        }
         if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--export"] {
             try await originalAudioChecks()
             if CommandLine.arguments.dropFirst() == ["--export"] {

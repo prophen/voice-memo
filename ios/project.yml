@@ -55,6 +55,24 @@ targets:
         UIBackgroundModes: [audio]
         ITSAppUsesNonExemptEncryption: false
         ThoughtjarServerURL: https://thoughtjar.app
+  SignInTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [SignInTests]
+    dependencies:
+      - target: Thoughtjar
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.ios.signin-tests
+      GENERATE_INFOPLIST_FILE: YES
+  SignInUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [SignInUITests]
+    dependencies:
+      - target: Thoughtjar
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.ios.signin-ui-tests
+      GENERATE_INFOPLIST_FILE: YES
 schemes:
   Thoughtjar:
     build:
@@ -62,3 +80,6 @@ schemes:
         Thoughtjar: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets: [SignInTests, SignInUITests]
