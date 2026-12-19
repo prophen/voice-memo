@@ -83,7 +83,9 @@ export async function serveMobile(request: Request) {
       return json(await caller.auth.logout());
     if (path === "/live" && request.method === "POST") {
       const user = await caller.auth.me();
-      const input = liveInput.strict().parse(await body(request, liveBodyLimit));
+      const input = liveInput
+        .strict()
+        .parse(await body(request, liveBodyLimit));
       return json(await createLiveSession(user.id, input, request.signal), 201);
     }
     if (path === "/memos" && request.method === "GET") {
@@ -123,11 +125,14 @@ export async function serveMobile(request: Request) {
         ),
       );
     }
-    const memo = /^\/memos\/([^/]+)(\/confirm|\/audio|\/discard)?$/.exec(path);
+    const memo =
+      /^\/memos\/([^/]+)(\/confirm|\/audio|\/discard|\/delete)?$/.exec(path);
     if (memo) {
       const id = z.string().uuid().parse(memo[1]);
       if (!memo[2] && request.method === "GET")
         return json(await caller.memos.byId({ id }));
+      if (memo[2] === "/delete" && request.method === "POST")
+        return json(await caller.memos.delete({ id }));
       if (memo[2] === "/discard" && request.method === "POST")
         return json(await caller.memos.discardUpload({ id }));
       if (memo[2] === "/confirm" && request.method === "POST")

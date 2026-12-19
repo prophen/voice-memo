@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   speech: vi.fn(),
+  deleteObject: vi.fn(),
   query: vi.fn(),
   auth: vi.fn(),
   session: vi.fn(),
@@ -14,6 +15,10 @@ vi.mock("~/server/openai", () => ({
     chat: { completions: { create: mocks.complete } },
   }),
 }));
+vi.mock("~/server/harakumo", () => ({
+  getHarakumo: () => ({ storage: { deleteObject: mocks.deleteObject } }),
+}));
+vi.mock("~/lib/config", () => ({ resourceId: () => 1 }));
 vi.mock("~/server/db", () => ({ query: mocks.query }));
 vi.mock("~/server/services/auth", () => ({ authAction: mocks.auth }));
 vi.mock("~/lib/session", () => ({
@@ -126,6 +131,54 @@ it("revokes the native token on logout", async () => {
     token: "valid.test.token",
     everywhere: true,
   });
+});
+
+it("retries audio cleanup only for the deleted memo and bearer owner", async () => {
+  const id = crypto.randomUUID();
+  const path = `/memos/${id}/delete`;
+  const row = { audio_key: "synthetic.m4a" };
+  mocks.query
+    .mockResolvedValueOnce([row])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([row]);
+  mocks.deleteObject.mockRejectedValueOnce(new Error("offline"));
+  const send = () => serveMobile(request(path, "POST", { ownerId: "bob" }));
+  expect((await send()).status).toBe(502);
+  const retry = await send();
+  expect(retry.status).toBe(200);
+  expect(await retry.json()).toEqual({ ok: true });
+  expect(mocks.query).toHaveBeenCalledWith(
+    expect.stringContaining(
+      "DELETE FROM memos WHERE id = ? AND owner_id = ? RETURNING",
+    ),
+    [id, "alice"],
+  );
+  expect(mocks.query).toHaveBeenCalledWith(
+    expect.stringContaining("SELECT audio_key FROM cancelled_user_uploads"),
+    [id, "alice", id],
+  );
+  expect(mocks.deleteObject).toHaveBeenCalledTimes(2);
+  expect(mocks.deleteObject).toHaveBeenLastCalledWith(1, row.audio_key);
+});
+
+it("never deletes on read, browser, invalid or unauthenticated requests", async () => {
+  const path = `/memos/${crypto.randomUUID()}/delete`;
+  expect((await serveMobile(request(path))).status).toBe(404);
+  expect(
+    (await serveMobile(request("/memos/invalid/delete", "POST"))).status,
+  ).toBe(400);
+  expect(
+    (
+      await serveMobile(
+        request(path, "POST", undefined, { origin: "https://example.com" }),
+      )
+    ).status,
+  ).toBe(403);
+  mocks.session.mockResolvedValueOnce(null);
+  expect((await serveMobile(request(path, "POST"))).status).toBe(401);
+  expect(mocks.query).not.toHaveBeenCalled();
+  expect((await serveMobile(request(path, "POST"))).status).toBe(404);
+  expect(mocks.deleteObject).not.toHaveBeenCalled();
 });
 
 it("discards unfinished native uploads through owner-scoped cancellation markers", async () => {
