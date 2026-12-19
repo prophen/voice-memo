@@ -40,7 +40,7 @@ Each issue includes scope, source references, acceptance criteria and validation
 | Turn into to-do list, X post, blog outline; saved draft selection/copy/delete | Partial | Phase 5: select, copy and confirm deletion of a saved draft in memo detail; generation pending |
 | Suggested calendar reminder, editable title/date, .ics export | Missing | Phase 5 |
 | Create/copy/open/revoke public memo link | Missing | Phase 5; shared content remains summary/quote/transcript, never original audio or drafts |
-| Email transcript with optional summary | Missing | Phase 5; explicit send action and duplicate-send protection |
+| Email transcript with optional summary | Implemented | Explicit Send and same-request retry; requires updated Worker |
 | Permanent memo/audio/draft/public-link deletion | Missing | Phase 5; reconcile retained local audio so deleted memos cannot be reuploaded |
 | Sign-in, sign-out everywhere, account email | Implemented | Preserve |
 | Signup, verification/resend, password reset/code, password visibility | Web link only | Phase 7: native forms with same backend rules |

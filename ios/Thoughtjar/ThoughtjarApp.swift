@@ -537,6 +537,11 @@ struct MemoView: View {
                             Text("Transcript").font(JarStyle.heading(17, relativeTo: .headline)).foregroundStyle(JarStyle.ink)
                                 .frame(minHeight: 44)
                         }.jarCard()
+                        if !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                           let id = UUID(uuidString: memo.id), let owner = model.account?.id {
+                            TranscriptEmailView(memoID: id, owner: owner, hasSummary: memo.summary?.isEmpty == false, model: model)
+                                .id(id).disabled(working)
+                        }
                     }
                 }.padding(16).frame(maxWidth: 720).frame(maxWidth: .infinity)
             }
