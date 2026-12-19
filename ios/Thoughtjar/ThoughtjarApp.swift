@@ -475,12 +475,10 @@ struct ContentView: View {
 
 private struct LibraryFilters: View {
     let model: AppModel
-    @State private var search = ""
-    @State private var weekOnly = false
-    @State private var date = Date()
+    @State private var draft = MemoFilterDraft()
     @FocusState private var focused: Bool
 
-    private var filter: MemoFilter { MemoFilter(search: search, weekContaining: weekOnly ? date : nil) }
+    private var filter: MemoFilter { draft.filter }
     private var tooLong: Bool { filter.search.utf16.count > 200 }
 
     private var shelf: some View {
@@ -492,9 +490,7 @@ private struct LibraryFilters: View {
                     let label = jar.id == current ? "This week" : jar.id.formatted(date: .abbreviated, time: .omitted)
                     let unfinished = jar.unfinishedCount
                     Button {
-                        date = jar.id
-                        weekOnly = !selected
-                        apply(MemoFilter(search: model.library.filter.search, weekContaining: selected ? nil : jar.id))
+                        apply(draft.toggleJar(jar.id, applied: model.library.filter))
                     } label: {
                         VStack(spacing: 4) {
                             ThoughtJar(jar: jar).frame(width: 54, height: 71)
@@ -522,24 +518,22 @@ private struct LibraryFilters: View {
             if model.library.timelineFailed {
                 Text("Weekly jars couldn’t refresh. Pull down to retry.").font(.caption).foregroundStyle(JarStyle.muted)
             }
-            TextField("Search memos", text: $search)
+            TextField("Search memos", text: $draft.search)
                 .textFieldStyle(.roundedBorder).submitLabel(.search).focused($focused)
                 .onSubmit { if !tooLong { apply(filter) } }
             if tooLong { Text("Shorten your search to 200 characters.").font(.caption) }
-            Toggle("Filter by week", isOn: $weekOnly)
+            Toggle("Filter by week", isOn: $draft.weekOnly)
             if let week = filter.week {
-                DatePicker("Choose a day", selection: $date, displayedComponents: .date)
+                DatePicker("Choose a day", selection: $draft.date, displayedComponents: .date)
                 Text("Week of \(week.start.formatted(date: .complete, time: .omitted))")
                     .font(.subheadline).foregroundStyle(JarStyle.muted)
             }
             HStack {
                 Button("Apply filters") { apply(filter) }.disabled(tooLong)
                 Spacer()
-                if model.library.filter.active || !search.isEmpty || weekOnly {
+                if model.library.filter.active || !draft.search.isEmpty || draft.weekOnly {
                     Button("Clear filters") {
-                        search = ""
-                        weekOnly = false
-                        date = Date()
+                        draft = MemoFilterDraft()
                         apply(MemoFilter())
                     }
                 }
@@ -550,9 +544,7 @@ private struct LibraryFilters: View {
         }.jarCard()
         .disabled(model.audioBlocked || model.isSyncing)
         .onAppear {
-            search = model.library.filter.search
-            weekOnly = model.library.filter.week != nil
-            date = model.library.filter.week?.start ?? Date()
+            draft = MemoFilterDraft(model.library.filter)
         }
     }
 

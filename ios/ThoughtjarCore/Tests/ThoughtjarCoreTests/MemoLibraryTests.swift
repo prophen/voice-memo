@@ -59,6 +59,7 @@ private func libraryPage(_ ids: Range<Int>, more: Bool) throws -> MemoPage {
     let sunday = try require(memoDate("2026-03-09T06:59:59Z"))
     let combined = MemoFilter(search: " C++ & 100% #é  ", weekContaining: sunday, timeZone: zone)
     let spring = try require(combined.week)
+    try jarSearchChecks(week: spring, zone: zone)
     try check(spring.duration == 167 * 3600)
     let monday = MemoFilter(weekContaining: spring.end, timeZone: zone)
     try check(monday.week?.start == spring.end)
@@ -151,6 +152,20 @@ private func libraryPage(_ ids: Range<Int>, more: Bool) throws -> MemoPage {
     try check(library.memos.map(\.id) == ["match"])
     library.reset()
     try check(library.deletedIDs.isEmpty)
+}
+
+private func jarSearchChecks(week: DateInterval, zone: TimeZone) throws {
+    let applied = MemoFilter(search: "notes")
+    var draft = MemoFilterDraft(applied)
+    draft.search = "unsent edits"
+    let selected = draft.toggleJar(week.start, applied: applied, timeZone: zone)
+    try check(selected.search == "notes" && selected.week == week)
+    try check(draft.search == "unsent edits" && draft.weekOnly && draft.date == week.start)
+
+    draft.search = "another draft"
+    let cleared = draft.toggleJar(week.start, applied: selected, timeZone: zone)
+    try check(cleared == applied && cleared.week == nil)
+    try check(!draft.weekOnly && draft.filter.search == "another draft")
 }
 
 @MainActor private func weeklyJarChecks(api: APIClient, zone: TimeZone, spring: DateInterval, fall: DateInterval) async throws {

@@ -30,6 +30,26 @@ public struct MemoFilter: Equatable, Sendable {
     }
 }
 
+public struct MemoFilterDraft {
+    public var search: String
+    public var weekOnly: Bool
+    public var date: Date
+
+    public init(_ applied: MemoFilter = MemoFilter()) {
+        search = applied.search
+        weekOnly = applied.week != nil
+        date = applied.week?.start ?? Date()
+    }
+
+    public var filter: MemoFilter { MemoFilter(search: search, weekContaining: weekOnly ? date : nil) }
+
+    public mutating func toggleJar(_ start: Date, applied: MemoFilter, timeZone: TimeZone = .current) -> MemoFilter {
+        date = start
+        weekOnly = applied.week?.start != start
+        return MemoFilter(search: applied.search, weekContaining: weekOnly ? start : nil, timeZone: timeZone)
+    }
+}
+
 public func memoDate(_ timestamp: String) -> Date? {
     (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(timestamp))
         ?? (try? Date.ISO8601FormatStyle().parse(timestamp))

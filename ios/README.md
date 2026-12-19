@@ -183,7 +183,8 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
   and on macOS `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --library`.
   The synthetic transport pins Los Angeles midnight to March 9 and November 2,
   2026: Sunday belongs to the previous jar (167/169-hour weeks), Monday
-  to the current one. Checks include ID coordinates, brightness, rings,
+  to the current one. Checks cover selecting and clearing a week with
+  unsent search edits, ID coordinates, brightness, unfinished flags,
   stale responses, deletion, offline retention and account reset. No login,
   live service, audio hardware or Simulator needed. These checks don't verify
   SwiftUI layout, VoiceOver, touch selection or on-device refresh.
