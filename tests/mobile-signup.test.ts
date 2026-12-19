@@ -13,7 +13,12 @@ vi.mock("~/lib/session", () => ({ getSession: fake.session }));
 const email = "person@example.invalid";
 const password = " synthetic password ";
 const code = "012345";
+const resetRoutes = [
+  { action: "forgot-password", input: { email } },
+  { action: "reset-password", input: { email, code, password } },
+];
 const routes = [
+  ...resetRoutes,
   { action: "signup", input: { email, password } },
   { action: "verify-email", input: { email, code } },
   { action: "send-verification", input: { email } },
@@ -69,6 +74,14 @@ it.each([
   ["verify-email", { email, code: 123456 }],
   ["verify-email", { email, code: "12345" }],
   ["verify-email", { email, code: "12345a" }],
+  ["forgot-password", { email: "bad" }],
+  ["forgot-password", { email, password }],
+  ["reset-password", { email, code, password: "short" }],
+  ["reset-password", { email, code, password: "x".repeat(257) }],
+  ["reset-password", { email, password, code: 123456 }],
+  ["reset-password", { email, password, code: "12345a" }],
+  ["reset-password", { email, password, code: "12345" }],
+  ["reset-password", { email, password, code, action: "login" }],
   ["send-verification", { email: "bad" }],
   ["send-verification", { email, password }],
 ] as const)(
@@ -79,30 +92,31 @@ it.each([
   },
 );
 
-it("requires native JSON POSTs without query parameters", async () => {
-  const input = { email };
-  const path = "send-verification";
-  expect(
-    (await submit(path, input, { origin: "https://example.invalid" })).status,
-  ).toBe(403);
-  expect(
-    (await submit(path, input, { "sec-fetch-site": "same-origin" })).status,
-  ).toBe(403);
-  expect(
-    (await submit(path, input, { "content-type": "application/jsonp" })).status,
-  ).toBe(400);
-  expect((await submit(path + "?extra=1", input)).status).toBe(400);
-  expect(
-    (
-      await GET(
-        new Request("https://example.invalid/api/mobile/v1/send-verification"),
-      )
-    ).status,
-  ).toBe(405);
-  expect(fake.auth).not.toHaveBeenCalled();
-});
+it.each(routes)(
+  "requires native JSON POSTs without query parameters for $action",
+  async ({ action: path, input }) => {
+    expect(
+      (await submit(path, input, { origin: "https://example.invalid" })).status,
+    ).toBe(403);
+    expect(
+      (await submit(path, input, { "sec-fetch-site": "same-origin" })).status,
+    ).toBe(403);
+    expect(
+      (await submit(path, input, { "content-type": "application/jsonp" }))
+        .status,
+    ).toBe(400);
+    expect((await submit(path + "?extra=1", input)).status).toBe(400);
+    expect(
+      (await GET(new Request(`https://example.invalid/api/mobile/v1/${path}`)))
+        .status,
+    ).toBe(405);
+    expect(fake.auth).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
+  ["forgot-password", { email }, "BAD_REQUEST"],
+  ["forgot-password", { email }, "NOT_FOUND"],
   ["signup", { email, password }, "BAD_REQUEST"],
   ["signup", { email, password }, "CONFLICT"],
   ["send-verification", { email }, "NOT_FOUND"],
@@ -115,6 +129,22 @@ it.each([
     const response = await submit(action, input);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
+  },
+);
+
+it.each(["BAD_REQUEST", "NOT_FOUND", "CONFLICT"] as const)(
+  "rejects invalid or expired resets without revealing account state (%s)",
+  async (reason) => {
+    fake.auth.mockRejectedValueOnce(
+      new TRPCError({ code: reason, message: email + password + code }),
+    );
+    const response = await submit("reset-password", { email, password, code });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: "Check your reset code or request a new one.",
+    });
+    expect(fake.auth).toHaveBeenCalledTimes(1);
+    expect(fake.session).not.toHaveBeenCalled();
   },
 );
 
@@ -145,26 +175,38 @@ it.each(routes)(
   },
 );
 
-it("does not turn outages into signup success or echo sensitive details", async () => {
-  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-  fake.auth.mockRejectedValueOnce(
-    new TRPCError({ code: "BAD_GATEWAY", message: password }),
-  );
-  const response = await submit("signup", { email, password });
-  expect(response.status).toBe(502);
-  expect(await response.text()).not.toContain(password);
-  expect(logged).not.toHaveBeenCalled();
-});
+it.each(routes)(
+  "does not turn outages into $action success or echo sensitive details",
+  async ({ action, input }) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    fake.auth.mockRejectedValueOnce(
+      new TRPCError({ code: "BAD_GATEWAY", message: password }),
+    );
+    const response = await submit(action, input);
+    expect(response.status).toBe(502);
+    expect(await response.text()).not.toContain(password);
+    expect(logged).not.toHaveBeenCalled();
+  },
+);
 
-it("still requires a verified login after verification", async () => {
-  await submit("verify-email", { email, code });
-  const user = { id: "test", email, verified: true };
-  fake.session
-    .mockResolvedValueOnce({ ...user, verified: false })
-    .mockResolvedValueOnce(user);
-  const denied = await submit("login", { email, password });
-  expect(denied.status).toBe(403);
-  expect(await denied.text()).not.toContain("synthetic.test.token");
-  const allowed = await submit("login", { email, password });
-  expect(await allowed.json()).toEqual({ token: "synthetic.test.token", user });
-});
+it.each([
+  { action: "verify-email", input: { email, code } },
+  { action: "reset-password", input: { email, code, password } },
+])(
+  "still requires a verified login after $action",
+  async ({ action, input }) => {
+    await submit(action, input);
+    const user = { id: "test", email, verified: true };
+    fake.session
+      .mockResolvedValueOnce({ ...user, verified: false })
+      .mockResolvedValueOnce(user);
+    const denied = await submit("login", { email, password });
+    expect(denied.status).toBe(403);
+    expect(await denied.text()).not.toContain("synthetic.test.token");
+    const allowed = await submit("login", { email, password });
+    expect(await allowed.json()).toEqual({
+      token: "synthetic.test.token",
+      user,
+    });
+  },
+);
