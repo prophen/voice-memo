@@ -511,8 +511,61 @@ func signInEmailChecks() throws {
     try check(validatedSignInEmail(limit) == limit)
     try check(validatedSignInEmail("x" + limit) == nil)
 }
+#if DEBUG
+@MainActor private func debugUploadBodyChecks() throws {
+    for size in [3, 49_153, 600_001] {
+        let audio = Data((0..<size).map { UInt8(truncatingIfNeeded: $0) })
+        let body = try DebugUploadBody(audio: audio)
+        body.input.open()
+        defer { body.close(); body.input.close() }
+        var received = Data()
+        func drain(to target: Int) throws {
+            let deadline = Date().addingTimeInterval(3)
+            var buffer = [UInt8](repeating: 0, count: 8192)
+            while received.count < target && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+                if body.input.hasBytesAvailable {
+                    let count = body.input.read(&buffer, maxLength: 8192)
+                    try check(count > 0)
+                    received.append(contentsOf: buffer.prefix(count))
+                }
+            }
+            try check(received == audio.prefix(target))
+        }
+        let prefix = min(size / 2, 256 * 1024)
+        body.resume()
+        try drain(to: prefix)
+        try check(!body.observe(sent: 0))
+        try check(!body.observe(sent: Int64(size)))
+        try check(body.observe(sent: Int64(prefix)))
+        try check(!body.observe(sent: Int64(prefix)))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        try check(!body.input.hasBytesAvailable && !body.finishedWriting)
+        body.resume()
+        body.resume()
+        try drain(to: size)
+        try check(body.finishedWriting)
+    }
+    let cancelled = try DebugUploadBody(audio: Data([1, 2]))
+    cancelled.close()
+    cancelled.resume()
+    try check(!cancelled.observe(sent: 1) && !cancelled.finishedWriting)
+}
+#endif
+
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        #if DEBUG
+        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--upload"] {
+            try debugUploadBodyChecks()
+            if CommandLine.arguments.dropFirst() == ["--upload"] {
+                try await interruptedUploadRetainsAudioAndRetriesSameMemo()
+                try await pauseBeforeConfirmationPreservesRetry()
+                print("Passed Debug upload body, interrupted retry and confirmation checks.")
+                return
+            }
+        }
+        #endif
         if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--sample"] {
             try sampleMemoChecks()
             if CommandLine.arguments.dropFirst() == ["--sample"] { return }
