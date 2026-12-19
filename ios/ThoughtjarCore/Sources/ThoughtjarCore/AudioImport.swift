@@ -87,7 +87,8 @@ public struct AudioImport: Sendable {
                 let duration = try await asset.load(.duration)
                 guard duration.seconds.isFinite, duration.seconds > 0 else { throw Failure.invalid }
                 guard duration.seconds <= 900 else { throw Failure.duration }
-                guard tracks.count == 1, tracks.first?.mediaType == .audio else { throw Failure.invalid }
+                guard tracks.filter({ $0.mediaType == .audio }).count == 1,
+                      !tracks.contains(where: { $0.mediaType == .video }) else { throw Failure.invalid }
             }
         }
 

@@ -73,6 +73,8 @@ private func silence(frames: Int, bytes: Int? = nil) -> Data {
     try check(try FileManager.default.contentsOfDirectory(atPath: storage.path).isEmpty)
 
     if let fixtures {
+        let chapters = URL(fileURLWithPath: fixtures).appendingPathComponent("chapters.m4a")
+        _ = try await AudioImport.read(chapters)
         let opus = root.appendingPathComponent("voice.opus")
         try FileManager.default.copyItem(at: URL(fileURLWithPath: fixtures).appendingPathComponent("tone.ogg"), to: opus)
         let alias = try await AudioImport.read(opus)
