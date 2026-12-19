@@ -1,6 +1,8 @@
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   speech: vi.fn(),
+  mail: vi.fn(),
   query: vi.fn(),
   auth: vi.fn(),
   session: vi.fn(),
@@ -13,6 +15,9 @@ vi.mock("~/server/openai", () => ({
     audio: { speech: { create: mocks.speech } },
     chat: { completions: { create: mocks.complete } },
   }),
+}));
+vi.mock("~/server/harakumo", () => ({
+  getHarakumo: () => ({ mail: { send: mocks.mail } }),
 }));
 vi.mock("~/server/db", () => ({ query: mocks.query }));
 vi.mock("~/server/services/auth", () => ({ authAction: mocks.auth }));
@@ -565,4 +570,86 @@ it("uses only the bearer owner's day, with empty, quota and cited digest results
     answer: "Train",
     sources: [{ id: trip.id, quote: trip.transcript }],
   });
+});
+
+const memoId = "ac8e387f-fb89-4a4e-94e0-12c53658c953";
+const emailPath = `/memos/${memoId}/email`;
+const emailInput = {
+  requestId: "534356ab-e082-45b3-959f-27da4c402ca2",
+  to: "friend@example.invalid",
+  includeSummary: true,
+};
+it("requires a valid recipient, ownership and transcript before reserving email", async () => {
+  const send = (body: unknown) => serveMobile(request(emailPath, "POST", body));
+  expect((await send({ ...emailInput, to: "bad" })).status).toBe(400);
+  expect((await send({ ...emailInput, requestId: null })).status).toBe(400);
+  expect(mocks.query).not.toHaveBeenCalled();
+  expect((await send({ ...emailInput, id: emailInput.requestId })).status).toBe(
+    404,
+  );
+  expect(mocks.query).toHaveBeenCalledWith(
+    expect.stringContaining("owner_id = ?"),
+    [memoId, user.id],
+  );
+  mocks.query.mockResolvedValueOnce([{ transcript: null }]);
+  expect((await send(emailInput)).status).toBe(412);
+  expect(mocks.query).toHaveBeenCalledTimes(2);
+  expect(mocks.mail).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  "reserves mobile email once across retries (summary: %s)",
+  async (includeSummary) => {
+    const db = new DatabaseSync(":memory:");
+    vi.stubEnv("HARAKUMO_PROJECT_ID", "96");
+    try {
+      db.exec(`
+      CREATE TABLE memos (id TEXT, owner_id TEXT, title TEXT, transcript TEXT, summary TEXT);
+      CREATE TABLE memo_emails (id TEXT PRIMARY KEY, owner_id TEXT, memo_id TEXT, created_at TEXT, status TEXT);
+    `);
+      db.prepare(
+        "INSERT INTO memos VALUES (?, ?, 'Title', 'Words', 'Overview')",
+      ).run(memoId, user.id);
+      mocks.query.mockImplementation((sql: string, values: SQLInputValue[]) =>
+        db.prepare(sql).all(...values),
+      );
+      // Simulate a lost acknowledgement after the provider accepted the message.
+      if (includeSummary)
+        mocks.mail.mockRejectedValueOnce(new Error("timeout"));
+      else mocks.mail.mockResolvedValueOnce({ message: { status: "sent" } });
+      const send = () =>
+        serveMobile(
+          request(emailPath, "POST", { ...emailInput, includeSummary }),
+        );
+      const response = await send();
+      expect(response.status).toBe(includeSummary ? 502 : 200);
+      if (!includeSummary) expect(await response.json()).toEqual({ ok: true });
+      expect((await send()).status).toBe(429);
+      expect(mocks.mail).toHaveBeenCalledTimes(1);
+      expect(mocks.mail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: emailInput.to,
+          text: includeSummary
+            ? "Title\n\nSummary\nOverview\n\nTranscript\nWords"
+            : "Title\n\nTranscript\nWords",
+        }),
+      );
+    } finally {
+      db.close();
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it("keeps public link changes separate from transcript sends", async () => {
+  const path = `/memos/${memoId}/share`;
+  for (const enabled of [true, false]) {
+    const token = enabled ? crypto.randomUUID() : null;
+    mocks.query
+      .mockResolvedValueOnce([{ status: "ready" }])
+      .mockResolvedValueOnce([{ share_token: token }]);
+    const response = await serveMobile(request(path, "POST", { enabled }));
+    expect(await response.json()).toEqual({ token });
+  }
+  expect(mocks.mail).not.toHaveBeenCalled();
 });

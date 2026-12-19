@@ -302,6 +302,9 @@ func signInEmailChecks() throws {
             print("Passed bearer audio and Pip speech checks.")
             return
         }
+        try transcriptEmailChecks()
+        print("Passed transcript email and retry checks.")
+        if CommandLine.arguments.dropFirst() == ["--email"] { return }
         try await memoSharingChecks()
         print("Passed public memo preview and sharing checks.")
         if CommandLine.arguments.dropFirst() == ["--sharing"] { return }

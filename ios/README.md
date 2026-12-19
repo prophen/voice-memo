@@ -145,6 +145,7 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
 - `POST /logout`: revoke sessions everywhere.
 - `GET /memos?offset=0`: `{ memos, hasMore }`.
 - `GET /memos/:id`: memo details including transcript.
+- `POST /memos/:id/email`: `{ requestId, to, includeSummary }` → `{ ok: true }`. Requires the updated Worker. Retry reuses the original request and may return 429 if already reserved. Check delivery before composing a new email. Offline checks: `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --email` and `npx vitest run tests/mobile.test.ts`.
 - `POST /uploads`: `{ memoId, contentType, size, durationMs }` → presigned PUT URL.
 - `POST /memos/:id/confirm`: process/reconcile the uploaded memo.
 - `GET /memos/:id/audio`: authenticated audio with byte-range support.
