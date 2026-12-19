@@ -564,6 +564,10 @@ func signInEmailChecks() throws {
 
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--playback-takeover"] {
+            try await playbackTakeoverChecks()
+            if CommandLine.arguments.dropFirst() == ["--playback-takeover"] { return }
+        }
         if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--export"] {
             try await originalAudioChecks()
             if CommandLine.arguments.dropFirst() == ["--export"] {
