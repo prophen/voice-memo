@@ -617,7 +617,8 @@ func signInEmailChecks() throws {
         try savedDraftChecks()
         try reminderChecks()
         try await draftDeletionChecks()
-        print("Passed saved draft selection, copy and deletion checks.")
+        try await draftGenerationChecks()
+        print("Passed draft generation, retry, selection, copy and deletion checks.")
         if CommandLine.arguments.dropFirst() == ["--drafts"] { return }
         try await microphoneChecks()
         try failedStartsLeaveNoInterruptedRecording()

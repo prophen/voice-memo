@@ -208,6 +208,18 @@ Remaining device acceptance before the first TestFlight build:
 
 - Interrupt the audio transfer itself and retry; check that one memo is created. Recovery between upload and confirmation has passed.
 
+### Offline QA: draft generation and saved drafts
+
+On a Mac with Xcode 16+ (Swift 6, macOS 14+), from the repo root at the PR revision:
+
+```sh
+swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --drafts
+```
+
+Expect `Passed draft generation, retry, selection, copy and deletion checks.` The fake URL protocol uses synthetic memos and intercepts every draft request. No server, credentials, model, audio output, Simulator or device is needed. The checks cover all three formats, lost responses, a second intentional generation, refresh reconciliation, invalid replies, status errors, overlapping taps and session changes.
+
+In memo details, **Turn into** requires a ready memo with a nonblank transcript. **Create draft** selects the saved result. **Retry draft** reuses the request UUID for that memo and format while signed in, even after leaving the screen. Pending IDs are in memory only; after relaunch, refresh saved drafts before creating another. Generation requires the [mobile draft adapter](https://github.com/prophen/voice-memo/pull/83).
+
 ### Offline QA: recording privacy
 
 1. From the repo root, run `npx --no-install vitest run tests/ios-recording-privacy.test.ts`. These are static checks of the SwiftUI entry points, public web route and guidance, not a native build.
