@@ -102,6 +102,8 @@ export async function serveMobile(request: Request) {
         }),
       );
     }
+    if (path === "/memos/timeline" && request.method === "GET")
+      return json(await caller.memos.timeline());
     if (path === "/memos/ask" && request.method === "POST") {
       // Six 2k questions + 4k answers, current question and UUIDs, even JSON-escaped.
       const input = await body(request, 256 * 1024);

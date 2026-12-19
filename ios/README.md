@@ -167,6 +167,12 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
   together as UTC ISO 8601 timestamps ending in `Z`. Combine either filter
   with pagination; repeat the filters and advance `offset` by the number
   returned while `hasMore` is true. Reset it to zero when filters change.
+- `GET /memos/timeline`: an array of `{ id, createdAt, unfinished }` for the
+  signed-in account's newest 5,000 memos, ordered by creation time then ID
+  descending, independent of library filters and pagination. Group the UTC
+  timestamps into local weeks on device. `unfinished` means retryable
+  (uploading, failed, or processing past its lease).
+  Offline check: `npm test -- tests/mobile.test.ts -t timeline`.
 - `GET /memos/:id`: memo details including transcript.
 - `POST /memos/:id/email`: `{ requestId, to, includeSummary }` → `{ ok: true }`. Requires the updated Worker. Retry reuses the original request and may return 429 if already reserved. Check delivery before composing a new email. Offline checks: `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --email` and `npx vitest run tests/mobile.test.ts`.
 - `POST /uploads`: `{ memoId, contentType, size, durationMs }` → presigned PUT URL.
