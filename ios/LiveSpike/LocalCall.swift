@@ -47,15 +47,19 @@ import ThoughtjarCore
     private nonisolated static func lostRoute(_ event: Notification) -> Bool {
         guard let raw = event.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
               let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return false }
-        if reason == .oldDeviceUnavailable || reason == .noSuitableRouteForCategory { return true }
-        guard reason != .newDeviceAvailable else { return false }
-        // Bluetooth can fall back to the phone without an unplug reason.
-        guard let previous = event.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
-                as? AVAudioSessionRouteDescription else { return false }
+        let previous = event.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription
         let current = AVAudioSession.sharedInstance().currentRoute
-        let headsets: Set<AVAudioSession.Port> = [.headphones, .headsetMic, .bluetoothHFP, .bluetoothA2DP, .bluetoothLE]
-        return previous.outputs.contains { headsets.contains($0.portType) }
-            && !current.outputs.contains { headsets.contains($0.portType) }
+        return lostRoute(reason, previous: previous?.outputs.map(\.portType) ?? [],
+                         current: current.outputs.map(\.portType))
+    }
+
+    nonisolated static func lostRoute(_ reason: AVAudioSession.RouteChangeReason,
+                                      previous: [AVAudioSession.Port], current: [AVAudioSession.Port]) -> Bool {
+        if reason == .noSuitableRouteForCategory { return true }
+        let headsets: Set<AVAudioSession.Port> = [.headphones, .bluetoothHFP, .bluetoothA2DP, .bluetoothLE]
+        // Losing one headset need not expose audio if another has taken over.
+        if !current.isEmpty && current.allSatisfy(headsets.contains) { return false }
+        return reason == .oldDeviceUnavailable || previous.contains(where: headsets.contains)
     }
 
     func start() {

@@ -337,10 +337,12 @@ swift run --package-path ThoughtjarCore ThoughtjarCoreChecks --microphone
 
 **Injected checks, not device evidence:** append `-only-testing:LocalLifecycleTests` to the Xcode command for local peer tests only. The tests shorten the deadline to two seconds against a stalled offer, revoke a session during setup or lookup, and retry after switching accounts. They also post private audio notifications and pass scene phases directly. Memo ownership uses the recorder's coordinator with an empty start closure, not an audio file. Pip only releases its own lease; the recorder still handles genuine interruptions and input loss independently.
 
+**Delayed events:** iOS supplies a route-change reason and may supply the previous route, not a creation timestamp or Pip call ID. Pip samples current outputs at delivery. A callback received during call A but queued until B is ignored. An event first posted during B cannot be attributed to A: if only headset outputs remain, a device switch keeps B open; an apparent loss with no confirmed headset replacement can end B. This favors privacy over continuing on speaker.
+
 **Physical iPhone checklist (not run):** use the local Debug project above, audio off, with a fresh call for each case.
 
 1. While checking Pottery, receive a phone call. Return to Thoughtjar: expect Call ended, no stale answer or automatic restart.
-2. With wired headphones, then Bluetooth, disconnect during a minimized call. If iOS reports route loss, expect teardown, not a speaker fallback. Reconnect: only Start call may restart.
+2. Switch Bluetooth to wired during a minimized call; expect it to stay open if the new headset is already routed. Disconnect to the phone; expect teardown, not a speaker fallback. Reconnect: only Start call may restart.
 3. Switch apps, then separately lock/unlock during setup or listening. Expect the call and any open citation to close. Confirm no mic prompt or indicator and a fresh explicit start works.
 
 An inactive audio session may receive no audio notifications. Mark absent events unverified; scene exit alone does not prove audio handling. Actual capture, output routing and recording handoff require a separate hardware test before enabling calls.
