@@ -114,6 +114,7 @@ struct ContentView: View {
     @FocusState private var focusedField: SignInField?
     @State private var signInError = ""
     @State private var showingSignInError = false
+    @State private var signup: SignupForm?
     @State private var showAccount = false
     @State private var showSample = false
     @State private var choosingAudio = false
@@ -184,6 +185,13 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showAccount) { accountSheet }
             .sheet(isPresented: $showSample) { SampleMemoView(playback: model.playback) }
+            .sheet(item: $signup) { form in
+                SignupView(form: form) {
+                    email = form.email
+                    signup = nil
+                    focusedField = .password
+                }
+            }
             .onChange(of: model.account?.id) { showSample = false }
             .overlay { if model.account == nil, let reason = model.busyReason { ProgressView().padding(20).background(.regularMaterial, in: Capsule()).accessibilityLabel(reason) } }
             .refreshable { await model.refresh() }
@@ -221,7 +229,9 @@ struct ContentView: View {
                 try await model.login(email: address, password: password)
                 password = ""
             } catch {
-                if let error = error as? APIError, error.status == 400 {
+                if (error as? APIError)?.status == 403 {
+                    signInError = "Verify your email before signing in. Choose “Verify email” to enter or request a code."
+                } else if let error = error as? APIError, error.status == 400 {
                     signInError = "Check your email and password, or reset your password."
                 } else {
                     signInError = error.localizedDescription
@@ -229,6 +239,13 @@ struct ContentView: View {
                 showingSignInError = true
             }
         }
+    }
+
+    private func openSignup(verifying: Bool) {
+        guard let api = model.api, !accountLocked, model.account == nil else { return }
+        focusedField = nil
+        password = ""
+        signup = SignupForm(api: api, email: email, verifying: verifying)
     }
 
     private var sampleButton: some View {
@@ -265,7 +282,13 @@ struct ContentView: View {
                     Text("Sign in").font(.headline).foregroundStyle(JarStyle.page).frame(maxWidth: .infinity).padding(.vertical, 10)
                 }.buttonStyle(.borderedProminent)
                     .disabled(!canSignIn)
-                Link("Create an account or reset your password", destination: URL(string: "https://thoughtjar.app/login")!)
+                Group {
+                    Button("Create an account") { openSignup(verifying: false) }
+                    Button("Verify email") { openSignup(verifying: true) }
+                }
+                .frame(minHeight: 44)
+                .disabled(accountLocked || model.api == nil)
+                Link("Reset your password", destination: URL(string: "https://thoughtjar.app/login")!)
                     .font(JarStyle.body(15, relativeTo: .subheadline)).frame(minHeight: 44)
                 recordingPrivacy
             }.jarCard()

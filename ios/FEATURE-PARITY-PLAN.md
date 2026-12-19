@@ -43,7 +43,7 @@ Each issue includes scope, source references, acceptance criteria and validation
 | Email transcript with optional summary | Implemented | Explicit Send and same-request retry; requires updated Worker |
 | Permanent memo/audio/draft/public-link deletion | Implemented | Phase 5; confirmed deletion blocks reupload and keeps failed cleanup available for explicit retry |
 | Sign-in, sign-out everywhere, account email | Implemented | Preserve |
-| Signup, verification/resend, password reset/code, password visibility | Web link only | Phase 7: native forms with same backend rules |
+| Signup, verification/resend, password reset/code, password visibility | Native signup with password visibility and verification/resend in source; requires mobile signup service | Phase 7: password reset remains on web; sign-in visibility and device checks pending |
 | Voice preference, recording/upload guidance, privacy policy, sample memo introduction | Partial | Voice preference in phase 3; remaining account/onboarding content in phase 7 |
 | Public share page, marketing site, browser installation and WebMCP integration | Website capabilities | Keep web destinations working; provide native onboarding/share entry points. Browser WebMCP has no direct SwiftUI equivalent; any App Intents integration is a separate follow-up, not an invented parity requirement |
 
