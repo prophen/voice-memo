@@ -56,10 +56,8 @@ export async function serveMobile(request: Request) {
         { error: "Use the web application to sign in from a browser." },
         403,
       );
-    const path = new URL(request.url).pathname.replace(
-      /^\/api\/mobile\/v1/,
-      "",
-    );
+    const { pathname, searchParams } = new URL(request.url);
+    const path = pathname.replace(/^\/api\/mobile\/v1/, "");
     if (path === "/login" && request.method === "POST") {
       const input = login.parse(await body(request));
       const { token } = await authAction("login", input);
@@ -91,8 +89,18 @@ export async function serveMobile(request: Request) {
         .number()
         .int()
         .min(0)
-        .parse(new URL(request.url).searchParams.get("offset") ?? 0);
-      return json(await caller.memos.list({ offset }));
+        .parse(searchParams.get("offset") ?? 0);
+      const from = searchParams.get("from");
+      const to = searchParams.get("to");
+      if ((from === null) !== (to === null))
+        return json({ error: "Provide both from and to." }, 400);
+      return json(
+        await caller.memos.list({
+          offset,
+          search: searchParams.get("search") ?? undefined,
+          range: from !== null && to !== null ? { from, to } : undefined,
+        }),
+      );
     }
     if (path === "/memos/ask" && request.method === "POST") {
       // Six 2k questions + 4k answers, current question and UUIDs, even JSON-escaped.

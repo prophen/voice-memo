@@ -143,7 +143,12 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
 - `POST /login`: `{ email, password }` → `{ token, user }`, verified users only.
 - `GET /session`: current verified account.
 - `POST /logout`: revoke sessions everywhere.
-- `GET /memos?offset=0`: `{ memos, hasMore }`.
+- `GET /memos?offset=0`: `{ memos, hasMore }`, newest first, up to 50 per page.
+  Optional `search` matches literal text in title, summary, tags or transcript
+  (trimmed, max 200 characters). Send `from` (inclusive) and `to` (exclusive)
+  together as UTC ISO 8601 timestamps ending in `Z`. Combine either filter
+  with pagination; repeat the filters and advance `offset` by the number
+  returned while `hasMore` is true. Reset it to zero when filters change.
 - `GET /memos/:id`: memo details including transcript.
 - `POST /memos/:id/email`: `{ requestId, to, includeSummary }` → `{ ok: true }`. Requires the updated Worker. Retry reuses the original request and may return 429 if already reserved. Check delivery before composing a new email. Offline checks: `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --email` and `npx vitest run tests/mobile.test.ts`.
 - `POST /uploads`: `{ memoId, contentType, size, durationMs }` → presigned PUT URL.
