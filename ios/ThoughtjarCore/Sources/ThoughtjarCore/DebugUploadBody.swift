@@ -3,11 +3,12 @@ import Foundation
 
 /// Leave the pipe open at the prefix boundary. URLSession can drain it, but
 /// cannot read ahead into the rest of the recording, even on fast connections.
-@MainActor package final class DebugUploadBody: NSObject, StreamDelegate {
+@MainActor package final class DebugUploadBody {
     package let input: InputStream
     private let output: OutputStream
     private let audio: Data
     private let prefixSize: Int
+    private var retry: Timer?
     private var offset = 0
     private enum Phase { case sendingPrefix, paused, resumed, closed }
     private var phase = Phase.sendingPrefix
@@ -23,10 +24,8 @@ import Foundation
         guard let reader, let writer else { throw URLError(.cannotCreateFile) }
         input = reader
         output = writer
-        super.init()
-        output.delegate = self
-        output.schedule(in: .main, forMode: .common)
         output.open()
+        writeAvailable()
     }
 
     package func observe(sent: Int64) -> Bool {
@@ -44,20 +43,9 @@ import Foundation
     package func close() {
         guard phase != .closed else { return }
         phase = .closed
-        output.delegate = nil
-        output.remove(from: .main, forMode: .common)
+        retry?.invalidate()
+        retry = nil
         output.close()
-    }
-
-    nonisolated package func stream(_ stream: Stream, handle event: Stream.Event) {
-        // The writer is scheduled only on the main run loop.
-        MainActor.assumeIsolated {
-            switch event {
-            case .hasSpaceAvailable: writeAvailable()
-            case .errorOccurred, .endEncountered: close()
-            default: break
-            }
-        }
     }
 
     private func writeAvailable() {
@@ -69,10 +57,18 @@ import Foundation
                              maxLength: min(limit - offset, 16 * 1024))
             }
             guard written >= 0 else { close(); return }
-            guard written > 0 else { return }
+            guard written > 0 else { break }
             offset += written
         }
-        if finishedWriting { close() }
+        if finishedWriting { close(); return }
+        guard offset < limit else { return }
+        // A bound stream may not emit another space event after filling the
+        // pipe. Recheck capacity only under backpressure, never while paused.
+        let timer = Timer(timeInterval: 0.01, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.writeAvailable() }
+        }
+        retry = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 }
 
