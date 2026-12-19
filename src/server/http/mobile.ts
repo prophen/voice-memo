@@ -123,6 +123,11 @@ export async function serveMobile(request: Request) {
         ),
       );
     }
+    const draft = /^\/memos\/([^/]+)\/drafts\/([^/]+)$/.exec(path);
+    if (draft && request.method === "DELETE")
+      return json(
+        await caller.memos.deleteDraft({ id: draft[1]!, draftId: draft[2]! }),
+      );
     const memo = /^\/memos\/([^/]+)(\/confirm|\/audio|\/discard)?$/.exec(path);
     if (memo) {
       const id = z.string().uuid().parse(memo[1]);
