@@ -1,9 +1,10 @@
 import Foundation
 import ThoughtjarCore
 
-@MainActor private final class Transport: MemoTransport, MemoDiscardTransport {
+@MainActor final class Transport: MemoTransport, MemoDiscardTransport {
     var remote: Memo?
     var uploaded = 0
+    var uploadedFormat: RecordingFormat?
     var confirmations = 0
     var loseConfirmation = false
     var interruptUpload = false
@@ -21,7 +22,8 @@ import ThoughtjarCore
         uploadIDs.append(recording.id)
         return try JSONDecoder().decode(Upload.self, from: Data("{\"memoId\":\"\(recording.id.uuidString)\",\"url\":\"https://storage.example/upload\"}".utf8))
     }
-    func upload(file: URL, to: URL) async throws {
+    func upload(file: URL, format: RecordingFormat, to: URL) async throws {
+        uploadedFormat = format
         uploaded += 1
         if interruptUpload { throw URLError(.networkConnectionLost) }
     }
@@ -296,6 +298,11 @@ func signInEmailChecks() throws {
 }
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.dropFirst().first == "--imports" {
+            try await importChecks(fixtures: CommandLine.arguments.dropFirst(2).first)
+            return
+        }
+        try await importChecks()
         if CommandLine.arguments.dropFirst() == ["--pip"] {
             try await pipChecks()
             try await privateAudioContract()

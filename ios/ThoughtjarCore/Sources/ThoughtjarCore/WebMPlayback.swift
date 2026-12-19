@@ -14,11 +14,17 @@ public enum WebMPlayback {
         }
     }
 
-    public static func prepare(_ data: Data) throws -> Data {
-        guard data.starts(with: [0x1a, 0x45, 0xdf, 0xa3]) else { return data }
+    public static func prepare(_ data: Data, requireWebMHeader: Bool = false) throws -> Data {
+        let ogg = data.starts(with: "OggS".utf8)
+        guard ogg || data.starts(with: [0x1a, 0x45, 0xdf, 0xa3]) else { return data }
         guard data.count <= 15 * 1024 * 1024 else { throw Failure.malformed }
         var reader = Reader(bytes: Array(data))
-        try reader.parse()
+        if ogg {
+            try reader.parseOgg()
+        } else {
+            if requireWebMHeader { try reader.verifyDocType() }
+            try reader.parse()
+        }
         return try reader.caf()
     }
 
@@ -44,6 +50,23 @@ public enum WebMPlayback {
         func number(_ range: Range<Int>) throws -> UInt64 {
             guard !range.isEmpty, range.count <= 8 else { throw Failure.malformed }
             return range.reduce(0) { ($0 << 8) | UInt64(bytes[$1]) }
+        }
+        func verifyDocType() throws {
+            var cursor = 4
+            let (length, unknown) = try vint(&cursor, end: bytes.count)
+            guard !unknown, length <= UInt64(bytes.count - cursor) else { throw Failure.malformed }
+            let end = cursor + Int(length)
+            while cursor < end {
+                let (id, _) = try vint(&cursor, end: end, identifier: true)
+                let (size, indefinite) = try vint(&cursor, end: end)
+                guard !indefinite, size <= UInt64(end - cursor) else { throw Failure.malformed }
+                if id == 0x4282 {
+                    guard bytes[cursor..<(cursor + Int(size))].elementsEqual("webm".utf8) else { throw Failure.unsupported }
+                    return
+                }
+                cursor += Int(size)
+            }
+            throw Failure.malformed
         }
         mutating func parse() throws {
             var cursor = 0
@@ -109,8 +132,11 @@ public enum WebMPlayback {
                 }
                 cursor = part.upperBound
             }
-            guard kind == 2, codec == Array("A_OPUS".utf8), let track, track > 0,
-                  header.count == 19, header.starts(with: Array("OpusHead".utf8)), header[8] == 1,
+            guard kind == 2, codec == Array("A_OPUS".utf8), let track, track > 0 else { throw Failure.unsupported }
+            try validateHeader()
+        }
+        func validateHeader() throws {
+            guard header.count == 19, header.starts(with: Array("OpusHead".utf8)), header[8] == 1,
                   (1...2).contains(header[9]), header[16] == 0, header[17] == 0, header[18] == 0
             else { throw Failure.unsupported }
         }
@@ -122,6 +148,10 @@ public enum WebMPlayback {
             let flags = bytes[cursor + 2]; cursor += 3
             // MediaRecorder writes unlaced blocks. Reject other lacing rather than misreading packets.
             guard flags & 0x06 == 0 else { throw Failure.unsupported }
+            try packet(cursor..<range.upperBound)
+        }
+        mutating func packet(_ range: Range<Int>) throws {
+            let cursor = range.lowerBound
             guard cursor < range.upperBound else { throw Failure.malformed }
             let toc = bytes[cursor], config = Int(toc >> 3)
             let samples: Int
@@ -140,12 +170,71 @@ public enum WebMPlayback {
             guard count > 0, duration <= 5760 else { throw Failure.malformed }
             guard frames == 0 || frames == duration else { throw Failure.unsupported }
             frames = duration; totalFrames += duration
-            guard totalFrames <= 48_000 * 900, packets.count < 360_000 else { throw Failure.unsupported }
+            guard totalFrames <= 48_000 * 902, packets.count < 361_000 else { throw Failure.unsupported }
             packets.append(cursor..<range.upperBound)
+        }
+        // RFC 3533 / 7845: one complete logical stream, packets contained in
+        // a single page. Reject continuations, multiplexing and chained streams.
+        mutating func parseOgg() throws {
+            func little(_ start: Int, _ count: Int) -> UInt64 {
+                bytes[start..<(start + count)].reversed().reduce(0) { ($0 << 8) | UInt64($1) }
+            }
+            var page = 0, sequence = 0, index = 0
+            var finished = false
+            while page < bytes.count {
+                try Task.checkCancellation()
+                guard !finished, bytes.count - page >= 27,
+                      bytes[page...].starts(with: "OggS".utf8), bytes[page + 4] == 0,
+                      little(page + 14, 4) == little(14, 4),
+                      little(page + 18, 4) == UInt64(sequence) else { throw Failure.malformed }
+                let flags = bytes[page + 5]
+                guard sequence == 0 ? flags == 2 : (flags == 0 || flags == 4) else { throw Failure.unsupported }
+                let table = page + 27
+                var start = table + Int(bytes[page + 26])
+                guard start <= bytes.count, start > table, bytes[start - 1] < 255 else { throw Failure.unsupported }
+                var end = start
+                for length in bytes[table..<start] {
+                    end += Int(length)
+                    guard end <= bytes.count else { throw Failure.malformed }
+                    if length == 255 { continue }
+                    switch index {
+                    case 0:
+                        header = Array(bytes[start..<end])
+                        try validateHeader()
+                    case 1:
+                        guard bytes[start..<end].starts(with: "OpusTags".utf8) else { throw Failure.unsupported }
+                    default: try packet(start..<end)
+                    }
+                    index += 1; start = end
+                }
+                var crc: UInt32 = 0
+                for offset in page..<end {
+                    let byte = (22..<26).contains(offset - page) ? 0 : bytes[offset]
+                    crc = (crc << 8) ^ Self.crcTable[Int(UInt8(crc >> 24) ^ byte)]
+                }
+                guard UInt64(crc) == little(page + 22, 4) else { throw Failure.malformed }
+                let position = little(page + 6, 8)
+                finished = flags == 4
+                guard position <= UInt64(totalFrames) else { throw Failure.malformed }
+                if finished {
+                    endTrim = totalFrames - Int(position)
+                    guard endTrim < frames else { throw Failure.unsupported }
+                } else if position != UInt64(totalFrames) { throw Failure.unsupported }
+                page = end; sequence += 1
+            }
+            guard finished, !packets.isEmpty else { throw Failure.malformed }
+        }
+        static let crcTable: [UInt32] = (0..<256).map { byte in
+            var value = UInt32(byte) << 24
+            for _ in 0..<8 {
+                value = value & 0x80000000 == 0 ? value << 1 : (value << 1) ^ 0x04c11db7
+            }
+            return value
         }
         func caf() throws -> Data {
             let preSkip = Int(header[10]) | (Int(header[11]) << 8)
             guard totalFrames > preSkip + endTrim else { throw Failure.malformed }
+            guard totalFrames - preSkip - endTrim <= 48_000 * 900 else { throw Failure.unsupported }
             var desc = Data(); desc.bigEndian(Double(48_000).bitPattern, count: 8)
             desc.append(contentsOf: "opus".utf8)
             for value in [0, 0, frames, Int(header[9]), 0] { desc.bigEndian(UInt64(value), count: 4) }

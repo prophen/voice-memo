@@ -3,7 +3,7 @@ import Foundation
 @MainActor public protocol MemoTransport {
     func memo(id: UUID) async throws -> Memo
     func presign(_ recording: LocalRecording, size: Int) async throws -> Upload
-    func upload(file: URL, to: URL) async throws
+    func upload(file: URL, format: RecordingFormat, to: URL) async throws
     func confirm(id: UUID) async throws -> Memo
 }
 @MainActor public protocol MemoDiscardTransport {
@@ -138,14 +138,14 @@ import Foundation
         try await call("memos/\(id.uuidString.lowercased())/reminder", method: "POST")
     }
     public func presign(_ recording: LocalRecording, size: Int) async throws -> Upload {
-        struct Input: Encodable { let memoId: String; let size: Int; let durationMs: Int; let contentType = "audio/mp4" }
-        return try await call("uploads", method: "POST", body: JSONEncoder().encode(Input(memoId: recording.id.uuidString.lowercased(), size: size, durationMs: recording.durationMs)))
+        struct Input: Encodable { let memoId: String; let size: Int; let durationMs: Int; let contentType: String }
+        return try await call("uploads", method: "POST", body: JSONEncoder().encode(Input(memoId: recording.id.uuidString.lowercased(), size: size, durationMs: recording.durationMs, contentType: recording.format.contentType)))
     }
-    public func upload(file: URL, to url: URL) async throws {
+    public func upload(file: URL, format: RecordingFormat, to url: URL) async throws {
         guard url.scheme == "https" else { throw URLError(.secureConnectionFailed) }
         var request = URLRequest(url: url)
         request.httpMethod = "PUT"
-        request.setValue("audio/mp4", forHTTPHeaderField: "Content-Type")
+        request.setValue(format.contentType, forHTTPHeaderField: "Content-Type")
         // Signed storage requests never carry the account bearer token.
         #if DEBUG
         if pauseNextUpload {
