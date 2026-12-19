@@ -321,7 +321,8 @@ open ThoughtjarLocal.xcodeproj
 1. Run **Thoughtjar** on an iPhone Simulator. Tap **Talk to Pip → Start call**. Wait for Listening.
 2. Tap **Pottery** to simulate a transcript. Expect Saturday at ten and a Pottery class citation.
 3. Tap **Where?** Expect Maple Studio. Tap the second citation and check the memo; close it. Try **Choir → Where?** for Cedar Hall.
-4. Tap **End** and restart. Expect no history. Dismissal and leaving the active scene also tear down the call.
+4. Tap **Minimize**, open **Choir rehearsal** in Sample memos, then **Close memo → Reopen Pip**. The same cited turns should still be there.
+5. **End** and **Done** both end the call. Try minimizing again during a new conversation, then go Home and return. Expect **Talk to Pip**, not **Reopen Pip**. Start a new call and check that it has no history.
 
 The two local peers exchange actual SDP through an in-process mobile session fixture. Buttons send synthetic transcript and delegation events over the data channel. The Ask Pip fixture selects a sample by keyword or the previous source ID; the peer echoes commentary as text, never speech. Tracks are disabled. The shared recording lease is real, but the test does not open the microphone. The normal project has no WebRTC dependency or local service. Use the normal project to return to the regular app.
 

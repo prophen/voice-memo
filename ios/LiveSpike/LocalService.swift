@@ -1,7 +1,7 @@
 #if DEBUG && LOCAL_PIP
 import Foundation
 
-struct LocalMemo {
+struct LocalMemo: Identifiable {
     let id, title, time, place: String
     var transcript: String { "\(title) starts \(time) at \(place)." }
 
