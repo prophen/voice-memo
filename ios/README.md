@@ -265,3 +265,20 @@ User-confirmed retry/foreground-result acceptance: a second recording was paused
 User-confirmed reconciliation after processing retry: after returning home and resuming/running sync, the retried memo remained ready and no duplicate appeared. This completes the tested uploaded-memo retry-and-reconcile flow; separate offline/failure and independently started processing-polling scenarios are not inferred.
 
 User-confirmed offline-discard recovery: a disposable memo paused after upload was discarded while Airplane Mode was on and Wi-Fi off. After restoring internet, **Sync saved recordings** initially did nothing because the Debug after-upload pause was still active. Tapping **Resume sync** released that pause, retried the queued discard, and removed the memo from both lists. This verifies recovery after a network failure in the running app; force-quit/relaunch recovery is not inferred. Future instructions for this Debug scenario must use **Resume sync** before ordinary syncing can run.
+
+## Live Talk to Pip — local transport experiment (#16)
+
+Run this **separate XCTest project**, not Thoughtjar. From the repo root:
+
+```sh
+cd ios/LiveSpike
+./prepare.sh
+xcodebuild test -scheme LiveSpike -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5'
+xcodebuild build-for-testing -scheme LiveSpike -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+```
+
+Substitute an installed Simulator if needed. Preparation downloads the pinned binary once and verifies the [publisher's checksum](https://github.com/stasel/WebRTC/blob/159.0.0/Package.swift). The test uses no account, provider, microphone, STUN or TURN service. Two peers gather host ICE candidates and exchange SDP in memory using the web offer and answer shapes. They negotiate disabled audio tracks and exchange synthetic session.started and session.close over oai-events, then close. No SDP is logged by the test.
+
+**Decision:** keep [stasel/WebRTC M159](https://github.com/stasel/WebRTC/releases/tag/159.0.0) as a candidate only. This upstream milestone build provides native peer connections, data channels and manual audio gating. The download is 46,324,141 bytes across platforms; the arm64 iOS framework executable is 12,507,624 bytes (5,782,457 gzip, not an App Store size estimate). Thoughtjar links none of it. Before shipping, review upstream updates, redistribution notices and privacy requirements, and measure the thinned app.
+
+**Result:** Xcode 26.6 signed Debug XCTest passed on iPhone 17 Pro Simulator (iOS 26.5); unsigned iOS Release test bundle built. Physical iPhone not tested. With a development team selected, repeat the test on device, confirm no microphone indicator or permission prompt, and repeat after teardown. This does not prove audio, provider interoperability or call UI. Before enabling calls, verify recording exclusion, interruption/route/lock teardown and microphone release on device. A separate mobile bearer endpoint and backend release are required; do not use browser authentication or put provider credentials in the app.
