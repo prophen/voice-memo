@@ -525,7 +525,8 @@ struct MemoView: View {
                                 Image("Firefly").resizable().scaledToFit().frame(width: 40, height: 40).offset(x: -14, y: -22).accessibilityHidden(true)
                             }
                     }
-                    SavedDraftsView(drafts: memo.savedDrafts).id(memo.id)
+                    SavedDraftsView(drafts: memo.savedDrafts, delete: deleteDraft)
+                        .id(memo.id).disabled(working)
                     if let transcript = memo.transcript {
                         DisclosureGroup(isExpanded: $transcriptExpanded) {
                             TranscriptText(text: transcript,
@@ -573,6 +574,22 @@ struct MemoView: View {
             model.handleAuthorization(error); self.error = error.localizedDescription
         }
     }
+    private func deleteDraft(_ draft: SavedDraft) async throws {
+        guard !working, let owner = model.account?.id, let api = model.api else { throw CancellationError() }
+        refreshID = UUID()
+        working = true
+        defer { working = false }
+        do {
+            let updated = try await api.deleteDraft(draft, from: memo)
+            guard model.account?.id == owner, memo.id == updated.id else { return }
+            memo = updated
+            error = nil
+        } catch {
+            guard model.account?.id == owner else { return }
+            model.handleAuthorization(error)
+            throw error
+        }
+    }
     private func retry() async {
         guard let id = UUID(uuidString: memo.id) else { return }
         refreshID = UUID()
@@ -592,6 +609,7 @@ struct MemoView: View {
 
 private struct SavedDraftsView: View {
     let drafts: [SavedDraft]
+    let delete: @MainActor (SavedDraft) async throws -> Void
     @State private var selectedID: String?
 
     var body: some View {
@@ -615,7 +633,7 @@ private struct SavedDraftsView: View {
                 } else {
                     Text(label(draft)).foregroundStyle(JarStyle.muted)
                 }
-                DraftContent(draft: draft).id(draft)
+                DraftContent(draft: draft, delete: delete).id(draft)
             }.jarCard()
         }
     }
@@ -628,7 +646,11 @@ private struct SavedDraftsView: View {
 
 private struct DraftContent: View {
     let draft: SavedDraft
+    let delete: @MainActor (SavedDraft) async throws -> Void
     @State private var copied = false
+    @State private var confirmingDelete = false
+    @State private var deleting = false
+    @State private var deletionError: String?
 
     var body: some View {
         Button {
@@ -644,6 +666,32 @@ private struct DraftContent: View {
             copied = false
         }
         Text(verbatim: draft.content).font(JarStyle.body(17.5)).lineSpacing(7).textSelection(.enabled)
+        if let deletionError {
+            Label(deletionError, systemImage: "exclamationmark.circle")
+                .font(JarStyle.body(15)).foregroundStyle(JarStyle.muted)
+        }
+        if deleting {
+            ProgressView("Deleting draft…")
+        } else {
+            Button(role: .destructive) { confirmingDelete = true } label: {
+                Label("Delete draft", systemImage: "trash").frame(minHeight: 44)
+            }
+            .confirmationDialog("Delete this saved draft?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("Delete draft", role: .destructive) {
+                    Task {
+                        deleting = true
+                        deletionError = nil
+                        defer { deleting = false }
+                        do { try await delete(draft) }
+                        catch is CancellationError { return }
+                        catch { deletionError = "Couldn’t delete draft. \(error.localizedDescription)" }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your memo and any other drafts will stay. This can’t be undone.")
+            }
+        }
     }
 }
 

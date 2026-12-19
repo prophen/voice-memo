@@ -25,7 +25,7 @@ public struct Memo: Codable, Identifiable, Sendable {
     public let pullQuote: String?
     public let audioContentType: String?
     public let shareToken: String?
-    public let actions: [MemoAction]?
+    public internal(set) var actions: [MemoAction]?
     public var savedDrafts: [SavedDraft] { (actions ?? []).compactMap(SavedDraft.init) }
     public var isUnfinished: Bool { status == "uploading" || status == "processing" || status == "error" }
     public var canDiscard: Bool { (status == "uploading" || status == "error") && transcript == nil }
