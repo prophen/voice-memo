@@ -195,7 +195,22 @@ Automated coverage also verifies that an upload network error leaves the local f
 
 Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <session token>`; browser cookies are never used for authentication here. These headers are a browser boundary, not proof of a trusted app. All protected operations still verify the provider token and account ownership through the existing services. No CORS access is granted. Responses are JSON with `Cache-Control: no-store`; failures use `{ "error": "safe message" }`.
 
+- `POST /signup`: `{ email, password }` (8–256 characters) → `{ ok: true }`.
+- `POST /send-verification`: `{ email }` → `{ ok: true }`.
+- `POST /verify-email`: `{ email, code }` (six-digit string) → `{ ok: true }`, then sign in separately.
 - `POST /login`: `{ email, password }` → `{ token, user }`, verified users only.
+
+  These four calls need no bearer token. Send credentials only in JSON bodies,
+  never in URLs or logs. Signup and resend acknowledge requests without confirming
+  account existence or delivery. Use “If eligible, check your email for a code.”
+  The account service enforces expiry (400 for invalid/expired codes) and attempt
+  limits (429; wait rather than retry automatically). Only login returns a session.
+
+  Offline QA from the repo root with dependencies installed:
+  `npm test -- tests/mobile-signup.test.ts`. The suite calls the route in memory
+  with fake account and session services and blocks fetch. It checks validation,
+  non-disclosure, expired codes, throttling and the verified-login gate, not
+  delivery, provider timing or native UI.
 - `GET /session`: current verified account.
 - `POST /logout`: revoke sessions everywhere.
 - `GET /memos?offset=0`: `{ memos, hasMore }`, newest first, up to 50 per page.

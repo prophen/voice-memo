@@ -18,6 +18,15 @@ const login = z.object({
     .transform((v) => v.toLowerCase()),
   password: z.string().min(8).max(256),
 });
+const emailOnly = login.pick({ email: true }).strict();
+const accountRoutes = {
+  "/signup": { action: "signup", schema: login.strict() },
+  "/send-verification": { action: "send-verification", schema: emailOnly },
+  "/verify-email": {
+    action: "verify-email",
+    schema: emailOnly.extend({ code: z.string().regex(/^\d{6}$/) }),
+  },
+} as const;
 const statuses: Partial<Record<TRPCError["code"], number>> = {
   BAD_REQUEST: 400,
   UNAUTHORIZED: 401,
@@ -35,7 +44,10 @@ function json(value: unknown, status = 200) {
   });
 }
 async function body(request: Request, limit = 8192) {
-  if (!request.headers.get("content-type")?.startsWith("application/json"))
+  if (
+    request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !==
+    "application/json"
+  )
     throw new TRPCError({ code: "BAD_REQUEST", message: "Expected JSON." });
   try {
     return JSON.parse(
@@ -48,6 +60,40 @@ async function body(request: Request, limit = 8192) {
     });
   }
 }
+async function accountRequest(
+  path: keyof typeof accountRoutes,
+  request: Request,
+) {
+  const { action, schema } = accountRoutes[path];
+  const input = schema.parse(await body(request));
+  try {
+    // Only login can issue a native session, even if the provider returns a token.
+    await authAction(action, input);
+  } catch (error) {
+    if (!(error instanceof TRPCError)) throw error;
+    if (error.code === "TOO_MANY_REQUESTS")
+      return json(
+        { error: "Too many attempts. Please wait before trying again." },
+        429,
+      );
+    if (
+      error.code !== "BAD_REQUEST" &&
+      error.code !== "NOT_FOUND" &&
+      error.code !== "CONFLICT"
+    )
+      return json(
+        { error: "Account service unavailable. Please try again shortly." },
+        502,
+      );
+    if (action === "verify-email")
+      return json(
+        { error: "Check your verification code or request a new one." },
+        400,
+      );
+    // A duplicate signup or unknown resend address must look like success.
+  }
+  return json({ ok: true });
+}
 /** Native-only transport: no cookie authentication, CORS, or browser token exposure. */
 export async function serveMobile(request: Request) {
   try {
@@ -58,13 +104,23 @@ export async function serveMobile(request: Request) {
       );
     const { pathname, searchParams } = new URL(request.url);
     const path = pathname.replace(/^\/api\/mobile\/v1/, "");
+    if (
+      path === "/signup" ||
+      path === "/verify-email" ||
+      path === "/send-verification"
+    ) {
+      if (request.method !== "POST") return json({ error: "Use POST." }, 405);
+      if (searchParams.size)
+        return json({ error: "Use the JSON body only." }, 400);
+      return await accountRequest(path, request);
+    }
     if (path === "/login" && request.method === "POST") {
       const input = login.parse(await body(request));
       const { token } = await authAction("login", input);
       const user = token ? await getSession(token) : null;
       if (!user) return json({ error: "Please sign in again." }, 401);
       if (!user.verified)
-        return json({ error: "Verify your email in the web app first." }, 403);
+        return json({ error: "Verify your email before signing in." }, 403);
       return json({ token, user });
     }
     const match = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/.exec(
