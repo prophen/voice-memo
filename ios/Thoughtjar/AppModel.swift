@@ -62,7 +62,7 @@ import ThoughtjarCore
     private var pausedUploadTask: URLSessionTask?
     func resumeUpload() {
         pausedUploadTask = nil; uploadTest.resume()
-        #if targetEnvironment(simulator) && !LOCAL_PIP
+        #if targetEnvironment(simulator) && !LOCAL_PIP && !LOCAL_UPLOAD
         if Self.simulatingUpload {
             uploadTest.report(.init(sent: 25, expected: 100), didPause: false)
             finishSimulatedUpload(.networkConnectionLost)
@@ -75,7 +75,7 @@ import ThoughtjarCore
         let task = pausedUploadTask
         pausedUploadTask = nil; uploadTest.resume()
         task?.cancel()
-        #if targetEnvironment(simulator) && !LOCAL_PIP
+        #if targetEnvironment(simulator) && !LOCAL_PIP && !LOCAL_UPLOAD
         if Self.simulatingUpload { finishSimulatedUpload(.cancelled) }
         #endif
     }
@@ -91,7 +91,7 @@ import ThoughtjarCore
     let recorder: Recorder?
     private var syncer: RecordingSync?
     var server: String { api?.baseURL.absoluteString ?? "" }
-    #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
+    #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP && !LOCAL_UPLOAD
     static let simulatingUpload = ProcessInfo.processInfo.arguments.contains("-simulateUploadPause")
 
     func simulateUpload(partial: Bool) {
@@ -116,7 +116,7 @@ import ThoughtjarCore
     }
     #endif
     init() {
-        #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
+        #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP && !LOCAL_UPLOAD
         if Self.simulatingUpload {
             api = nil; store = nil; recorder = nil
             pauseNextUpload = true
@@ -138,10 +138,19 @@ import ThoughtjarCore
         signInSample()
         #else
         do {
+            #if LOCAL_UPLOAD
+            guard Bundle.main.bundleIdentifier == "app.thoughtjar.uploadtest",
+                  let origin = Bundle.main.object(forInfoDictionaryKey: "UploadTestOrigin") as? String
+            else { throw URLError(.badURL) }
+            let client = try APIClient.localUploadTest(origin: origin)
+            let directory = "UploadTestRecordings"
+            #else
             let configured = Bundle.main.object(forInfoDictionaryKey: "ThoughtjarServerURL") as? String ?? "https://thoughtjar.app"
             guard let url = URL(string: configured) else { throw URLError(.badURL) }
             let client = try APIClient(baseURL: url)
-            let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("Recordings", isDirectory: true)
+            let directory = "Recordings"
+            #endif
+            let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent(directory, isDirectory: true)
             let storage = try RecordingStore(root: root)
             api = client; store = storage; recorder = Recorder(store: storage)
             syncer = RecordingSync(store: storage, api: client)
@@ -179,6 +188,9 @@ import ThoughtjarCore
             Task { await self.sync() }
         }
         recorder?.onError = { [weak self] in self?.message = $0 }
+        #if LOCAL_UPLOAD
+        guard api != nil else { return }
+        #endif
         do {
             if let session = try KeychainSession.load(server: server), session.user.verified {
                 account = session.user; api?.token = session.token; reloadLocal()

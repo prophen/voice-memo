@@ -31,6 +31,38 @@ import Foundation
     public var uploadProgress: ((DebugUploadBytes, URLSessionTask?) -> Void)?
     private var debugBody: DebugUploadBody?
     public func resumeDebugUpload() { debugBody?.resume() }
+    private var isolatedUpload = false
+
+    public static func localUploadTest(origin: String) throws -> APIClient {
+        try localUploadTest(origin: origin, configuration: .ephemeral)
+    }
+
+    package static func localUploadTest(origin: String, configuration: URLSessionConfiguration) throws -> APIClient {
+        guard let url = URL(string: origin), let host = url.host,
+              origin == "https://" + host + (url.port.map { ":\($0)" } ?? ""),
+              (1...65535).contains(url.port ?? 443) else { throw URLError(.badURL) }
+        let octets = host.split(separator: ".").compactMap { UInt8($0) }
+        guard octets.count == 4, octets.map({ String($0) }).joined(separator: ".") == host,
+              octets[0] == 10 || (octets[0] == 172 && (16...31).contains(octets[1]))
+                || (octets[0] == 192 && octets[1] == 168) else { throw URLError(.badURL) }
+
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 180
+        let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+        let client = try APIClient(baseURL: url, session: session)
+        client.isolatedUpload = true
+        return client
+    }
+
+    private func checkUploadDestination(_ url: URL) throws {
+        guard isolatedUpload else { return }
+        guard url.scheme == "https", url.host == baseURL.host, url.port == baseURL.port,
+              url.user == nil, url.password == nil, url.fragment == nil,
+              url.absoluteString.hasPrefix(baseURL.absoluteString + "/") else {
+            throw APIError(status: 0, message: "Upload must stay on the configured test server.")
+        }
+    }
     #endif
     private let session: URLSession
     public init(baseURL: URL, token: String? = nil, session: URLSession? = nil) throws {
@@ -184,9 +216,16 @@ import Foundation
     }
     public func presign(_ recording: LocalRecording, size: Int) async throws -> Upload {
         struct Input: Encodable { let memoId: String; let size: Int; let durationMs: Int; let contentType: String }
-        return try await call("uploads", method: "POST", body: JSONEncoder().encode(Input(memoId: recording.id.uuidString.lowercased(), size: size, durationMs: recording.durationMs, contentType: recording.format.contentType)))
+        let upload: Upload = try await call("uploads", method: "POST", body: JSONEncoder().encode(Input(memoId: recording.id.uuidString.lowercased(), size: size, durationMs: recording.durationMs, contentType: recording.format.contentType)))
+        #if DEBUG
+        try checkUploadDestination(upload.url)
+        #endif
+        return upload
     }
     public func upload(file: URL, format: RecordingFormat, to url: URL) async throws {
+        #if DEBUG
+        try checkUploadDestination(url)
+        #endif
         guard url.scheme == "https" else { throw URLError(.secureConnectionFailed) }
         var request = URLRequest(url: url)
         request.httpMethod = "PUT"
@@ -204,7 +243,7 @@ import Foundation
             debugBody = body
             request.setValue(String(audio.count), forHTTPHeaderField: "Content-Length")
             request.httpBodyStream = body.input
-            let progress = DebugUploadProgress { [weak self, weak body] task, bytes in
+            let progress = DebugUploadProgress(blockRedirects: isolatedUpload) { [weak self, weak body] task, bytes in
                 guard let self, let body, self.debugBody === body else { return }
                 let paused = task.state == .running && body.observe(sent: bytes.sent)
                 self.uploadProgress?(bytes, paused ? task : nil)

@@ -1,0 +1,71 @@
+name: ThoughtjarUpload
+configs:
+  Debug: debug
+options:
+  deploymentTarget:
+    iOS: '17.0'
+packages:
+  ThoughtjarCore:
+    path: ThoughtjarCore
+targets:
+  ThoughtjarUpload:
+    type: application
+    platform: iOS
+    sources:
+      - path: Thoughtjar
+        excludes: [Info.plist, PrivacyInfo.xcprivacy]
+      - path: ../public/thoughtjar/voices
+        buildPhase: resources
+      - path: ../public/thoughtjar/sample-memo.m4a
+        buildPhase: resources
+      - path: Thoughtjar/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: ThoughtjarCore
+    settings:
+      base:
+        SWIFT_VERSION: '6.0'
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG LOCAL_UPLOAD"
+        TARGETED_DEVICE_FAMILY: "1"
+        PRODUCT_BUNDLE_IDENTIFIER: app.thoughtjar.uploadtest
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: $(DERIVED_FILE_DIR)/Upload-Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        UPLOAD_TEST_ORIGIN: ""
+    preBuildScripts:
+      - name: Check isolated upload settings
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - "$(SRCROOT)/Upload-Info.plist"
+          - "$(SRCROOT)/scripts/upload-test-plist.py"
+        outputFiles:
+          - "$(DERIVED_FILE_DIR)/Upload-Info.plist"
+        script: |
+          python3 "$SCRIPT_INPUT_FILE_1" "$SCRIPT_INPUT_FILE_0" "$SCRIPT_OUTPUT_FILE_0"
+    info:
+      path: Upload-Info.plist
+      properties:
+        CFBundleDisplayName: Jar Upload Test
+        CFBundleShortVersionString: '0.1.0'
+        CFBundleVersion: '1'
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSMicrophoneUsageDescription: Record a disposable upload test.
+        NSLocalNetworkUsageDescription: Connect to the private upload test Mac.
+        UIBackgroundModes: [audio]
+schemes:
+  ThoughtjarUpload:
+    build:
+      targets:
+        ThoughtjarUpload: [run]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: []
+    profile:
+      config: Debug
+    archive:
+      config: Debug
+    analyze:
+      config: Debug
