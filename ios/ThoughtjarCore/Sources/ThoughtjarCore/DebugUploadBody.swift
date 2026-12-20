@@ -79,8 +79,16 @@ final class DebugUploadProgress: NSObject, URLSessionTaskDelegate, @unchecked Se
     private var latest: DebugUploadBytes?
     var snapshot: DebugUploadBytes? { lock.withLock { latest } }
     private let report: @MainActor @Sendable (URLSessionTask, DebugUploadBytes) -> Void
-    init(report: @escaping @MainActor @Sendable (URLSessionTask, DebugUploadBytes) -> Void) {
+    private let blockRedirects: Bool
+    init(blockRedirects: Bool, report: @escaping @MainActor @Sendable (URLSessionTask, DebugUploadBytes) -> Void) {
+        self.blockRedirects = blockRedirects
         self.report = report
+    }
+
+    // This task delegate takes precedence over the isolated session's delegate.
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(blockRedirects ? nil : request)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,

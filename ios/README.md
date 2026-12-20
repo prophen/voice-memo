@@ -243,6 +243,23 @@ Enable **Pause next sync after upload** in **Sync testing · Debug build**, then
 
 Turn on Airplane Mode with Wi-Fi off, then tap **Resume sync**. Expect a network error with the recording retained. Reconnect and return to the app; foreground sync may retry automatically. If needed, tap **Sync saved recordings**. Verify exactly one memo and transcript. The toggle is one-shot and off by default; restarting the app clears the pause. These controls and the pause hook are compiled out of Release builds. This tests interruption between upload and confirmation, not a connection drop partway through uploading bytes.
 
+### Isolated upload app (build only)
+
+Use the **ThoughtjarUpload** project, not the regular Thoughtjar scheme, for the disposable Mac fixture. From the repo root, these commands build without signing, installing, launching or starting a server. The example address is synthetic; there is no default.
+
+```sh
+xcodegen generate --spec ios/LocalUpload.yml
+xcodebuild -project ios/ThoughtjarUpload.xcodeproj -scheme ThoughtjarUpload \
+  -configuration Debug -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO \
+  UPLOAD_TEST_ORIGIN=https://192.168.1.20:8443 build
+```
+
+- **Jar Upload Test** uses bundle ID `app.thoughtjar.uploadtest`, its own sandbox, `UploadTestRecordings` and a separate Keychain service. No credentials are bundled. Only use a disposable account and synthetic audio.
+- Set the exact Mac HTTPS origin (RFC 1918 IPv4, optional port, no trailing slash). The derived plist and app validate it. API calls and the returned PUT URL must use that origin, including the same explicit port. Redirects are refused. Normal certificate and IP address checks apply; an unavailable server or untrusted certificate is a failure, not a reason to change trust or switch servers.
+- Offline checks: `python3 ios/scripts/test_upload_plist.py` validates build settings. On macOS, `swift run --package-path ios/ThoughtjarCore -c debug ThoughtjarCoreChecks --local-upload` uses an in-process URL protocol, not a listener.
+
+Stop after the build and offline checks. Listener access, device installation, trust changes and the physical run require separate approval. Only Nikema can confirm physical mid-upload recovery before TestFlight; local fixtures are not release evidence.
+
 ### Interrupted audio transfer check (Debug only)
 
 1. Start online with an empty sync queue (do not delete saved recordings). Under the recorder in **Sync testing · Debug build**, leave **Pause next sync after upload** off and enable **Pause next upload partway through**. Check for **Upload pause armed**, then save a short recording.

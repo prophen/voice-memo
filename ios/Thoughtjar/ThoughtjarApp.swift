@@ -14,7 +14,7 @@ import ThoughtjarCore
     }
     var body: some Scene {
         WindowGroup {
-            #if DEBUG
+            #if DEBUG && !LOCAL_UPLOAD
             if ProcessInfo.processInfo.arguments.contains("-simulatePipCall") {
                 SimulatedPipCall().tint(JarStyle.link).font(JarStyle.body())
             } else {
@@ -27,7 +27,7 @@ import ThoughtjarCore
     }
 
     @ViewBuilder private var root: some View {
-        #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
+        #if DEBUG && targetEnvironment(simulator) && !LOCAL_UPLOAD && !LOCAL_PIP
         if OfflineAudioExport.enabled {
             if OfflineAudioExport.tone?.isEmpty == false {
                 NavigationStack { MemoView(memo: OfflineAudioExport.memo, model: model) }
@@ -150,6 +150,9 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    #if LOCAL_UPLOAD
+                    Text("Upload test only · \(model.server)").font(.headline)
+                    #endif
                     if let message = model.message { notice(message, icon: "info.circle") }
                     if let warning = model.refreshWarning { notice(warning, icon: "arrow.clockwise") }
                     #if DEBUG && LOCAL_PIP
@@ -159,7 +162,7 @@ struct ContentView: View {
                         Button("Sign in to sample account") { model.signInSample() }
                     }
                     #else
-                    #if DEBUG && targetEnvironment(simulator)
+                    #if DEBUG && targetEnvironment(simulator) && !LOCAL_UPLOAD
                     if AppModel.simulatingUpload {
                         recorderSection
                     } else {
@@ -270,7 +273,7 @@ struct ContentView: View {
         }
         #endif
         recorderCard
-            #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
+            #if DEBUG && targetEnvironment(simulator) && !LOCAL_UPLOAD && !LOCAL_PIP
             .disabled(AppModel.simulatingUpload)
             #endif
     }
@@ -377,6 +380,9 @@ struct ContentView: View {
                     Text("Sign in").font(.headline).foregroundStyle(JarStyle.page).frame(maxWidth: .infinity).padding(.vertical, 10)
                 }.buttonStyle(.borderedProminent)
                     .disabled(!canSignIn)
+                #if LOCAL_UPLOAD
+                Text("Use only the disposable test account.").font(.subheadline)
+                #else
                 Group {
                     Button("Create an account") { openForm(.create) }
                     Button("Verify email") { openForm(.verify) }
@@ -384,6 +390,7 @@ struct ContentView: View {
                 }
                 .frame(minHeight: 44)
                 .disabled(accountLocked || model.api == nil)
+                #endif
                 recordingPrivacy
             }.jarCard()
             sampleButton
@@ -569,9 +576,13 @@ struct ContentView: View {
     private var recordingPrivacy: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Thoughtjar saves recordings and imported audio on this iPhone first, then automatically tries to upload them to your account. A copy stays on this iPhone after sync.")
+            #if LOCAL_UPLOAD
+            Text("Use synthetic audio only. Uploads go to the private test Mac.")
+            #else
             Text("Harakumo stores your audio in your account. Thoughtjar sends the audio to OpenAI for transcription.")
             Link("Privacy policy", destination: URL(string: "https://thoughtjar.app/privacy")!)
                 .frame(minHeight: 44)
+            #endif
         }
         .font(JarStyle.body(15, relativeTo: .subheadline))
         .foregroundStyle(JarStyle.muted)
@@ -604,7 +615,7 @@ struct ContentView: View {
     }
     #if DEBUG
     private var pauseInstructions: String {
-        #if targetEnvironment(simulator) && !LOCAL_PIP
+        #if targetEnvironment(simulator) && !LOCAL_UPLOAD && !LOCAL_PIP
         if AppModel.simulatingUpload { return "Resume to simulate network loss. No connection change needed." }
         #endif
         return "Turn on Airplane Mode with Wi-Fi off, then resume. Wait for a network error before reconnecting."
@@ -613,7 +624,7 @@ struct ContentView: View {
     private var uploadStatus: some View {
         let test = model.uploadTest
         return VStack(alignment: .leading, spacing: 8) {
-            #if targetEnvironment(simulator) && !LOCAL_PIP
+            #if targetEnvironment(simulator) && !LOCAL_UPLOAD && !LOCAL_PIP
             if AppModel.simulatingUpload {
                 Text("Simulator fixture · Synthetic counts · No network").font(.caption.bold())
                 if test.outcome != nil {

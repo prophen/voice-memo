@@ -65,3 +65,5 @@ yarn-error.log*
 /renderer/.cf/
 /renderer/.cloudflare/
 /ios/ThoughtjarLocal.xcodeproj/
+/ios/ThoughtjarUpload.xcodeproj/
+/ios/Upload-Info.plist

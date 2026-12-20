@@ -718,6 +718,13 @@ private func debugUploadDiagnosticsChecks() throws {
 
 @main struct CoreChecks {
     @MainActor static func main() async throws {
+        #if DEBUG
+        if CommandLine.arguments.dropFirst() == ["--local-upload"] {
+            try await localUploadChecks()
+            print("Passed isolated upload checks.")
+            return
+        }
+        #endif
         if CommandLine.arguments.dropFirst().isEmpty || CommandLine.arguments.dropFirst() == ["--playback-takeover"] {
             try await playbackTakeoverChecks()
             if CommandLine.arguments.dropFirst() == ["--playback-takeover"] { return }

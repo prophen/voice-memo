@@ -3,9 +3,14 @@ import Security
 import ThoughtjarCore
 
 enum KeychainSession {
+    #if LOCAL_UPLOAD
+    private static let service = "app.thoughtjar.uploadtest.session"
+    #else
+    private static let service = "app.thoughtjar.session"
+    #endif
     private static func query(server: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "app.thoughtjar.session",
+         kSecAttrService as String: service,
          kSecAttrAccount as String: server]
     }
     static func load(server: String) throws -> Session? {
