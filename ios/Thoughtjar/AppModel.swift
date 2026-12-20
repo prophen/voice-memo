@@ -140,9 +140,11 @@ import ThoughtjarCore
         do {
             #if LOCAL_UPLOAD
             guard Bundle.main.bundleIdentifier == "app.thoughtjar.uploadtest",
-                  let origin = Bundle.main.object(forInfoDictionaryKey: "UploadTestOrigin") as? String
+                  let origin = Bundle.main.object(forInfoDictionaryKey: "UploadTestOrigin") as? String,
+                  let authority = Bundle.main.object(forInfoDictionaryKey: "UploadTestCA") as? Data
             else { throw URLError(.badURL) }
-            let client = try APIClient.localUploadTest(origin: origin)
+            let trust = try UploadTrust(origin: origin, authority: authority)
+            let client = try APIClient.localUploadTest(origin: origin, delegate: trust)
             let directory = "UploadTestRecordings"
             #else
             let configured = Bundle.main.object(forInfoDictionaryKey: "ThoughtjarServerURL") as? String ?? "https://thoughtjar.app"

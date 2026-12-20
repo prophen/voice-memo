@@ -245,18 +245,30 @@ Turn on Airplane Mode with Wi-Fi off, then tap **Resume sync**. Expect a network
 
 ### Isolated upload app (build only)
 
-Use the **ThoughtjarUpload** project, not the regular Thoughtjar scheme, for the disposable Mac fixture. From the repo root, these commands build without signing, installing, launching or starting a server. The example address is synthetic; there is no default.
+Use the **ThoughtjarUpload** project, not the regular Thoughtjar scheme, for the disposable Mac fixture. Offline verification from the repo root:
+
+```sh
+python3 ios/scripts/test_upload_plist.py
+# macOS: synthetic Security.framework checks and unsigned Debug build
+bash ios/scripts/check-upload-trust.sh --build
+swift run --package-path ios/ThoughtjarCore -c debug ThoughtjarCoreChecks --local-upload
+```
+
+The shell check generates throwaway certificates in a temporary directory. The core check uses an in-process URL protocol. Neither requires a listener, installation, device trust changes or app launch.
+
+For a separate local build, supply the **public CA certificate only** (single PEM or DER file outside the repo, absolute path). Never supply a key, chain or identity bundle. The example address is synthetic; replace it with the exact Mac origin. Neither input has a default.
 
 ```sh
 xcodegen generate --spec ios/LocalUpload.yml
 xcodebuild -project ios/ThoughtjarUpload.xcodeproj -scheme ThoughtjarUpload \
   -configuration Debug -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO \
-  UPLOAD_TEST_ORIGIN=https://192.168.1.20:8443 build
+  UPLOAD_TEST_ORIGIN=https://192.168.1.20:8443 \
+  UPLOAD_TEST_CA_FILE="/absolute/path/to/public-ca.pem" build
 ```
 
 - **Jar Upload Test** uses bundle ID `app.thoughtjar.uploadtest`, its own sandbox, `UploadTestRecordings` and a separate Keychain service. No credentials are bundled. Only use a disposable account and synthetic audio.
 - Set the exact Mac HTTPS origin (RFC 1918 IPv4, optional port, no trailing slash). The derived plist and app validate it. API calls and the returned PUT URL must use that origin, including the same explicit port. Redirects are refused. Normal certificate and IP address checks apply; an unavailable server or untrusted certificate is a failure, not a reason to change trust or switch servers.
-- Offline checks: `python3 ios/scripts/test_upload_plist.py` validates build settings. On macOS, `swift run --package-path ios/ThoughtjarCore -c debug ThoughtjarCoreChecks --local-upload` uses an in-process URL protocol, not a listener.
+- Only this Debug project's derived plist contains the public CA bytes. Its API and upload session accepts only a valid TLS server chain to that authority for the configured IP and port. The server certificate needs that IP in its subject alternative names. Rebuild if the CA or address changes; do not install a trust profile.
 
 Stop after the build and offline checks. Listener access, device installation, trust changes and the physical run require separate approval. Only Nikema can confirm physical mid-upload recovery before TestFlight; local fixtures are not release evidence.
 

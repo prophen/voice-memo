@@ -33,11 +33,12 @@ import Foundation
     public func resumeDebugUpload() { debugBody?.resume() }
     private var isolatedUpload = false
 
-    public static func localUploadTest(origin: String) throws -> APIClient {
-        try localUploadTest(origin: origin, configuration: .ephemeral)
+    public static func localUploadTest(origin: String, delegate: any URLSessionTaskDelegate) throws -> APIClient {
+        try localUploadTest(origin: origin, configuration: .ephemeral, delegate: delegate)
     }
 
-    package static func localUploadTest(origin: String, configuration: URLSessionConfiguration) throws -> APIClient {
+    package static func localUploadTest(origin: String, configuration: URLSessionConfiguration,
+                                        delegate: (any URLSessionTaskDelegate)? = nil) throws -> APIClient {
         guard let url = URL(string: origin), let host = url.host,
               origin == "https://" + host + (url.port.map { ":\($0)" } ?? ""),
               (1...65535).contains(url.port ?? 443) else { throw URLError(.badURL) }
@@ -49,7 +50,7 @@ import Foundation
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 180
-        let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+        let session = URLSession(configuration: configuration, delegate: delegate ?? NoRedirect(), delegateQueue: nil)
         let client = try APIClient(baseURL: url, session: session)
         client.isolatedUpload = true
         return client
