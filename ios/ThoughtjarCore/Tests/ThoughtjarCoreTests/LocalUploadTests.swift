@@ -37,7 +37,7 @@ private final class UploadFixture: URLProtocol, @unchecked Sendable {
     for invalid in ["", "https://thoughtjar.app", "http://10.0.0.1", "https://172.32.0.1",
                     origin + "/path", origin + "?query", "https://user@10.0.0.1"] {
         do {
-            _ = try APIClient.localUploadTest(origin: invalid)
+            _ = try APIClient.localUploadTest(origin: invalid, configuration: .ephemeral)
             throw CheckFailure("Accepted invalid test origin")
         } catch let error as URLError where error.code == .badURL {}
     }
