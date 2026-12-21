@@ -106,13 +106,24 @@ private struct AskPipSheet: View {
             if chat.isRewinding {
                 ProgressView("Looking back at yesterday…")
             } else {
-                Button(chat.rewindFailure != nil ? "Try again" : chat.rewind == nil ? "Recap yesterday’s memos" : "Refresh recap") {
+                let title = chat.rewindFailure != nil ? "Try again" : chat.rewind == nil ? "Recap yesterday’s memos" : "Refresh recap"
+                Button {
                     Task {
                         guard model.account?.id == owner, let api = model.api else { return }
                         do { try await chat.refreshRewind { try await api.digest($0) } }
                         catch { model.handleAuthorization(error) }
                     }
-                }.frame(minHeight: 44)
+                } label: {
+                    Label(title, systemImage: chat.rewind == nil ? "clock.arrow.circlepath" : "arrow.clockwise")
+                        .font(JarStyle.heading(17, relativeTo: .headline))
+                        .foregroundStyle(JarStyle.page)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(JarStyle.link)
+                .controlSize(.large)
+                .buttonBorderShape(.roundedRectangle(radius: 14))
             }
         }
     }
