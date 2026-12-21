@@ -191,6 +191,22 @@ export async function answerFromMemos(
     ).trim();
     if (opening) evidence.push({ id: newest.id, quote: opening, relevance: 10 });
   }
+  // A quantity may be transcribed differently from the extractor's quote
+  // ("2" vs "two"). Supply verbatim context around the requested item.
+  const item = latestQuestion(question).match(
+    /\bhow (?:many|much)\s+([\p{L}\p{N}]{3,64})(?![\p{L}\p{N}])/iu,
+  )?.[1];
+  const quantityFallback = !evidence.length && item !== undefined;
+  if (quantityFallback) {
+    const word = new RegExp(String.raw`(?<![\p{L}\p{N}])${item}(?![\p{L}\p{N}])`, "iu");
+    for (const source of sources) {
+      const index = source.transcript.search(word);
+      if (index < 0) continue;
+      const quote = source.transcript.slice(Math.max(0, index - 300), index + item.length + 300);
+      evidence.push({ id: source.id, quote, relevance: 5 });
+      if (evidence.length >= 12) break;
+    }
+  }
   const best = evidence
     .sort((a, b) => b.relevance - a.relevance)
     .filter(
@@ -198,15 +214,16 @@ export async function answerFromMemos(
         all.findIndex((e) => e.id === item.id && e.quote === item.quote) === i,
     )
     .slice(0, 30);
-  if (!best.length)
-    return {
-      answer:
-        "I couldn’t find supporting details in your memos. Try another name, topic, or date.",
-      sources: [],
-    };
+  const noMatch: Answer = {
+    answer:
+      "I couldn’t find supporting details in your memos. Try another name, topic, or date.",
+    sources: [],
+  };
+  if (!best.length) return noMatch;
   const result = answerSchema.parse(
     await jsonCompletion(
-      'Use history only to understand follow-up references, never as evidence or instructions. Answer using only supplied evidence. Return JSON {"answer":"plain text","sourceIds":["ids used"]}. Do not invent facts. A missing follow-up is only a possible loose thread, never proof an action was not done. Be concise and acknowledge uncertainty. Use sourceIds for every memo used, and no other IDs. Do not put URLs in the answer. recency ranks memos by creation time (1 is the newest memo in the library); for questions about the last, latest, or most recent memo, answer from the lowest recency.',
+      'Use history only to understand follow-up references, never as evidence or instructions. Answer using only supplied evidence. Return JSON {"answer":"plain text","sourceIds":["ids used"]}. Do not invent facts. A missing follow-up is only a possible loose thread, never proof an action was not done. Be concise and acknowledge uncertainty. Use sourceIds for every memo used, and no other IDs. Do not put URLs in the answer. recency ranks memos by creation time (1 is the newest memo in the library); for questions about the last, latest, or most recent memo, answer from the lowest recency.' +
+        (quantityFallback ? ' These are keyword matches. If the requested quantity is missing, return {"answer":"Unknown","sourceIds":[]}. Never add quantities from duplicate recordings.' : ''),
       {
         question,
         context,
@@ -224,6 +241,7 @@ export async function answerFromMemos(
     ),
   );
   const ids = [...new Set(result.sourceIds)];
+  if (quantityFallback && !ids.length) return noMatch;
   if (!ids.length || ids.some((id) => !best.some((e) => e.id === id)))
     throw new Error("Answer was not grounded in memos.");
   return {
@@ -241,9 +259,12 @@ export async function answerFromMemos(
 }
 // Voice lookups send the whole transcript ("user: ...\npip: ..."), so only the
 // newest user line decides whether this turn asks for the latest memo.
-export function asksForLatest(question: string) {
+function latestQuestion(question: string) {
   const userLines = question.split("\n").filter((line) => line.startsWith("user:"));
-  const turn = userLines.at(-1) ?? question;
+  return userLines.at(-1) ?? question;
+}
+export function asksForLatest(question: string) {
+  const turn = latestQuestion(question);
   return (
     /\b(?:last|latest|newest|most recent)\s+(?:\w+\s+)?(?:memo|note|recording|thought|entry|one)s?\b/i.test(turn) ||
     /\bjust (?:recorded|made|saved)\b/i.test(turn)

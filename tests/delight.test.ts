@@ -20,6 +20,42 @@ const response = (data: unknown) => ({
 });
 beforeEach(() => vi.resetAllMocks());
 describe("grounded voice answers", () => {
+  it("finds a quantity in the original transcript when extraction misses it", async () => {
+    const transcript = "On Saturday I'll plant basil and buy two blue pots.";
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [] }))
+      .mockResolvedValueOnce(response({ answer: "Two.", sourceIds: ["one"] }));
+    const result = await answerFromMemos(
+      "How many pots did I want?",
+      [{ ...source, transcript }],
+      "today",
+    );
+    expect(result.sources).toMatchObject([{ id: "one", quote: transcript }]);
+    expect(JSON.stringify(mocks.completion.mock.calls[1])).toContain(transcript);
+  });
+  it("keeps the no-match response when the item has no stated quantity", async () => {
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [] }))
+      .mockResolvedValueOnce(response({ answer: "Unknown", sourceIds: [] }));
+    const result = await answerFromMemos(
+      "How many pots did I want?",
+      [{ ...source, transcript: "I need to buy pots." }],
+      "today",
+    );
+    expect(result.sources).toEqual([]);
+    expect(result.answer).toContain("supporting details");
+    expect(mocks.completion).toHaveBeenCalledTimes(2);
+  });
+  it("does not infer a quantity from an unrelated word or an earlier question", async () => {
+    mocks.completion.mockResolvedValue(response({ evidence: [] }));
+    const result = await answerFromMemos(
+      "user: How many spots?\npip: Two.\nuser: How many pots?",
+      [{ ...source, transcript: "Two spots." }],
+      "today",
+    );
+    expect(result.sources).toEqual([]);
+    expect(mocks.completion).toHaveBeenCalledTimes(1);
+  });
   it("discards invented quotes and IDs before answering", async () => {
     mocks.completion.mockResolvedValue(
       response({
