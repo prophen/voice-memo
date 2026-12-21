@@ -193,16 +193,17 @@ export async function answerFromMemos(
   }
   // A quantity may be transcribed differently from the extractor's quote
   // ("2" vs "two"). Supply verbatim context around the requested item.
-  const item = latestQuestion(question).match(
-    /\bhow (?:many|much)\s+([\p{L}\p{N}]{3,64})(?![\p{L}\p{N}])/iu,
-  )?.[1];
-  const quantityFallback = !evidence.length && item !== undefined;
+  const phrase = latestQuestion(question)
+    .split(/\bhow (?:many|much)\s+/i, 2)[1]
+    ?.split(/\b(?:do|does|did|can|could|would|should|will|have|has|had|is|are|was|were|of|for|in|on|to)\b|[?.,!]/i, 1)[0];
+  const terms = phrase?.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const quantityFallback = !evidence.length && terms.length > 0;
   if (quantityFallback) {
-    const word = new RegExp(String.raw`(?<![\p{L}\p{N}])${item}(?![\p{L}\p{N}])`, "iu");
+    const word = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${terms.join("|")})(?![\p{L}\p{N}])`, "iu");
     for (const source of sources) {
       const index = source.transcript.search(word);
       if (index < 0) continue;
-      const quote = source.transcript.slice(Math.max(0, index - 300), index + item.length + 300);
+      const quote = source.transcript.slice(Math.max(0, index - 300), index + 300);
       evidence.push({ id: source.id, quote, relevance: 5 });
       if (evidence.length >= 12) break;
     }

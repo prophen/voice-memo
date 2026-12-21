@@ -20,13 +20,13 @@ const response = (data: unknown) => ({
 });
 beforeEach(() => vi.resetAllMocks());
 describe("grounded voice answers", () => {
-  it("finds a quantity in the original transcript when extraction misses it", async () => {
+  it.each(["pots", "new pots"])("finds a quantity for %s when extraction misses it", async (item) => {
     const transcript = "On Saturday I'll plant basil and buy two blue pots.";
     mocks.completion
       .mockResolvedValueOnce(response({ evidence: [] }))
       .mockResolvedValueOnce(response({ answer: "Two.", sourceIds: ["one"] }));
     const result = await answerFromMemos(
-      "How many pots did I want?",
+      `How many ${item} did I want?`,
       [{ ...source, transcript }],
       "today",
     );
