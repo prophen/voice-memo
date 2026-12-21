@@ -7,11 +7,19 @@ struct AskPipButton: View {
 
     var body: some View {
         Button { presented = true } label: {
-            Label("Ask Pip", systemImage: "bubble.left.and.text.bubble.right")
-                .font(JarStyle.heading(17, relativeTo: .headline))
-                .padding(.horizontal, 16).frame(minHeight: 44)
-                .background(JarStyle.chip, in: Capsule())
+            HStack(spacing: 12) {
+                Image("Firefly").resizable().scaledToFit().frame(width: 42, height: 42)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ask Pip").font(JarStyle.heading(18, relativeTo: .headline))
+                    Text("Answers from your memos").font(JarStyle.body(14, relativeTo: .subheadline))
+                        .foregroundStyle(JarStyle.ink)
+                }
+                Spacer()
+                Image(systemName: "bubble.left.and.text.bubble.right.fill").accessibilityHidden(true)
+            }.padding(.vertical, 4)
         }
+        .buttonStyle(JarActionStyle())
         .disabled(model.account == nil || model.audioBlocked)
         .onChange(of: model.account?.id) { presented = false }
         .sheet(isPresented: $presented) {
@@ -26,6 +34,7 @@ private struct AskPipSheet: View {
     let model: AppModel
     let owner: String
     @Bindable var chat: PipConversation
+    @State private var showVoiceSettings = false
     @FocusState private var questionFocused: Bool
     @AppStorage("thoughtjar.pipVoice") private var voice = PipVoice.marin
     @Environment(\.dismiss) private var dismiss
@@ -35,19 +44,16 @@ private struct AskPipSheet: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        voiceControls
+                        if showVoiceSettings { voiceControls.jarCard().id("voice-settings") }
+                        if chat.exchanges.isEmpty { welcome }
                         rewindControls
-                        Text("Ask about any of your processed memos.")
-                            .foregroundStyle(JarStyle.muted)
-                        if chat.exchanges.isEmpty {
-                            Button("What did I talk about in my latest memo?") {
-                                chat.draft = "What did I talk about in my latest memo?"
-                            }.disabled(chat.isAsking)
-                        }
                         ForEach(chat.exchanges) { exchange in
                             exchangeCard(exchange).id(exchange.id)
                         }
                     }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onChange(of: showVoiceSettings) {
+                    if showVoiceSettings { proxy.scrollTo("voice-settings", anchor: .top) }
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: chat.exchanges.last?.id, initial: true) { _, id in
@@ -78,11 +84,33 @@ private struct AskPipSheet: View {
             .navigationTitle("Ask Pip").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("Voice settings", systemImage: "gearshape") {
+                        questionFocused = false
+                        showVoiceSettings.toggle()
+                    }
                     Button("New conversation", systemImage: "square.and.pencil") { chat.reset() }
                 }
             }
         }
+    }
+
+    private var welcome: some View {
+        VStack(spacing: 12) {
+            Image("Firefly").resizable().scaledToFit().frame(height: 112)
+                .accessibilityHidden(true)
+            Text("Hi, I’m Pip. Ask me about anything you’ve recorded.")
+                .font(JarStyle.heading(18, relativeTo: .headline))
+                .multilineTextAlignment(.center)
+            ForEach(["What did I record today?", "What are my open to-dos?", "Sum up this week"], id: \.self) { question in
+                Button(question) {
+                    chat.draft = question
+                    questionFocused = true
+                }
+                .buttonStyle(JarActionStyle())
+                .disabled(chat.isAsking)
+            }
+        }.frame(maxWidth: .infinity)
     }
 
     private var voiceControls: some View {
@@ -150,7 +178,7 @@ private struct AskPipSheet: View {
                     else { Image(systemName: playing ? "pause.fill" : replay ? "arrow.counterclockwise" : "play.fill") }
                     Text(title)
                 }.frame(minHeight: 44)
-            }.disabled(!loading && !playing && model.audioBlocked)
+            }.buttonStyle(JarActionStyle()).disabled(!loading && !playing && model.audioBlocked)
         }
     }
 
@@ -193,9 +221,10 @@ private struct AskPipSheet: View {
                     }
                     .accessibilityLabel("Hide keyboard")
                 }
-                TextField("Ask Pip", text: $chat.draft, axis: .vertical)
+                TextField("Ask Pip", text: $chat.draft,
+                          prompt: Text("Type a question…").foregroundColor(JarStyle.muted), axis: .vertical)
                     .focused($questionFocused)
-                    .lineLimit(1...5).textFieldStyle(.roundedBorder).disabled(chat.isAsking)
+                    .lineLimit(1...5).jarInput(focused: questionFocused).disabled(chat.isAsking)
                 Button {
                     questionFocused = false
                     Task {
@@ -204,11 +233,15 @@ private struct AskPipSheet: View {
                         catch { model.handleAuthorization(error) }
                     }
                 } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.largeTitle)
-                        .frame(width: 44, height: 44)
+                    Image(systemName: "paperplane.fill").font(.title3)
+                        .frame(width: 20, height: 36)
                 }
+                .buttonStyle(JarActionStyle(primary: true))
                 .accessibilityLabel("Send question").disabled(!chat.canSend)
             }
+            Text("AI-generated voice · Answers from your memos")
+                .font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted)
+                .multilineTextAlignment(.center).frame(maxWidth: .infinity)
         }.padding().background(JarStyle.panel)
     }
 }

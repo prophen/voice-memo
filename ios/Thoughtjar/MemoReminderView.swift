@@ -30,7 +30,7 @@ struct MemoReminderView: View {
             Text("Calendar reminder").font(JarStyle.heading(17, relativeTo: .headline))
             if let suggestion {
                 TextField("Reminder title", text: $title, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
+                    .jarInput()
                 Text(verbatim: suggestion.description).textSelection(.enabled)
                 if let quote = suggestion.suggestedTime {
                     Text("You mentioned: “\(quote)”").foregroundStyle(JarStyle.muted)

@@ -97,16 +97,33 @@ private func libraryPage(_ ids: Range<Int>, more: Bool) throws -> MemoPage {
         throw CheckFailure("Expected failed pagination")
     } catch is URLError {}
     try check(library.failed && library.memos.count == 50 && library.hasMore)
+    for _ in 0..<4 { library.nextPage() }
+    try check(library.canAdvance && library.needsMoreForNextPage)
     try await library.load(filter: combined, more: true) { filter, offset in
         try check(filter == combined && offset == 50)
         return try libraryPage(49..<99, more: true)
     }
+    try check(!library.needsMoreForNextPage)
+    for _ in 0..<4 { library.nextPage() }
+    // One overlapping server row leaves only nine cached memos for the next screen.
+    try check(library.pageIndex == 8 && library.needsMoreForNextPage)
+    for _ in 0..<8 { library.previousPage() }
     try await library.load(filter: combined, more: true) { _, offset in
         try check(offset == 100)
         return try libraryPage(99..<102, more: false)
     }
     try check(!library.failed && !library.hasMore && library.memos.map(\.id) == (0..<102).map { String($0) })
     try check(library.days(calendar: calendar).map { $0.memos.count } == [51, 51])
+    for index in 0...10 {
+        let days = library.days(currentPageOnly: true, calendar: calendar)
+        let expected = (index * 10)..<min(index * 10 + 10, 102)
+        try check(days.flatMap { $0.memos }.map(\.id) == expected.map { String($0) })
+        try check(library.canAdvance == (index < 10))
+        library.nextPage()
+    }
+    try check(library.pageIndex == 10)
+    library.previousPage()
+    try check(library.pageIndex == 9)
     do {
         try await library.load(filter: combined) { _, offset in
             if offset == 0 { return try libraryPage(1..<51, more: true) }
@@ -116,7 +133,7 @@ private func libraryPage(_ ids: Range<Int>, more: Bool) throws -> MemoPage {
     } catch is URLError {}
     try check(library.memos.count == 102 && library.memos.first?.id == "0")
     try await library.load(filter: monday) { _, _ in empty }
-    try check(library.state == .empty && library.filter.active && !library.hasMore)
+    try check(library.state == .empty && library.filter.active && !library.hasMore && library.pageIndex == 0)
     do {
         try await library.load(filter: all) { _, _ in throw URLError(.notConnectedToInternet) }
     } catch is URLError {}
