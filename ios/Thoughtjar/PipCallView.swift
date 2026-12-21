@@ -132,7 +132,7 @@ struct PipCallView<Controls: View>: View {
                         end
                     } else {
                         Button(call.phase == .ended ? "Start call" : "Retry", action: start)
-                            .buttonStyle(.borderedProminent).foregroundStyle(JarStyle.page)
+                            .buttonStyle(JarActionStyle(primary: true))
                     }
                 }.controlSize(.large)
             }

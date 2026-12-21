@@ -390,8 +390,8 @@ struct ContentView: View {
                     passwordField
                 }.disabled(model.busy)
                 Button(action: submitSignIn) {
-                    Text("Sign in").font(.headline).foregroundStyle(JarStyle.page).frame(maxWidth: .infinity).padding(.vertical, 10)
-                }.buttonStyle(.borderedProminent)
+                    Text("Sign in").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 10)
+                }.buttonStyle(JarActionStyle(primary: true))
                     .disabled(!canSignIn)
                 #if LOCAL_UPLOAD
                 Text("Use only the disposable test account.").font(.subheadline)
@@ -817,8 +817,8 @@ struct ContentView: View {
             if test.paused {
                 Text(pauseInstructions).font(.caption)
                 Button { model.resumeUpload() } label: {
-                    Text("Resume upload").bold().foregroundStyle(JarStyle.page)
-                }.buttonStyle(.borderedProminent).tint(JarStyle.link).controlSize(.large)
+                    Text("Resume upload").bold()
+                }.buttonStyle(JarActionStyle(primary: true))
                 Button("Cancel test upload", role: .destructive) { model.cancelPausedUpload() }
             }
             if let outcome = test.outcome { Text(outcome).bold() }

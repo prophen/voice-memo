@@ -26,7 +26,7 @@ struct TranscriptEmailView: View {
                     if !recipient.isEmpty && validatedSignInEmail(recipient) == nil {
                         Text("Enter a valid email address.").foregroundStyle(JarStyle.muted)
                     }
-                    Button("Send", action: send).buttonStyle(.borderedProminent)
+                    Button("Send", action: send).buttonStyle(JarActionStyle(primary: true))
                         .disabled(validatedSignInEmail(recipient) == nil)
                 case .sending:
                     ProgressView("Sending…")
