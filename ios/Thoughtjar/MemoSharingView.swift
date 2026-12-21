@@ -47,7 +47,7 @@ struct MemoSharingView: View {
                         }.textSelection(.enabled).jarCard()
                         if link == nil {
                             Button("Create public link") { Task { await change(enabled: true) } }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(JarActionStyle(primary: true))
                         }
                     } else {
                         Text("Preview unavailable. You can still revoke this link.")

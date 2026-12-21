@@ -135,11 +135,9 @@ struct PlusView: View {
                         } label: {
                             Text("Subscribe for \(product.displayPrice) per month")
                                 .fontWeight(.semibold)
-                                .foregroundStyle(JarStyle.page)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(JarStyle.link)
+                        .buttonStyle(JarActionStyle(primary: true))
                         .disabled(store.plan == nil || store.working || restoring)
                     } else {
                         Button("Load monthly price") { Task { await store.loadProduct() } }

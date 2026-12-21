@@ -144,14 +144,10 @@ private struct AskPipSheet: View {
                 } label: {
                     Label(title, systemImage: chat.rewind == nil ? "clock.arrow.circlepath" : "arrow.clockwise")
                         .font(JarStyle.heading(17, relativeTo: .headline))
-                        .foregroundStyle(JarStyle.page)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, minHeight: 24)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(JarStyle.link)
-                .controlSize(.large)
-                .buttonBorderShape(.roundedRectangle(radius: 14))
+                .buttonStyle(JarActionStyle(primary: true))
             }
         }
     }
