@@ -418,6 +418,15 @@ export const memosRouter = createTRPCRouter({
   }),
   byId: protectedProcedure.input(idInput).query(async ({ input, ctx }) => {
     const memo = await getMemo(input.id, ctx.user.id);
+    // Retire a previously published token if the current filter hides it.
+    // A future policy change must not revive a link the owner can't revoke.
+    if (memo.share_token && objectionable(memo)) {
+      await query(
+        "UPDATE memos SET share_token=NULL WHERE id=? AND owner_id=? AND share_token=? AND updated_at=?",
+        [input.id, ctx.user.id, memo.share_token, memo.updated_at],
+      );
+      memo.share_token = null;
+    }
     const actions = await query<Action>(
       "SELECT id, kind, content, created_at FROM memo_actions WHERE memo_id = ? ORDER BY created_at DESC",
       [input.id],

@@ -539,6 +539,8 @@ try {
   db.prepare("DELETE FROM memo_emails WHERE owner_id='system:reports'").run();
   db.prepare("UPDATE memos SET transcript='I will kill you' WHERE id=?").run(id);
   assert.equal((await dispatch('/share/' + report.token)).status, 404);
+  assert.equal((await rpc('memos.byId', { id })).data.shareToken, null);
+  assert.equal(db.prepare('SELECT share_token FROM memos WHERE id=?').get(id).share_token, null);
   assert.equal((await rpc('memos.share', { id, enabled: true }, true)).status, 412);
   assert.equal((await rpc('memos.share', { id, enabled: false }, true)).status, 200);
   db.prepare('UPDATE memos SET transcript=? WHERE id=?').run(transcript, id);
