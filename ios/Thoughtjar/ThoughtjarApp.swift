@@ -45,6 +45,10 @@ import ThoughtjarCore
 
     private var content: some View {
         ContentView(model: model).tint(JarStyle.link).font(JarStyle.body())
+            #if !LOCAL_UPLOAD && !LOCAL_PIP
+            .task(id: model.account?.id) { await model.plusStore.listen(model: model) }
+            .task(id: model.account?.id) { await model.plusStore.refresh(model: model) }
+            #endif
     }
 }
 
@@ -626,6 +630,11 @@ struct ContentView: View {
                     Label(model.account?.email ?? "", systemImage: "person.crop.circle").textSelection(.enabled)
                     recordingPrivacy
                     #if !LOCAL_UPLOAD && !LOCAL_PIP
+                    NavigationLink {
+                        PlusView(model: model)
+                    } label: {
+                        Label("Plan and usage", systemImage: "chart.bar")
+                    }.frame(minHeight: 44)
                     processingPermission
                     #endif
                     if model.processingAllowed {
@@ -671,6 +680,12 @@ struct ContentView: View {
                 if let reason = model.busyReason { ProgressView(reason) }
                 if let error = model.deletionError { Text(error) }
             }
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack {
+                Text("Deleting your account does not cancel an Apple subscription. Cancel Plus separately to stop billing.").font(.footnote)
+                Link("Manage Subscription", destination: URL(string: "https://apps.apple.com/account/subscriptions")!)
+            }.padding().background(.regularMaterial)
         }
         .navigationTitle("Delete Account")
         .navigationBarBackButtonHidden(model.busy)

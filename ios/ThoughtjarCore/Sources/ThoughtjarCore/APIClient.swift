@@ -137,6 +137,21 @@ import Foundation
         return result
     }
     private static let unverified = APIError(status: 403, message: "Verify your email before signing in.")
+    public struct Plan: Decodable, Sendable {
+        public let accountToken: UUID
+        public let plus: Bool
+        public let minutes: Int
+        public let questions: Int
+        public let usedMilliseconds: Int
+        public let usedQuestions: Int
+    }
+    public func plan() async throws -> Plan {
+        try await call("plan")
+    }
+    public func verifyPurchase(transactionID: String, environment: String) async throws -> Plan {
+        let fields = ["transactionId": transactionID, "environment": environment]
+        return try await call("plan", method: "POST", body: JSONEncoder().encode(fields))
+    }
     public func account() async throws -> Account {
         let user: Account = try await call("session")
         guard user.verified else { throw Self.unverified }

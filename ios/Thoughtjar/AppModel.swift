@@ -4,6 +4,7 @@ import Observation
 import ThoughtjarCore
 
 @MainActor @Observable final class AppModel {
+    let plusStore = PlusStore()
     let playback = MemoPlayback()
     let pip = PipConversation()
     #if LIVE_PIP || (DEBUG && LOCAL_PIP)
@@ -26,6 +27,7 @@ import ThoughtjarCore
         didSet {
             restoreProcessingChoice()
             guard oldValue?.id != account?.id else { return }
+            plusStore.reset()
             audioSessionID = UUID()
             pendingDeletions = []
             #if LIVE_PIP || (DEBUG && LOCAL_PIP)
