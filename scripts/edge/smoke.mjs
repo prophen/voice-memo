@@ -223,7 +223,7 @@ try {
   assert.equal((await dispatch('/api/health')).status, 200);
   const htmlResponse = await dispatch('/login'); const html = await htmlResponse.text();
   assert.equal(htmlResponse.status, 200); assert(html.includes('id="root"')); assert(!html.includes('starting page'));
-  for (const route of ['/', '/settings', '/memos/' + randomUUID()]) assert.equal((await dispatch(route)).status, 200);
+  for (const route of ['/', '/support', '/settings', '/memos/' + randomUUID()]) assert.equal((await dispatch(route)).status, 200);
   for (const route of ['/not-a-route', '/assets/missing.js', '/share/bad-token', '/share/' + randomUUID()]) assert.equal((await dispatch(route)).status, 404);
   const js = /src="([^"]+\.js)"/.exec(html)[1];
   const asset = await dispatch(js); assert(asset.headers.get('cache-control').includes('immutable'));

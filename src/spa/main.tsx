@@ -9,6 +9,7 @@ import { Settings } from "~/components/settings";
 import { MemoLibrary } from "~/components/memo-library";
 import { MemoDetail } from "~/components/memo-detail";
 import { PrivacyPolicy } from "~/components/privacy-policy";
+import { Support } from "~/components/support";
 import { Landing } from "~/components/landing";
 import { usePathname, useRouter, Link } from "./navigation";
 import "~/styles/globals.css";
@@ -82,9 +83,12 @@ function Private({ id, settings = false }: { id?: string; settings?: boolean }) 
 function App() {
   const path = usePathname();
   useEffect(() => {
-    if (path !== "/login") document.title = path === "/privacy" ? "Privacy policy · Thoughtjar" : "Thoughtjar";
+    if (path === "/login") return;
+    if (path === "/support") document.title = "Thoughtjar support";
+    else document.title = path === "/privacy" ? "Privacy policy · Thoughtjar" : "Thoughtjar";
   }, [path]);
   if (path === "/privacy") return <PrivacyPolicy />;
+  if (path === "/support") return <Support />;
   if (path === "/login")
     return (
       <Login
