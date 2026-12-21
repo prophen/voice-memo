@@ -61,6 +61,30 @@ export async function reportMemo(token: string, reason: string) {
       });
     return;
   }
+  // Keep anonymous send reservations independent of link rotation, memo
+  // deletion and account deletion. Only the previous hour counts.
+  const cutoff = new Date(Date.now() - 3600_000).toISOString();
+  await query(
+    "DELETE FROM memo_emails WHERE owner_id='system:reports' AND created_at<=?",
+    [cutoff],
+  );
+  const reserved = await query(
+    `INSERT INTO memo_emails(id, owner_id, memo_id, created_at)
+     SELECT ?, 'system:reports', 'system:reports', ?
+     WHERE (SELECT COUNT(*) FROM memo_emails WHERE owner_id='system:reports' AND created_at>?) < 60
+     RETURNING id`,
+    [crypto.randomUUID(), new Date().toISOString(), cutoff],
+  );
+  if (!reserved.length) {
+    await query("UPDATE memo_reports SET reported_at=0 WHERE id=?", [
+      report.id,
+    ]);
+    throw new TRPCError({
+      code: "TOO_MANY_REQUESTS",
+      message:
+        "Report recorded. Email notifications are busy. Please email support directly for urgent concerns.",
+    });
+  }
   try {
     const result = await getHarakumo().mail.send({
       projectId: resourceId("HARAKUMO_PROJECT_ID"),

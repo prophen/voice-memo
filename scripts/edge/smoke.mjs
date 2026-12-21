@@ -531,6 +531,12 @@ try {
   assert.equal(emails[1].to, 'nikema@mail.grokbot.com');
   assert(emails[1].text.includes(report.token));
   assert(!emails[1].text.includes(transcript));
+  const reserve = db.prepare("INSERT INTO memo_emails(id,owner_id,memo_id,created_at) VALUES(?,'system:reports','system:reports',?)");
+  for (let i = 0; i < 59; i++) reserve.run(randomUUID(), new Date().toISOString());
+  const urgent = { ...report, reason: 'Harassment, hate or threats' };
+  assert.equal((await rpc('memos.report', urgent, true, false)).status, 429);
+  assert.equal(emails.length, 2);
+  db.prepare("DELETE FROM memo_emails WHERE owner_id='system:reports'").run();
   db.prepare("UPDATE memos SET transcript='I will kill you' WHERE id=?").run(id);
   assert.equal((await dispatch('/share/' + report.token)).status, 404);
   assert.equal((await rpc('memos.share', { id, enabled: true }, true)).status, 412);
