@@ -20,6 +20,76 @@ const response = (data: unknown) => ({
 });
 beforeEach(() => vi.resetAllMocks());
 describe("grounded voice answers", () => {
+  it.each(["pots", "new pots"])("finds a quantity for %s when extraction misses it", async (item) => {
+    const transcript = "On Saturday I'll plant basil and buy two blue pots.";
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [] }))
+      .mockResolvedValueOnce(response({ answer: "Two.", sourceIds: ["one"] }));
+    const result = await answerFromMemos(
+      `How many ${item} did I want?`,
+      [{ ...source, transcript }],
+      "today",
+    );
+    expect(result.sources).toMatchObject([{ id: "one", quote: transcript }]);
+    expect(JSON.stringify(mocks.completion.mock.calls[1])).toContain(transcript);
+  });
+  it("ranks an older count ahead of thirty mentions without quantities", async () => {
+    const recent = Array.from({ length: 30 }, (_, i) => ({
+      ...source, id: String(i), transcript: "Look at pots.",
+    }));
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [] }))
+      .mockResolvedValueOnce(response({ answer: "Two.", sourceIds: ["one"] }));
+    const result = await answerFromMemos("How many pots?", [
+      ...recent, { ...source, transcript: "Buy two blue pots." },
+    ], "today");
+    expect(result.sources[0]?.quote).toBe("Buy two blue pots.");
+  });
+  it("prefers a fractional amount over numbers in unrelated sentences", async () => {
+    const recent = Array.from({ length: 30 }, (_, i) => ({
+      ...source, id: String(i), transcript: "I bought 3 plates. I need flour.",
+    }));
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [] }))
+      .mockResolvedValueOnce(response({ answer: "A quarter cup.", sourceIds: ["one"] }));
+    const result = await answerFromMemos("How much flour?", [
+      ...recent,
+      { ...source, transcript: "Add a quarter cup of flour." },
+    ], "today");
+    expect(result.sources[0]?.quote).toBe("Add a quarter cup of flour.");
+  });
+  it("cites the later passage containing the count", async () => {
+    const transcript = "Look at three pots. " + "Gardening. ".repeat(90) + "Buy two blue pots.";
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [] }))
+      .mockResolvedValueOnce(response({ answer: "Two.", sourceIds: ["one:1"] }));
+    const result = await answerFromMemos("How many pots?", [{ ...source, transcript }], "today");
+    expect(result.sources[0]?.id).toBe("one");
+    expect(result.sources[0]?.quote).toContain("Buy two blue pots.");
+  });
+  it("keeps the no-match response when the item has no stated quantity", async () => {
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [] }))
+      .mockResolvedValueOnce(response({ answer: "Unknown", sourceIds: [] }));
+    const result = await answerFromMemos(
+      "How many pots did I want?",
+      [{ ...source, transcript: "I need to buy pots." }],
+      "today",
+    );
+    expect(result.sources).toEqual([]);
+    expect(result.answer).toContain("supporting details");
+    expect(mocks.completion).toHaveBeenCalledTimes(2);
+  });
+  it("does not infer a quantity from an unrelated word or an earlier question", async () => {
+    mocks.completion.mockResolvedValue(response({ evidence: [] }));
+    const result = await answerFromMemos(
+      "user: How many spots?\npip: Two.\nuser: How many pots?",
+      [{ ...source, transcript: "Two spots." }],
+      "today",
+    );
+    expect(result.sources).toEqual([]);
+    expect(mocks.completion).toHaveBeenCalledTimes(1);
+  });
   it("discards invented quotes and IDs before answering", async () => {
     mocks.completion.mockResolvedValue(
       response({
@@ -32,6 +102,16 @@ describe("grounded voice answers", () => {
     const answer = await answerFromMemos("demo?", [source], "today");
     expect(answer.sources).toEqual([]);
     expect(mocks.completion).toHaveBeenCalledTimes(1);
+  });
+  it("preserves the best quote when two extracted quotes share a memo ID", async () => {
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [
+        { id: "one", quote: "next week", relevance: 10 },
+        { id: "one", quote: "demo", relevance: 5 },
+      ] }))
+      .mockResolvedValueOnce(response({ answer: "Next week.", sourceIds: ["one"] }));
+    const result = await answerFromMemos("When is the demo?", [source], "today");
+    expect(result.sources[0]?.quote).toBe("next week");
   });
   it("returns exact citations and passes dates to final synthesis", async () => {
     mocks.completion

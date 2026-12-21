@@ -189,6 +189,7 @@ struct SimulatedPipCall: View {
             let host = self == .expired ? "expired" : self == .offline ? "offline" : "local"
             let api = try APIClient(baseURL: URL(string: "https://\(host).invalid")!,
                                     token: self == .signedOut ? nil : "simulation", session: session)
+            api.processingAllowed = true
             try await Task.sleep(for: .seconds(1))
             _ = try await api.startPipSession(offer: "v=0 synthetic call offer", voice: voice)
         }

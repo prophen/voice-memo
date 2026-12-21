@@ -63,6 +63,7 @@ private let delegate = Data(#"{"type":"session.delegation.created","delegation":
     config.protocolClasses = [MemoLookupProtocol.self]
     let api = try APIClient(baseURL: URL(string: "https://example.invalid")!, token: "local-test",
                             session: URLSession(configuration: config))
+    api.processingAllowed = true
     var sent: [Data] = []
     let live = PipLiveConversation(voice: .marin, client: api) { sent.append($0) }
     live.receive(delegate)

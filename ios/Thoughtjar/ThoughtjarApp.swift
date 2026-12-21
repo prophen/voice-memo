@@ -140,6 +140,8 @@ struct ContentView: View {
     @State private var showingSignInError = false
     @State private var signedOutForm: SignedOutForm?
     @State private var showAccount = false
+    @State private var deletionPassword = ""
+    @State private var confirmDeletion = false
     @State private var showSample = false
     @State private var choosingAudio = false
     @State private var importOwner: String?
@@ -219,7 +221,7 @@ struct ContentView: View {
                 case .failure(let error): model.message = error.localizedDescription
                 }
             }
-            .sheet(isPresented: $showAccount) { accountSheet }
+            .sheet(isPresented: $showAccount, onDismiss: { deletionPassword = "" }) { accountSheet }
             .sheet(isPresented: $showSample) { SampleMemoView(playback: model.playback, callActive: model.callActive) }
             .sheet(item: $signedOutForm) { form in
                 SignedOutView(form: form) {
@@ -248,7 +250,7 @@ struct ContentView: View {
         }
         #if LIVE_PIP
         .safeAreaInset(edge: .bottom) {
-            if model.account != nil {
+            if model.account != nil && model.processingAllowed {
                 LiveCallBar(model: model)
             }
         }
@@ -258,6 +260,7 @@ struct ContentView: View {
 
     @ViewBuilder private var home: some View {
         if model.account == nil { signIn } else {
+            if model.processingChoice == nil { processingPermission.jarCard() }
             recorderSection
             #if DEBUG
             debugControls
@@ -452,7 +455,9 @@ struct ContentView: View {
                     Text(control.label).font(.headline).foregroundStyle(JarStyle.ink)
                 }.frame(maxWidth: .infinity, minHeight: 56).padding(.vertical, 6)
             }
-            Text("Record up to 15 minutes. When you stop, Thoughtjar saves the audio on this iPhone and automatically tries to upload it to your account for transcription.")
+            Text(model.processingAllowed
+                 ? "Record up to 15 minutes. When you stop, Thoughtjar saves the audio on this iPhone and automatically tries to upload it to your account for transcription."
+                 : "Record up to 15 minutes. Recordings and imports stay on this iPhone until you allow OpenAI processing in Account.")
                 .font(JarStyle.body(15, relativeTo: .subheadline)).foregroundStyle(JarStyle.muted)
             if !recording {
                 Button {
@@ -476,7 +481,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Your memos").font(JarStyle.heading(22, relativeTo: .title2))
-                AskPipButton(model: model)
+                if model.processingAllowed { AskPipButton(model: model) }
             }
             ForEach(model.pendingDeletions) { target in
                 VStack(alignment: .leading, spacing: 8) {
@@ -522,9 +527,13 @@ struct ContentView: View {
                         }
                     }
                 }.jarCard()
-                Button { Task { await model.sync() } } label: {
-                    Label(model.isSyncing ? "Syncing saved recordings…" : "Sync saved recordings", systemImage: "arrow.triangle.2.circlepath").frame(minHeight: 44)
-                }.disabled(accountLocked)
+                if !model.processingAllowed {
+                    Button("Review upload permission") { showAccount = true }
+                } else {
+                    Button { Task { await model.sync() } } label: {
+                        Label(model.isSyncing ? "Syncing saved recordings…" : "Sync saved recordings", systemImage: "arrow.triangle.2.circlepath").frame(minHeight: 44)
+                    }.disabled(accountLocked)
+                }
             }
             LibraryFilters(model: model).id(model.account?.id)
             if model.library.loading || model.libraryState == .loading {
@@ -573,13 +582,34 @@ struct ContentView: View {
         }
     }
 
+    private var processingPermission: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("OpenAI processing").font(.headline)
+            Text("Allow Thoughtjar to upload pending and future recordings and imports to Harakumo and send audio to OpenAI for transcription. OpenAI also processes memo text, questions and conversation history for summaries, Pip, drafts, reminders and spoken recaps.")
+            #if LIVE_PIP
+            Text("During a Pip call, microphone audio goes directly to OpenAI.")
+            #endif
+            Text("You can record and play audio without sharing. Change this choice in Account on this iPhone. Turning it off stops future requests and leaves existing online memos in place.")
+            if model.processingAllowed {
+                Button("Stop sharing with OpenAI") { model.setProcessingAllowed(false) }
+            } else {
+                Button("Allow OpenAI processing and sync") { model.setProcessingAllowed(true) }
+                if model.processingChoice == nil {
+                    Button("Keep recordings on this iPhone") { model.setProcessingAllowed(false) }
+                }
+            }
+        }
+        .buttonStyle(.bordered)
+        .disabled(model.callActive || model.busy || (!model.processingAllowed && accountLocked))
+    }
+
     private var recordingPrivacy: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Thoughtjar saves recordings and imported audio on this iPhone first, then automatically tries to upload them to your account. A copy stays on this iPhone after sync.")
+            Text("Thoughtjar saves recordings and imported audio on this iPhone first, then automatically tries to upload them to your account if you allow OpenAI processing. A copy stays on this iPhone after sync.")
             #if LOCAL_UPLOAD
             Text("Use synthetic audio only. Uploads go to the private test Mac.")
             #else
-            Text("Harakumo stores your audio in your account. Thoughtjar sends the audio to OpenAI for transcription.")
+            Text("With your permission, Harakumo stores your audio in your account. Thoughtjar sends the audio to OpenAI for transcription.")
             Link("Privacy policy", destination: URL(string: "https://thoughtjar.app/privacy")!)
                 .frame(minHeight: 44)
             #endif
@@ -595,17 +625,70 @@ struct ContentView: View {
                     Text("Your space").font(JarStyle.heading())
                     Label(model.account?.email ?? "", systemImage: "person.crop.circle").textSelection(.enabled)
                     recordingPrivacy
-                    Text("Offline? Your recordings wait on this iPhone. When you’re back online, tap “Sync saved recordings” to retry. Signing out leaves local copies on this iPhone for this account.")
+                    #if !LOCAL_UPLOAD && !LOCAL_PIP
+                    processingPermission
+                    #endif
+                    if model.processingAllowed {
+                        Text("Offline? When you’re back online, tap “Sync saved recordings” to retry.")
+                    }
+                    Text("Signing out leaves local copies on this iPhone for this account.")
                         .foregroundStyle(JarStyle.muted)
                     Button("Sign out everywhere", role: .destructive) {
                         Task { await model.logout(); if model.account == nil { showAccount = false } }
                     }.disabled(accountLocked).frame(minHeight: 44)
+                    #if !LOCAL_UPLOAD && !LOCAL_PIP
+                    NavigationLink("Delete Account") {
+                        deletionForm
+                    }
+                    .disabled(accountLocked || model.callActive)
+                    .frame(minHeight: 44)
+                    #endif
                     if accountLocked { Text("Finish recording, saving, or syncing before signing out.").font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted) }
                     if let message = model.message { notice(message, icon: "info.circle") }
                 }.jarCard().padding(20)
             }.background(JarStyle.page).foregroundStyle(JarStyle.ink)
                 .navigationTitle("Account").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showAccount = false } } }
+        }
+    }
+
+    private var deletionForm: some View {
+        Form {
+            Section("Permanently delete this account?") {
+                Text(model.account?.email ?? "")
+                Text("This removes your account, online recordings, transcripts, drafts and stories. Shared links stop working. Copies exported or saved by others remain.")
+                Text("All recordings for this account on this iPhone will be erased, including unsynced audio. Save anything you want to keep first. Copies on other devices may remain.")
+            }
+            Section {
+                SecureField("Current password", text: $deletionPassword)
+                    .textContentType(.password)
+                    .disabled(model.busy)
+                    .onChange(of: deletionPassword) { _, password in
+                        if !password.isEmpty { model.deletionError = nil }
+                    }
+                Button("Delete Account", role: .destructive) { confirmDeletion = true }
+                    .disabled(deletionPassword.isEmpty || accountLocked || model.callActive)
+                if let reason = model.busyReason { ProgressView(reason) }
+                if let error = model.deletionError { Text(error) }
+            }
+        }
+        .navigationTitle("Delete Account")
+        .navigationBarBackButtonHidden(model.busy)
+        .interactiveDismissDisabled(model.busy)
+        .onDisappear {
+            deletionPassword = ""
+            model.deletionError = nil
+        }
+        .alert("Delete this account and its recordings forever?", isPresented: $confirmDeletion) {
+            Button("Permanently Delete Account", role: .destructive) {
+                let password = deletionPassword
+                deletionPassword = ""
+                Task {
+                    await model.deleteAccount(password: password)
+                    if model.account == nil { showAccount = false }
+                }
+            }
+            Button("Cancel", role: .cancel) { deletionPassword = "" }
         }
     }
 
@@ -916,7 +999,12 @@ struct MemoView: View {
                                 .font(JarStyle.body(15)).foregroundStyle(JarStyle.muted)
                         }
                         MemoTags(tags: memo.tags ?? [])
-                        if !isPipSource { AskPipButton(model: model).disabled(transcriptEmail.state == .sending) }
+                        if !model.processingAllowed {
+                            Text("Allow OpenAI processing in Account to use transcription, Pip, drafts and reminders.")
+                                .font(.subheadline).foregroundStyle(JarStyle.muted)
+                        } else if !isPipSource {
+                            AskPipButton(model: model).disabled(transcriptEmail.state == .sending)
+                        }
                         if memo.status == "ready", let id = UUID(uuidString: memo.id) {
                             NavigationLink {
                                 MemoSharingView(id: id, model: model)
@@ -940,7 +1028,7 @@ struct MemoView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Label(memo.status == "processing" ? "Your thought is taking shape…" : memo.status == "error" ? "Processing needs attention" : "Audio upload unfinished", systemImage: "waveform")
                             if let message = memo.error { Text(message).font(JarStyle.body(15, relativeTo: .subheadline)) }
-                            if memo.canRetry {
+                            if memo.canRetry && model.processingAllowed {
                                 Button("Retry processing") { Task { await retry() } }.disabled(working || model.busy || model.isSyncing)
                             }
                             if memo.canDiscard {
@@ -972,11 +1060,11 @@ struct MemoView: View {
                                 Image("Firefly").resizable().scaledToFit().frame(width: 40, height: 40).offset(x: -14, y: -22).accessibilityHidden(true)
                             }
                     }
-                    if memo.status == "ready", let id = UUID(uuidString: memo.id),
+                    if model.processingAllowed, memo.status == "ready", let id = UUID(uuidString: memo.id),
                        let transcript = memo.transcript, !transcript.isEmpty {
                         MemoReminderView(id: id, model: model).id(id).disabled(working)
                     }
-                    if memo.canGenerateDraft, let id = UUID(uuidString: memo.id),
+                    if model.processingAllowed, memo.canGenerateDraft, let id = UUID(uuidString: memo.id),
                        let owner = model.account?.id, let api = model.api, !deletionPending {
                         DraftGenerator(kind: $draftKind, attempt: api.draftGeneration.attempt(for: id, kind: draftKind)) {
                             await generateDraft(for: id, owner: owner)

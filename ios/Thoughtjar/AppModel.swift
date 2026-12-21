@@ -24,6 +24,7 @@ import ThoughtjarCore
     private(set) var audioSessionID = UUID()
     var account: Account? {
         didSet {
+            restoreProcessingChoice()
             guard oldValue?.id != account?.id else { return }
             audioSessionID = UUID()
             pendingDeletions = []
@@ -36,6 +37,33 @@ import ThoughtjarCore
             playback.stop(clearCache: true)
         }
     }
+    private(set) var processingChoice: Bool?
+    var processingAllowed: Bool { processingChoice == true }
+
+    private func permissionKey(_ owner: String) -> String {
+        "openAIProcessing.v1." + server + "|" + owner
+    }
+
+    private func restoreProcessingChoice() {
+        #if LOCAL_UPLOAD || LOCAL_PIP
+        processingChoice = true
+        #else
+        processingChoice = account.flatMap { UserDefaults.standard.object(forKey: permissionKey($0.id)) as? Bool }
+        #endif
+        api?.processingAllowed = processingAllowed
+    }
+
+    func setProcessingAllowed(_ allowed: Bool) {
+        guard let owner = account?.id, !busy, !callActive, !allowed || !isSyncing else { return }
+        UserDefaults.standard.set(allowed, forKey: permissionKey(owner))
+        restoreProcessingChoice()
+        if allowed {
+            Task { await sync() }
+        } else {
+            pip.reset()
+        }
+    }
+
     let library = MemoLibrary()
     var libraryState: MemoLibraryState {
         if library.state == .loading && refreshWarning != nil { return .unavailable }
@@ -45,6 +73,7 @@ import ThoughtjarCore
     private(set) var pendingDeletions: [MemoDeletion] = []
     var deletedIDs: Set<UUID> { library.deletedIDs }
     var message: String?
+    var deletionError: String?
     private(set) var refreshWarning: String?
     private(set) var busyReason: String?
     var busy: Bool { busyReason != nil }
@@ -109,10 +138,11 @@ import ThoughtjarCore
         pauseNextUpload = false
     }
 
-    init(offlineAPI: APIClient, account: Account) {
+    init(offlineAPI: APIClient, account: Account, store: RecordingStore? = nil) {
         api = offlineAPI
-        store = nil; recorder = nil
+        self.store = store; recorder = nil
         self.account = account
+        restoreProcessingChoice()
     }
     #endif
     init() {
@@ -126,6 +156,7 @@ import ThoughtjarCore
             api = OfflineAudioExport.makeClient()
             store = nil; recorder = nil
             account = OfflineAudioExport.account
+            restoreProcessingChoice()
             return
         }
         #endif
@@ -194,6 +225,7 @@ import ThoughtjarCore
         guard api != nil else { return }
         #endif
         do {
+            if let store { try finishAccountCleanup(store: store) }
             if let session = try KeychainSession.load(server: server), session.user.verified {
                 account = session.user; api?.token = session.token; reloadLocal()
             }
@@ -202,7 +234,11 @@ import ThoughtjarCore
         #if LIVE_PIP || (DEBUG && LOCAL_PIP)
         pipCall.model = self
         #endif
+        restoreProcessingChoice()
         api?.authorizationChanged = { [weak self] in
+            #if DEBUG && LOCAL_PIP
+            self?.restoreProcessingChoice()
+            #endif
             self?.audioSessionID = UUID()
             self?.playback.stop(clearCache: true)
             #if LIVE_PIP || (DEBUG && LOCAL_PIP)
@@ -222,6 +258,100 @@ import ThoughtjarCore
         do { try await loadLibrary() }
         catch { reportRefreshFailure(error) }
     }
+    private var cleanupKey: String { "deletedAccounts." + server }
+
+    private func finishAccountCleanup(store: RecordingStore) throws {
+        let defaults = UserDefaults.standard
+        guard let owners = defaults.stringArray(forKey: cleanupKey) else { return }
+        if let session = try KeychainSession.load(server: server), owners.contains(session.user.id) {
+            try KeychainSession.clear(server: server)
+        }
+        for owner in owners {
+            defaults.removeObject(forKey: permissionKey(owner))
+            try store.removeAccount(ownerID: owner, server: server)
+        }
+        defaults.removeObject(forKey: cleanupKey)
+    }
+
+    // Persist before sending so even process termination during the POST is recoverable.
+    private struct PendingClosure: Codable {
+        let owner: String
+        let server: String
+        let requestID: UUID
+        let created: Date
+
+        @MainActor func file(in store: RecordingStore) -> URL {
+            store.root.appendingPathComponent(requestID.uuidString).appendingPathExtension("closure")
+        }
+    }
+
+    private func pendingClosures(in store: RecordingStore) throws -> [PendingClosure] {
+        let files = try FileManager.default.contentsOfDirectory(at: store.root, includingPropertiesForKeys: nil)
+        return try files.filter { $0.pathExtension == "closure" }.compactMap { file in
+            let item = try JSONDecoder().decode(PendingClosure.self, from: Data(contentsOf: file))
+            guard item.server == server, item.file(in: store) == file else { return nil }
+            return item
+        }
+    }
+
+    private func completeClosure(_ item: PendingClosure, store: RecordingStore) {
+        let defaults = UserDefaults.standard
+        defaults.set((defaults.stringArray(forKey: cleanupKey) ?? []) + [item.owner], forKey: cleanupKey)
+        do {
+            if account?.id == item.owner { try clearSession() }
+            try finishAccountCleanup(store: store)
+            try FileManager.default.removeItem(at: item.file(in: store))
+            message = "Account deleted."
+        } catch {
+            if account?.id == item.owner { api?.token = nil; account = nil; recordings = [] }
+            message = "Account deleted. Reopen Thoughtjar to retry cleanup on this iPhone."
+        }
+    }
+
+    private func recoverClosures() async {
+        guard let api, let store, let pending = try? pendingClosures(in: store) else { return }
+        for item in pending {
+            do {
+                if try await api.deletionConfirmed(owner: item.owner, requestID: item.requestID) {
+                    completeClosure(item, store: store)
+                } else if Date().timeIntervalSince(item.created) > 90 * 86400 {
+                    // Expiry is never permission to erase audio.
+                    try FileManager.default.removeItem(at: item.file(in: store))
+                }
+            } catch {
+                // Retry on the next foreground refresh, including while signed out.
+                continue
+            }
+        }
+    }
+
+    func deleteAccount(password: String) async {
+        guard let api, let store, let owner = account?.id, !busy, !isSyncing, !callActive,
+              recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
+        deletionError = nil
+        busyReason = "Deleting account…"
+        defer { busyReason = nil }
+        do {
+            let previous = try pendingClosures(in: store).first { $0.owner == owner }
+            let item = previous ?? PendingClosure(owner: owner, server: server, requestID: UUID(), created: Date())
+            try JSONEncoder().encode(item).write(to: item.file(in: store), options: .atomic)
+            do {
+                try await api.deleteAccount(password: password, requestID: item.requestID)
+            } catch {
+                if previous == nil, let failure = error as? APIError, [400, 401, 403, 429].contains(failure.status) {
+                    try? FileManager.default.removeItem(at: item.file(in: store))
+                } else if (try? await api.deletionConfirmed(owner: owner, requestID: item.requestID)) == true {
+                    completeClosure(item, store: store)
+                    return
+                }
+                throw error
+            }
+            completeClosure(item, store: store)
+        } catch {
+            deletionError = error.localizedDescription
+        }
+    }
+
     func logout() async {
         guard let api, !busy, !isSyncing, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
         #if LIVE_PIP || (DEBUG && LOCAL_PIP)
@@ -291,8 +421,10 @@ import ThoughtjarCore
         await Task { await refresh() }.value
     }
     func refresh() async {
-        guard !busy, !isSyncing, account != nil, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
+        guard !busy, !isSyncing, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
         busyReason = "Recovering recordings…"; defer { busyReason = nil }
+        await recoverClosures()
+        guard account != nil else { return }
         reloadLocal()
         for item in recordings where item.phase == .recording {
             do { try await recorder?.recover(item) }
@@ -428,7 +560,10 @@ import ThoughtjarCore
         if isSyncing { syncRequested = true; return }
         guard !busy, let account, let syncer else { return }
         reloadLocal()
-        guard recordings.contains(where: { $0.phase == .pending || $0.phase == .uploaded || $0.phase == .discarding }) else { return }
+        func eligible(_ item: LocalRecording) -> Bool {
+            item.phase == .discarding || (processingAllowed && (item.phase == .pending || item.phase == .uploaded))
+        }
+        guard recordings.contains(where: { eligible($0) }) else { return }
         isSyncing = true
         defer { isSyncing = false; reloadLocal() }
         message = nil
@@ -436,9 +571,10 @@ import ThoughtjarCore
             repeat {
                 syncRequested = false
                 reloadLocal()
-                let pending = recordings.filter { $0.phase == .pending || $0.phase == .uploaded || $0.phase == .discarding }
+                let pending = recordings.filter { eligible($0) }
                 for item in pending {
                     guard self.account?.id == account.id else { return }
+                    guard eligible(item) else { continue }
                     try await recordingProgress.track(item.id) {
                         if item.phase == .discarding { try await finishDiscard(id: item.id) }
                         else { try await syncer.sync(item, ownerID: account.id, server: server) }

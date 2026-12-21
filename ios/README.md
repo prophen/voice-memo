@@ -133,6 +133,12 @@ The user approved the initial native visual design on December 9, 2026. A top-le
 
 See [FEATURE-PARITY-PLAN.md](FEATURE-PARITY-PLAN.md) for the source-audited feature inventory, phased implementation order, backend dependencies, and acceptance criteria. Typed Ask Pip is available in this client. Spoken answers, morning rewind and live conversation remain planned.
 
+### OpenAI permission on iPhone
+
+On a fresh install or upgrade, the standard app waits for explicit permission before uploading pending recordings and imports or calling OpenAI features. **Keep recordings on this iPhone** allows local capture, playback and export. **Allow OpenAI processing and sync** starts sync for pending audio and enables future uploads, processing retries, Pip, recaps, drafts and reminders. The choice is versioned and scoped to the server and account in local preferences. Account deletion clears it.
+
+For release testing, decline first, record and import audio, relaunch and check that no upload or AI request leaves the device. Allow processing in Account, verify each item syncs once, then choose **Stop sharing with OpenAI**. Verify that new recordings stay local, existing memos still play and another account gets its own choice. Use the standard scheme for these checks. The isolated local upload and Pip fixtures bypass this prompt.
+
 ### Typed Ask Pip (#14)
 
 **Backend prerequisite:** release the Worker with `POST /api/mobile/v1/memos/ask` before using this client against production. No migration or new client key is required. The adapter uses the verified bearer session and the same library, quote checks and daily AI quota as web. Only this endpoint accepts up to 256 KiB to accommodate six turns of escaped JSON.
@@ -158,7 +164,7 @@ Open **Ask Pip** under **Your memos** or in a memo’s details. Both search the 
 - Local records are scoped to both account ID and backend origin. A different account cannot sync them.
 - Library refresh failures have a separate warning that clears after a successful library fetch, including the fetch at the end of sync. A timeout does not claim the device is offline or that sync is unavailable; recording/recovery errors remain separate.
 - Sync has its own inline “Saved on iPhone · Syncing…” status and does not block starting another recording. A recording saved during sync requests another queue pass; refresh and sign-out wait until sync finishes to keep the active account stable.
-- Sync after saving, on returning to the foreground, and via the Sync button. Failed uploads retain audio. A stable memo UUID and remote-state reconciliation prevent duplicate uploads after a lost confirmation response.
+- With OpenAI processing allowed, sync after saving, on returning to the foreground, and via the Sync button. Failed uploads retain audio. A stable memo UUID and remote-state reconciliation prevent duplicate uploads after a lost confirmation response.
 - Local audio export through the system share sheet. For synced memos without a local file, use **Original audio → Save original audio to Files**. Only this action downloads a separate, unmodified original for export. The app keeps it in memory until dismissal; copies saved to Files remain there after sign-out.
 
 Recording is designed to continue while the screen is locked, using AVAudioSession and background audio. The user confirmed a short physical-device check: record while locked, unlock, stop, and check that the saved audio includes the locked portion. The extended lock-screen check also passed: audio near the beginning and end was present and the duration matched the recording interval. Phone-call and headset-disconnection checks passed separately. Files use protection that permits access after the first unlock. Do not promise recovery of an unfinalized AAC file after force quit, power loss, or process termination: recovery is best effort, and the source is preserved.
@@ -317,6 +323,8 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
 - `POST /send-verification`: `{ email }` → `{ ok: true }`.
 - `POST /verify-email`: `{ email, code }` (six-digit string) → `{ ok: true }`, then sign in separately.
 - `POST /forgot-password`: `{ email }` → `{ ok: true }` even for unknown addresses.
+- `POST /delete-account` requires a verified bearer session and the current password in a JSON body. The server reauthenticates the same owner before permanently removing online data, then closes the Harakumo identity. A closure failure after the purge requires retrying Delete Account. The iPhone removes local copies for that account and server only after confirmation. Other devices retain their local copies.
+- Before deletion, the iPhone saves a random request ID with the account and server. If the response is lost, it checks `POST /deletion-receipt` with the owner and request ID immediately and on subsequent foreground refreshes, even when signed out. Only a confirmed response permits cleanup. The service stores a digest of that pair for 90 days after confirmed closure. Expiration and failed lookups never authorize erasure.
 - `POST /reset-password`: `{ email, code, password }` (six-digit string including leading zeros, new password 8–256 characters) → `{ ok: true }`. Return to normal sign-in; never store a session from this response.
 - `POST /login`: `{ email, password }` → `{ token, user }`, verified users only.
 
@@ -633,3 +641,9 @@ SIMCTL_CHILD_THOUGHTJAR_EXPORT_WEBM="$(base64 < "$tone" | tr -d '\n')" \
 ```
 
 Expect **Offline export tone** in the real memo detail screen. The fixture skips Keychain and local storage, intercepts only this session’s requests, and fails unmatched requests locally. Tap **Save original audio to Files** and save to **On My iPhone**. Compare the saved WebM with `cmp "$tone" "$saved"` on the Mac (3,077 bytes, SHA-256 `5782d1607f1bc37cd7724aa9b8215f72bdba397d375b9a4c5ed414d85ab8f708`). Launch without the argument to return to normal behavior.
+
+### Account deletion release checks
+
+Apply migration 013 and verify the [periodic cleanup callback](../docs/STORY-OPERATIONS.md) before shipping the iPhone build. Keep the callback running even with story creation disabled. Check that the auth pool accepts password-confirmed deletion with the deployed credential. Failed object deletes stay queued and retry after five minutes. A second pass after one hour removes late uploads. The temporary account write barrier expires on the first maintenance pass after 24 hours.
+
+Use a disposable account on a test deployment. Verify cancel and wrong password preserve local and online recordings. Confirm deletion with one unsynced recording and one shared memo. Check sign-out, revoked sessions, inaccessible links, local removal after relaunch, isolation of a second account, and that the audio and story cleanup queues drain.

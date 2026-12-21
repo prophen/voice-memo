@@ -542,6 +542,14 @@ func memoMetadataAndQuotes() throws {
     }
     let imported = try require(reopened.playbackURL(for: sibling, ownerID: "alice", server: server))
     try check(imported.pathExtension == "mp3" && imported == reopened.audioURL(sibling))
+    let elsewhere = LocalRecording(ownerID: "alice", server: "https://other.invalid")
+    try reopened.save(elsewhere)
+    try reopened.removeAccount(ownerID: "alice", server: server)
+    try reopened.removeAccount(ownerID: "alice", server: server)
+    try check(!FileManager.default.fileExists(atPath: imported.path))
+    try check(try reopened.recordings(ownerID: "alice", server: server).isEmpty)
+    try check(try reopened.recordings(ownerID: "alice", server: elsewhere.server) == [elsewhere])
+    try check(try reopened.recordings(ownerID: "bob", server: server) == [other])
 }
 
 @MainActor func discardSurvivesFailureAndCannotResurrect() async throws {
@@ -607,11 +615,22 @@ private final class AudioProtocol: URLProtocol, @unchecked Sendable {
     try check(data == Data("audio".utf8))
     do { _ = try await api.audio(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!); throw CheckFailure("Expected size limit") }
     catch let error as APIError { try check(error.status == 413) }
+    // Reading existing audio works before consent. Upload and generated
+    // speech must fail locally, before any request reaches the transport.
+    let pending = LocalRecording(ownerID: "alice", server: api.baseURL.absoluteString)
+    do { _ = try await api.presign(pending, size: 100); throw CheckFailure("Upload without consent") }
+    catch let error as APIError { try check(error.status == 412) }
+    do { _ = try await api.confirm(id: id); throw CheckFailure("Processing without consent") }
+    catch let error as APIError { try check(error.status == 412) }
+    do { _ = try await api.speech("Hello", voice: .marin); throw CheckFailure("Speech without consent") }
+    catch let error as APIError { try check(error.status == 412) }
+    api.processingAllowed = true
     for voice in PipVoice.allCases {
         let speech = try await api.speech("Hello", voice: voice)
         try check(speech == Data("audio".utf8))
     }
     api.token = "expired"
+    try check(!api.processingAllowed)
     do { _ = try await api.originalAudio(id: id); throw CheckFailure("Expected export auth refusal") }
     catch let error as APIError { try check(error.status == 401) }
     api.token = nil

@@ -62,7 +62,9 @@ private final class GenerationProtocol: URLProtocol, @unchecked Sendable {
     config.protocolClasses = [GenerationProtocol.self]
     let session = URLSession(configuration: config)
     func client(_ host: String) throws -> APIClient {
-        try APIClient(baseURL: URL(string: "https://\(host).invalid")!, token: "synthetic", session: session)
+        let client = try APIClient(baseURL: URL(string: "https://\(host).invalid")!, token: "synthetic", session: session)
+        client.processingAllowed = true
+        return client
     }
     let source = #"""
     {"id":"AAAAAAAA-AAAA-4AAA-AAAA-AAAAAAAAAAAA","createdAt":"today","status":"ready","durationMs":1000,
@@ -78,6 +80,7 @@ private final class GenerationProtocol: URLProtocol, @unchecked Sendable {
     let delayedSession = URLSession(configuration: config)
     let delayed = try APIClient(baseURL: URL(string: "https://delayed.invalid")!,
                                 token: "synthetic", session: delayedSession)
+    delayed.processingAllowed = true
     let inFlight = Task {
         defer { GenerationProtocol.delayed.continuation.finish() }
         return try await delayed.generateDraft(.todo, from: memo)

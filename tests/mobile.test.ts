@@ -1062,3 +1062,30 @@ it("keeps public link changes separate from transcript sends", async () => {
   }
   expect(mocks.mail).not.toHaveBeenCalled();
 });
+
+it("requires password reauthentication as the same verified account before deletion", async () => {
+  for (const fresh of [null, { ...user, verified: false }, { ...user, id: "bob" }]) {
+    mocks.session.mockResolvedValueOnce(user).mockResolvedValueOnce(fresh);
+    mocks.auth.mockResolvedValueOnce({ token: "fresh.test.token" });
+    const response = await POST(
+      request("/delete-account", "POST", { password: "synthetic-password" }),
+    );
+    expect(response.status).toBe(401);
+    expect(mocks.query).not.toHaveBeenCalled();
+    expect(mocks.auth).not.toHaveBeenCalledWith("delete-account", expect.anything());
+  }
+});
+
+it("preserves the identity for retry when the purge cannot commit", async () => {
+  mocks.auth.mockResolvedValueOnce({ token: "fresh.test.token" });
+  mocks.query.mockRejectedValueOnce(new Error("private database error"));
+  const response = await POST(
+    request("/delete-account", "POST", { password: "synthetic-password" }),
+  );
+  expect(response.status).toBe(503);
+  expect(await response.text()).not.toContain("private database error");
+  expect(mocks.auth).toHaveBeenCalledExactlyOnceWith("login", {
+    email: user.email,
+    password: "synthetic-password",
+  });
+});

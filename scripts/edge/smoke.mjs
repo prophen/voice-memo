@@ -17,6 +17,7 @@ db.exec(await readFile('migrations/009_story_dispatch.sql', 'utf8'));
 db.exec(await readFile("migrations/010_story_shares.sql", "utf8"));
 db.exec(await readFile("migrations/011_story_batches.sql", "utf8"));
 db.exec(await readFile("migrations/012_story_avatars.sql", "utf8"));
+db.exec(await readFile("migrations/013_account_deletion.sql", "utf8"));
 const objects = new Map();
 const storyObjects=new Map();
 const emails = [];
@@ -24,12 +25,15 @@ const authCalls = [];
 const transcript = 'Prepare the Harakumo demo next Tuesday morning.';
 const token = 'existing.account.token';
 let revoked = false;
+let rejectClosure = true;
+let storageOffline = false;
 let completions = 0;
 let badPlan = false;
 let avatarCalls=0;
 let renderStatus;
 let imageCalls=0, imageActive=0, imagePeak=0, failImage=0;
 const json = (body, status = 200) => Response.json(body, { status });
+let receiptWrites = 0;
 const outbound = async (request) => {
   const url = new URL(request.url);
   if(url.hostname==='renderer.invalid' && request.method==='DELETE'){
@@ -73,14 +77,28 @@ const outbound = async (request) => {
     if (url.pathname.endsWith('/verify')) return json({ valid: body.token === token && !revoked, claims: { sub: 'alice', email: 'test@example.invalid', email_verified: true } });
     if (url.pathname === '/api/auth-pools/21') {
       authCalls.push(body.action);
+      if (body.action === 'delete-account') {
+        assert.equal(body.token, token);
+        assert.equal(body.password, 'synthetic-password');
+        if (rejectClosure) return json({ deleted: false });
+        revoked = true;
+        return json({ deleted: true });
+      }
+      if (body.action === 'login' && body.password === 'wrong-password')
+        return json({ code: 'invalid_credentials' }, 400);
       if (body.action === 'logout') { revoked = true; return json({ ok: true }); }
       if (body.action === 'login') { revoked = false; return json({ token }); }
       return json({ ok: true });
     }
     if (url.pathname === '/api/databases/27') {
+      if (body.sql.startsWith('INSERT OR IGNORE INTO account_deletion_receipts')) {
+        receiptWrites++;
+        if (receiptWrites === 1) return json({}, 503);
+      }
       return json({ results: db.prepare(body.sql).all(...(body.params ?? [])) });
     }
     if (url.pathname === '/api/storage/15') {
+      if (body.method === 'delete' && storageOffline) return json({}, 503);
       if (body.method === 'delete') { objects.delete(body.key); return json({ ok: true }); }
       return json({ url: `https://storage.test/${body.key}`, expiresAt: new Date(Date.now() + 900000).toISOString() });
     }
@@ -623,5 +641,64 @@ try {
   assert.equal((await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/logout', { method: 'POST', headers: mobileHeaders })).status, 200);
   assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 401);
-  console.log('Packaged workerd integration passed: private avatar creation, reuse and deletion, story planning, reference permissions, generation, replacement, cancellation, export, byte ranges, expiry, revocation, rollback and cleanup, mobile login/upload/transcript/owner-scoped Ask/rewind/speech/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
+  const deletion = (fields, headers = mobileHeaders) => dispatch('/api/mobile/v1/delete-account', {
+    method: 'POST', headers, body: JSON.stringify(fields),
+  });
+  const closureID = crypto.randomUUID();
+  const confirmation = { password: 'synthetic-password', requestId: closureID };
+  const receipt = async (owner, id = closureID) => {
+    const response = await dispatch('/api/mobile/v1/deletion-receipt', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ owner, requestId: id }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).confirmed;
+  };
+  assert.equal((await deletion(confirmation)).status, 401);
+  assert.equal((await dispatch('/api/mobile/v1/login', {
+    method: 'POST', headers: mobileHeaders,
+    body: JSON.stringify({ email: 'test@example.invalid', password: confirmation.password }),
+  })).status, 200);
+  assert.equal((await deletion(confirmation, { ...mobileHeaders, origin: base })).status, 403);
+  assert.equal((await deletion({ ...confirmation, ownerId: 'bob' })).status, 400);
+  assert.equal((await deletion({ password: 'wrong-password' })).status, 400);
+  const nativeKey = db.prepare('SELECT audio_key FROM memos WHERE id=?').get(nativeID).audio_key;
+  assert.ok(objects.has(nativeKey));
+  db.prepare("INSERT INTO memos(id,owner_id,created_at,updated_at,status,audio_key) VALUES ('other','bob','','','ready','other-key')").run();
+  db.prepare("INSERT INTO memo_actions(id,memo_id,kind,content,created_at) VALUES ('draft',?,'todo','private','')").run(nativeID);
+  db.prepare("UPDATE memos SET share_token='private-link' WHERE id=?").run(nativeID);
+  assert.equal((await deletion(confirmation)).status, 502);
+  assert.equal(await receipt('alice'), false);
+  assert.equal(db.prepare("SELECT id FROM memos WHERE owner_id='alice' OR share_token='private-link'").get(), undefined);
+  assert.equal(db.prepare("SELECT id FROM memo_actions WHERE id='draft'").get(), undefined);
+  assert.equal(db.prepare("SELECT owner_id FROM daily_digests WHERE owner_id='alice'").get(), undefined);
+  assert.equal(db.prepare("SELECT owner_id FROM memos WHERE id='other'").get().owner_id, 'bob');
+  assert.throws(() => db.prepare("INSERT INTO daily_digests VALUES ('alice','today','hash','late')").run(), /being removed/);
+  assert.throws(() => db.prepare("INSERT INTO memos(id,owner_id,created_at,updated_at,status,audio_key) VALUES ('late','alice','','','uploading','key')").run(), /being removed/);
+  rejectClosure = false;
+  // Discard the original response. A fresh client has no session.
+  await deletion(confirmation);
+  assert.equal(receiptWrites, 2);
+  assert.equal(await receipt('alice'), true);
+  assert.equal(await receipt('bob'), false);
+  assert.equal(await receipt('alice', crypto.randomUUID()), false);
+  assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 401);
+  storageOffline = true;
+  assert.equal((await dispatch('/api/story/advance', { method:'POST', headers:{authorization:'Bearer synthetic-jobs'} })).status, 503);
+  storageOffline = false;
+  db.exec('UPDATE account_audio_cleanup SET due_at=0');
+  await advance();
+  assert.equal(objects.has(nativeKey), false);
+  objects.set(nativeKey, new Uint8Array(8)); // late signed upload
+  db.exec('UPDATE account_audio_cleanup SET due_at=0, final_at=0');
+  db.exec('UPDATE account_deletions SET requested_at=0');
+  await advance();
+  assert.equal(objects.has(nativeKey), false);
+  assert.equal(db.prepare('SELECT audio_key FROM account_audio_cleanup WHERE audio_key=?').get(nativeKey), undefined);
+  assert.equal(db.prepare("SELECT owner_id FROM account_deletions WHERE owner_id='alice'").get(), undefined);
+  assert.equal(await receipt('alice'), true);
+  db.exec('UPDATE account_deletion_receipts SET confirmed_at=0');
+  await advance();
+  assert.equal(await receipt('alice'), false);
+  console.log('Packaged workerd integration passed: account deletion and storage retry, private avatar creation, reuse and deletion, story planning, reference permissions, generation, replacement, cancellation, export, byte ranges, expiry, revocation, rollback and cleanup, mobile login/upload/transcript/owner-scoped Ask/rewind/speech/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
 } finally { await mf.dispose(); db.close(); }

@@ -26,6 +26,7 @@ private struct AskPipSheet: View {
     let model: AppModel
     let owner: String
     @Bindable var chat: PipConversation
+    @FocusState private var questionFocused: Bool
     @AppStorage("thoughtjar.pipVoice") private var voice = PipVoice.marin
     @Environment(\.dismiss) private var dismiss
 
@@ -53,8 +54,14 @@ private struct AskPipSheet: View {
                     if let id { proxy.scrollTo(id, anchor: .top) }
                 }
             }
-            .onAppear { chat.updateDay() }
-            .onDisappear { model.playback.stopPip() }
+            .onAppear {
+                questionFocused = false
+                chat.updateDay()
+            }
+            .onDisappear {
+                questionFocused = false
+                model.playback.stopPip()
+            }
             .onChange(of: voice) { model.playback.stopPip() }
             .onChange(of: chat.rewind?.id) { old, _ in
                 if let old, model.playback.item == .speech(old, voice) { model.playback.stopPip() }
@@ -99,13 +106,24 @@ private struct AskPipSheet: View {
             if chat.isRewinding {
                 ProgressView("Looking back at yesterday…")
             } else {
-                Button(chat.rewindFailure != nil ? "Try again" : chat.rewind == nil ? "Recap yesterday’s memos" : "Refresh recap") {
+                let title = chat.rewindFailure != nil ? "Try again" : chat.rewind == nil ? "Recap yesterday’s memos" : "Refresh recap"
+                Button {
                     Task {
                         guard model.account?.id == owner, let api = model.api else { return }
                         do { try await chat.refreshRewind { try await api.digest($0) } }
                         catch { model.handleAuthorization(error) }
                     }
-                }.frame(minHeight: 44)
+                } label: {
+                    Label(title, systemImage: chat.rewind == nil ? "clock.arrow.circlepath" : "arrow.clockwise")
+                        .font(JarStyle.heading(17, relativeTo: .headline))
+                        .foregroundStyle(JarStyle.page)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(JarStyle.link)
+                .controlSize(.large)
+                .buttonBorderShape(.roundedRectangle(radius: 14))
             }
         }
     }
@@ -163,10 +181,23 @@ private struct AskPipSheet: View {
             if chat.isAsking { ProgressView("Looking through your memos…") }
             if let failure = chat.failure { Text(failure).font(.callout) }
             if chat.tooLong { Text("Shorten your question to 2,000 characters.").font(.callout) }
-            HStack {
+            HStack(spacing: 8) {
+                if questionFocused {
+                    Button {
+                        questionFocused = false
+                    } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(.title2)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Hide keyboard")
+                }
                 TextField("Ask Pip", text: $chat.draft, axis: .vertical)
+                    .focused($questionFocused)
                     .lineLimit(1...5).textFieldStyle(.roundedBorder).disabled(chat.isAsking)
                 Button {
+                    questionFocused = false
                     Task {
                         guard model.account?.id == owner, let api = model.api else { return }
                         do { try await chat.ask { try await api.ask($0) } }
