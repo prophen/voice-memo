@@ -140,6 +140,8 @@ struct ContentView: View {
     @State private var showingSignInError = false
     @State private var signedOutForm: SignedOutForm?
     @State private var showAccount = false
+    @State private var deletionPassword = ""
+    @State private var confirmDeletion = false
     @State private var showSample = false
     @State private var choosingAudio = false
     @State private var importOwner: String?
@@ -219,7 +221,7 @@ struct ContentView: View {
                 case .failure(let error): model.message = error.localizedDescription
                 }
             }
-            .sheet(isPresented: $showAccount) { accountSheet }
+            .sheet(isPresented: $showAccount, onDismiss: { deletionPassword = "" }) { accountSheet }
             .sheet(isPresented: $showSample) { SampleMemoView(playback: model.playback, callActive: model.callActive) }
             .sheet(item: $signedOutForm) { form in
                 SignedOutView(form: form) {
@@ -600,12 +602,53 @@ struct ContentView: View {
                     Button("Sign out everywhere", role: .destructive) {
                         Task { await model.logout(); if model.account == nil { showAccount = false } }
                     }.disabled(accountLocked).frame(minHeight: 44)
+                    #if !LOCAL_UPLOAD && !LOCAL_PIP
+                    NavigationLink("Delete Account") {
+                        deletionForm
+                    }
+                    .disabled(accountLocked || model.callActive)
+                    .frame(minHeight: 44)
+                    #endif
                     if accountLocked { Text("Finish recording, saving, or syncing before signing out.").font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted) }
                     if let message = model.message { notice(message, icon: "info.circle") }
                 }.jarCard().padding(20)
             }.background(JarStyle.page).foregroundStyle(JarStyle.ink)
                 .navigationTitle("Account").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showAccount = false } } }
+        }
+    }
+
+    private var deletionForm: some View {
+        Form {
+            Section("Permanently delete this account?") {
+                Text(model.account?.email ?? "")
+                Text("This removes your account, online recordings, transcripts, drafts and stories. Shared links stop working. Copies exported or saved by others remain.")
+                Text("All recordings for this account on this iPhone will be erased, including unsynced audio. Save anything you want to keep first. Copies on other devices may remain.")
+            }
+            Section {
+                SecureField("Current password", text: $deletionPassword)
+                    .textContentType(.password)
+                    .disabled(model.busy)
+                Button("Delete Account", role: .destructive) { confirmDeletion = true }
+                    .disabled(deletionPassword.isEmpty || accountLocked || model.callActive)
+                if let reason = model.busyReason { ProgressView(reason) }
+                if let message = model.message { Text(message) }
+            }
+        }
+        .navigationTitle("Delete Account")
+        .navigationBarBackButtonHidden(model.busy)
+        .interactiveDismissDisabled(model.busy)
+        .onDisappear { deletionPassword = "" }
+        .confirmationDialog("Delete this account and its recordings forever?", isPresented: $confirmDeletion, titleVisibility: .visible) {
+            Button("Permanently Delete Account", role: .destructive) {
+                let password = deletionPassword
+                deletionPassword = ""
+                Task {
+                    await model.deleteAccount(password: password)
+                    if model.account == nil { showAccount = false }
+                }
+            }
+            Button("Cancel", role: .cancel) { deletionPassword = "" }
         }
     }
 

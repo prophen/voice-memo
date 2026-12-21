@@ -194,6 +194,7 @@ import ThoughtjarCore
         guard api != nil else { return }
         #endif
         do {
+            if let store { try finishAccountCleanup(store: store) }
             if let session = try KeychainSession.load(server: server), session.user.verified {
                 account = session.user; api?.token = session.token; reloadLocal()
             }
@@ -222,6 +223,42 @@ import ThoughtjarCore
         do { try await loadLibrary() }
         catch { reportRefreshFailure(error) }
     }
+    private var cleanupKey: String { "deletedAccounts." + server }
+
+    private func finishAccountCleanup(store: RecordingStore) throws {
+        let defaults = UserDefaults.standard
+        guard let owners = defaults.stringArray(forKey: cleanupKey) else { return }
+        if let session = try KeychainSession.load(server: server), owners.contains(session.user.id) {
+            try KeychainSession.clear(server: server)
+        }
+        for owner in owners { try store.removeAccount(ownerID: owner, server: server) }
+        defaults.removeObject(forKey: cleanupKey)
+    }
+
+    func deleteAccount(password: String) async {
+        guard let api, let store, let owner = account?.id, !busy, !isSyncing, !callActive,
+              recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
+        busyReason = "Deleting account…"
+        defer { busyReason = nil }
+        do {
+            try await api.deleteAccount(password: password)
+        } catch {
+            message = error.localizedDescription
+            return
+        }
+        // Retry interrupted filesystem cleanup on launch, even after sign-out.
+        let defaults = UserDefaults.standard
+        defaults.set((defaults.stringArray(forKey: cleanupKey) ?? []) + [owner], forKey: cleanupKey)
+        do {
+            if account?.id == owner { try clearSession() }
+            try finishAccountCleanup(store: store)
+            message = "Account deleted."
+        } catch {
+            if account?.id == owner { api.token = nil; account = nil; recordings = [] }
+            message = "Account deleted. Reopen Thoughtjar to retry cleanup on this iPhone."
+        }
+    }
+
     func logout() async {
         guard let api, !busy, !isSyncing, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
         #if LIVE_PIP || (DEBUG && LOCAL_PIP)

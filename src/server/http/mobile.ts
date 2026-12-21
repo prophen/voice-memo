@@ -1,4 +1,5 @@
 import "server-only";
+import { deleteAccount } from "../services/account-deletion";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { actionKind } from "~/lib/memo";
@@ -147,6 +148,17 @@ export async function serveMobile(request: Request) {
     const caller = createCaller({ headers });
     if (path === "/session" && request.method === "GET")
       return json(await caller.auth.me());
+    if (path === "/delete-account") {
+      if (request.method !== "POST") return json({ error: "Use POST." }, 405);
+      if (searchParams.size)
+        return json({ error: "Use the JSON body only." }, 400);
+      const user = await caller.auth.me();
+      const { password } = login
+        .pick({ password: true })
+        .strict()
+        .parse(await body(request));
+      return json(await deleteAccount(user, password));
+    }
     if (path === "/logout" && request.method === "POST")
       return json(await caller.auth.logout());
     if (path === "/live" && request.method === "POST") {

@@ -542,6 +542,14 @@ func memoMetadataAndQuotes() throws {
     }
     let imported = try require(reopened.playbackURL(for: sibling, ownerID: "alice", server: server))
     try check(imported.pathExtension == "mp3" && imported == reopened.audioURL(sibling))
+    let elsewhere = LocalRecording(ownerID: "alice", server: "https://other.invalid")
+    try reopened.save(elsewhere)
+    try reopened.removeAccount(ownerID: "alice", server: server)
+    try reopened.removeAccount(ownerID: "alice", server: server)
+    try check(!FileManager.default.fileExists(atPath: imported.path))
+    try check(try reopened.recordings(ownerID: "alice", server: server).isEmpty)
+    try check(try reopened.recordings(ownerID: "alice", server: elsewhere.server) == [elsewhere])
+    try check(try reopened.recordings(ownerID: "bob", server: server) == [other])
 }
 
 @MainActor func discardSurvivesFailureAndCannotResurrect() async throws {

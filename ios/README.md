@@ -308,6 +308,7 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
 - `POST /send-verification`: `{ email }` → `{ ok: true }`.
 - `POST /verify-email`: `{ email, code }` (six-digit string) → `{ ok: true }`, then sign in separately.
 - `POST /forgot-password`: `{ email }` → `{ ok: true }` even for unknown addresses.
+- `POST /delete-account` requires a verified bearer session and the current password in a JSON body. The server reauthenticates the same owner before permanently removing online data, then closes the Harakumo identity. A closure failure after the purge requires retrying Delete Account. The iPhone removes local copies for that account and server only after confirmation. Other devices retain their local copies.
 - `POST /reset-password`: `{ email, code, password }` (six-digit string including leading zeros, new password 8–256 characters) → `{ ok: true }`. Return to normal sign-in; never store a session from this response.
 - `POST /login`: `{ email, password }` → `{ token, user }`, verified users only.
 
@@ -624,3 +625,9 @@ SIMCTL_CHILD_THOUGHTJAR_EXPORT_WEBM="$(base64 < "$tone" | tr -d '\n')" \
 ```
 
 Expect **Offline export tone** in the real memo detail screen. The fixture skips Keychain and local storage, intercepts only this session’s requests, and fails unmatched requests locally. Tap **Save original audio to Files** and save to **On My iPhone**. Compare the saved WebM with `cmp "$tone" "$saved"` on the Mac (3,077 bytes, SHA-256 `5782d1607f1bc37cd7724aa9b8215f72bdba397d375b9a4c5ed414d85ab8f708`). Launch without the argument to return to normal behavior.
+
+### Account deletion release checks
+
+Apply migration 013 and verify the [periodic cleanup callback](../docs/STORY-OPERATIONS.md) before shipping the iPhone build. Keep the callback running even with story creation disabled. Check that the auth pool accepts password-confirmed deletion with the deployed credential. Failed object deletes stay queued and retry after five minutes. A second pass after one hour removes late uploads. The temporary account write barrier expires on the first maintenance pass after 24 hours.
+
+Use a disposable account on a test deployment. Verify cancel and wrong password preserve local and online recordings. Confirm deletion with one unsynced recording and one shared memo. Check sign-out, revoked sessions, inaccessible links, local removal after relaunch, isolation of a second account, and that the audio and story cleanup queues drain.

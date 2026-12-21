@@ -53,6 +53,15 @@ import Foundation
         if FileManager.default.fileExists(atPath: audio.path) { try FileManager.default.removeItem(at: audio) }
         try FileManager.default.removeItem(at: root.appendingPathComponent(item.id.uuidString).appendingPathExtension("json"))
     }
+    public func removeAccount(ownerID: String, server: String) throws {
+        for recording in try allRecordings(ownerID: ownerID, server: server) {
+            try remove(recording)
+        }
+        for pending in try pendingDeletions(ownerID: ownerID, server: server) {
+            let file = root.appendingPathComponent(pending.marker.uuidString).appendingPathExtension("deletion")
+            try FileManager.default.removeItem(at: file)
+        }
+    }
     public func pendingDeletions(ownerID: String, server: String) throws -> [MemoDeletion] {
         try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "deletion" }
@@ -196,7 +205,7 @@ public struct MemoDeletion: Codable, Identifiable, Sendable {
     public let ownerID: String
     public let server: String
     public let title: String
-    private let marker: UUID
+    fileprivate let marker: UUID
 
     public init(id: UUID, ownerID: String, server: String, title: String) {
         self.id = id; self.ownerID = ownerID; self.server = server; self.title = title

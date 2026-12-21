@@ -37,6 +37,13 @@ export function PrivacyPolicy() {
       <section className="panel detail-section">
         <h2>Sharing and deletion</h2>
         <p>
+          On iPhone, open Account and choose Delete Account. Confirm with your
+          password to permanently remove your account, memos, drafts, stories
+          and shared links. Stored media is queued for deletion. Thoughtjar
+          also removes this account’s recordings on that iPhone, including
+          unsynced audio. Copies on other devices and exported files may remain.
+        </p>
+        <p>
           Anyone with a memo’s share link can read its title, summary,
           transcript, and featured quote. The original audio stays in your
           account. You can revoke the link from the memo.

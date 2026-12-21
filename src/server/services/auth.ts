@@ -56,5 +56,10 @@ export async function authAction(
         "That request could not be completed. Check your details or verification code and try again.",
     });
   }
-  return resultSchema.parse(await response.json());
+  const result: unknown = await response.json();
+  if (action === "delete-account") {
+    z.object({ deleted: z.literal(true) }).parse(result);
+    return {};
+  }
+  return resultSchema.parse(result);
 }

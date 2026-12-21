@@ -1,3 +1,4 @@
+import { cleanupAccountAudio } from "../services/account-deletion";
 import { z } from "zod";
 import { cleanupStories } from "../services/story-cleanup";
 import { timingSafeEqual } from "node:crypto";
@@ -22,7 +23,11 @@ export async function advance(request: Request) {
     await advanceStory(target);
     return new Response(null, { status: 204 });
   }
-  const results = await Promise.allSettled([advanceStory(), cleanupStories()]);
+  const results = await Promise.allSettled([
+    advanceStory(),
+    cleanupStories(),
+    cleanupAccountAudio(),
+  ]);
   if (results.some((r) => r.status === "rejected"))
     return new Response(null, { status: 503 });
   return new Response(null, { status: 204 });

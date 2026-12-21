@@ -132,6 +132,21 @@ import Foundation
         guard user.verified else { throw Self.unverified }
         return user
     }
+    public func deleteAccount(password: String) async throws {
+        struct Receipt: Decodable { let ok: Bool }
+        guard let token else { throw APIError(status: 401, message: "Sign in again.") }
+        var request = URLRequest(url: baseURL.appending(path: "api/mobile/v1/delete-account"))
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(["password": password])
+        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        try Self.validate(data, response)
+        guard try JSONDecoder().decode(Receipt.self, from: data).ok else {
+            throw URLError(.badServerResponse)
+        }
+    }
     public func logout() async throws {
         struct OK: Decodable { let ok: Bool }
         let _: OK = try await call("logout", method: "POST")
