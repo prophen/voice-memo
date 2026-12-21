@@ -673,7 +673,7 @@ struct ContentView: View {
         .navigationBarBackButtonHidden(model.busy)
         .interactiveDismissDisabled(model.busy)
         .onDisappear { deletionPassword = "" }
-        .confirmationDialog("Delete this account and its recordings forever?", isPresented: $confirmDeletion, titleVisibility: .visible) {
+        .alert("Delete this account and its recordings forever?", isPresented: $confirmDeletion) {
             Button("Permanently Delete Account", role: .destructive) {
                 let password = deletionPassword
                 deletionPassword = ""
