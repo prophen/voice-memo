@@ -36,3 +36,39 @@ extension View {
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(JarStyle.border, lineWidth: 1))
     }
 }
+
+struct JarActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    var primary = false
+    var destructive = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let destructive = self.destructive || configuration.role == .destructive
+        let danger = JarStyle.adaptive(0x9b2924, 0xffb4aa)
+        let ink = primary ? JarStyle.adaptive(0x382411, 0x382411) : JarStyle.link
+        let shape = RoundedRectangle(cornerRadius: 12)
+        configuration.label
+            .font(JarStyle.heading(16, relativeTo: .headline))
+            .foregroundStyle(destructive ? danger : ink)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 14).padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .background(primary ? JarStyle.amber : JarStyle.chip, in: shape)
+            .overlay(shape.strokeBorder((destructive ? danger : ink).opacity(0.3)))
+            .contentShape(shape)
+            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+extension View {
+    func jarInput(focused: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12)
+        return textFieldStyle(.plain)
+            .foregroundStyle(JarStyle.ink)
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(minHeight: 48)
+            .background(JarStyle.adaptive(0xffffff, 0x393078), in: shape)
+            .overlay(shape.strokeBorder(focused ? JarStyle.link : JarStyle.muted.opacity(0.65),
+                                        lineWidth: focused ? 2 : 1).allowsHitTesting(false))
+    }
+}

@@ -82,10 +82,27 @@ public struct MemoDay: Identifiable, Sendable {
         return MemoLibraryState(page: page, refreshFailed: failed)
     }
 
-    public func days(calendar: Calendar = .current) -> [MemoDay] {
+    // Keep the server cursor independent of the smaller pages shown on iPhone.
+    private let pageSize = 10
+    public private(set) var pageIndex = 0
+    public var lastLoadedIndex: Int { max(0, memos.count - 1) / pageSize }
+    public var canAdvance: Bool { pageIndex < lastLoadedIndex || hasMore }
+    public var currentPageNeedsMore: Bool { hasMore && memos.count < (pageIndex + 1) * pageSize }
+    public var needsMoreForNextPage: Bool { hasMore && memos.count < (pageIndex + 2) * pageSize }
+
+    public func previousPage() {
+        pageIndex = max(0, pageIndex - 1)
+    }
+
+    public func nextPage() {
+        pageIndex = min(pageIndex + 1, lastLoadedIndex)
+    }
+
+    public func days(currentPageOnly: Bool = false, calendar: Calendar = .current) -> [MemoDay] {
         var groups: [MemoDay] = []
         var indices: [Date?: Int] = [:]
-        for memo in memos {
+        let rows = currentPageOnly ? memos.dropFirst(pageIndex * pageSize).prefix(pageSize) : memos[...]
+        for memo in rows {
             let day = memoDate(memo.createdAt).map { calendar.startOfDay(for: $0) }
             if let index = indices[day] {
                 groups[index].memos.append(memo)
@@ -104,6 +121,7 @@ public struct MemoDay: Identifiable, Sendable {
         request = UUID()
         filter = MemoFilter()
         deletedIDs = []
+        pageIndex = 0
         page = nil
         offset = 0
         unfiltered = nil
@@ -121,6 +139,7 @@ public struct MemoDay: Identifiable, Sendable {
         let matches: (Memo) -> Bool = { UUID(uuidString: $0.id) == id }
         if memos.contains(where: matches) {
             page?.memos.removeAll(where: matches)
+            pageIndex = min(pageIndex, lastLoadedIndex)
             offset -= 1
         }
         if unfiltered?.page?.memos.contains(where: matches) == true {
@@ -160,6 +179,7 @@ public struct MemoDay: Identifiable, Sendable {
                      fetch: @MainActor (MemoFilter, Int) async throws -> MemoPage) async throws {
         if more && (loading || !hasMore || next != filter) { return }
         if next != filter {
+            pageIndex = 0
             // Keep the last unfiltered snapshot available when clearing filters offline.
             if !filter.active { unfiltered = (page, offset) }
             page = next.active ? nil : unfiltered?.page
@@ -191,6 +211,7 @@ public struct MemoDay: Identifiable, Sendable {
                 }
                 if more || !result.hasMore || cursor >= depth {
                     page = MemoPage(memos: rows, hasMore: result.hasMore)
+                    pageIndex = min(pageIndex, lastLoadedIndex)
                     offset = cursor
                     return
                 }

@@ -1,3 +1,4 @@
+import { requirePlus, reserveMeteredOperation } from "~/server/services/plans";
 import { reserveModelOperation } from "~/server/services/model-usage";
 import { conversationHistory } from "~/lib/conversation";
 import {
@@ -112,13 +113,18 @@ export const memosRouter = createTRPCRouter({
       const saved = await savedLatestSummary(ctx.user.id, input.question);
       if (saved) return saved;
       const sources = await library(ctx.user.id);
-      if (sources.length) await reserveModelOperation(ctx.user.id);
+      const release = sources.length
+        ? await reserveMeteredOperation(ctx.user.id, "questions", 1)
+        : undefined;
       return answerFromMemos(
         input.question,
         sources,
         `Current UTC time: ${new Date().toISOString()}. User timezone: ${input.timezone}. Interpret relative dates using that timezone.`,
         input.history,
-      );
+      ).catch(async (error: unknown) => {
+        await release?.();
+        throw error;
+      });
     }),
   digest: protectedProcedure
     .input(
@@ -467,6 +473,7 @@ export const memosRouter = createTRPCRouter({
               code: "PRECONDITION_FAILED",
               message: "Wait for this memo to finish processing.",
             });
+          await requirePlus(ctx.user.id);
           await reserveModelOperation(ctx.user.id);
           let content: string;
           try {

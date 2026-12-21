@@ -16,7 +16,7 @@ struct TranscriptEmailView: View {
                 TextField("Recipient email", text: $recipient)
                     .keyboardType(.emailAddress).textContentType(.emailAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .textFieldStyle(.roundedBorder).disabled(email.state != .editing)
+                    .jarInput().disabled(email.state != .editing)
                 if hasSummary {
                     Toggle("Include summary", isOn: $includeSummary)
                         .disabled(email.state != .editing)

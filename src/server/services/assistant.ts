@@ -1,3 +1,4 @@
+import { requirePlus } from "./plans";
 import { reserveModelOperation } from "~/server/services/model-usage";
 import { currentConversationHistory, type ConversationTurn } from "~/lib/conversation";
 import "server-only";
@@ -316,6 +317,7 @@ export async function dailyDigest(
     );
     if (cached?.fingerprint === fingerprint)
       return JSON.parse(cached.content) as Answer;
+    await requirePlus(ownerId);
     await reserveModelOperation(ownerId);
     const result = await answerFromMemos(
       `Give a warm, short morning recap of memos created from ${start} (inclusive) to ${end} (exclusive). All memos belong to the same person: address them as you, never one user or another user. Summarize only the specified day. Use the explicit local calendar date, never today or yesterday. Do not state memo counts.`,

@@ -1,3 +1,5 @@
+import { audioDuration } from "./audio-duration";
+import { plansEnabled, reserveMeteredOperation } from "./plans";
 import { reserveModelOperation } from "~/server/services/model-usage";
 import "server-only";
 import { logFailure } from "../diagnostics";
@@ -81,17 +83,22 @@ export async function processMemo(id: string, ownerId: string) {
   if (!memo) return memoView(await getMemo(id, ownerId));
   let step = "read-audio";
   try {
-    await reserveModelOperation(ownerId);
     let transcript = memo.transcript;
+    if (transcript) await reserveModelOperation(ownerId);
     if (!transcript) {
       const buffer = await readAudio(memo.audio_key, memo.audio_bytes);
       step = "transcribe";
+      const duration = plansEnabled() ? await audioDuration(buffer) : memo.duration_ms;
+      const release = await reserveMeteredOperation(ownerId, "audio_ms", duration);
       transcript = await transcribe(
         buffer,
         memo.audio_key.split("/").pop()!,
         memo.audio_content_type,
-        memo.duration_ms,
-      );
+        duration,
+      ).catch(async (error: unknown) => {
+        await release?.();
+        throw error;
+      });
       await query(
         "UPDATE memos SET transcript = ? WHERE id = ? AND status = ? AND updated_at = ?",
         [transcript, id, "processing", now],

@@ -45,6 +45,10 @@ import ThoughtjarCore
 
     private var content: some View {
         ContentView(model: model).tint(JarStyle.link).font(JarStyle.body())
+            #if !LOCAL_UPLOAD && !LOCAL_PIP
+            .task(id: model.account?.id) { await model.plusStore.listen(model: model) }
+            .task(id: model.account?.id) { await model.plusStore.refresh(model: model) }
+            #endif
     }
 }
 
@@ -150,31 +154,37 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    #if LOCAL_UPLOAD
-                    Text("Upload test only · \(model.server)").font(.headline)
-                    #endif
-                    if let message = model.message { notice(message, icon: "info.circle") }
-                    if let warning = model.refreshWarning { notice(warning, icon: "arrow.clockwise") }
-                    #if DEBUG && LOCAL_PIP
-                    if model.account != nil {
-                        LocalCallEntry(local: model.pipCall)
-                    } else {
-                        Button("Sign in to sample account") { model.signInSample() }
-                    }
-                    #else
-                    #if DEBUG && targetEnvironment(simulator) && !LOCAL_UPLOAD
-                    if AppModel.simulatingUpload {
-                        recorderSection
-                    } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        #if LOCAL_UPLOAD
+                        Text("Upload test only · \(model.server)").font(.headline)
+                        #endif
+                        if let message = model.message { notice(message, icon: "info.circle") }
+                        if let warning = model.refreshWarning { notice(warning, icon: "arrow.clockwise") }
+                        #if DEBUG && LOCAL_PIP
+                        if model.account != nil {
+                            LocalCallEntry(local: model.pipCall)
+                        } else {
+                            Button("Sign in to sample account") { model.signInSample() }
+                        }
+                        #else
+                        #if DEBUG && targetEnvironment(simulator) && !LOCAL_UPLOAD
+                        if AppModel.simulatingUpload {
+                            recorderSection
+                        } else {
+                            home
+                        }
+                        #else
                         home
-                    }
-                    #else
-                    home
-                    #endif
-                    #endif
-                }.padding(16).frame(maxWidth: 720).frame(maxWidth: .infinity)
+                        #endif
+                        #endif
+                    }.padding(16).frame(maxWidth: 720).frame(maxWidth: .infinity)
+                        .buttonStyle(JarActionStyle())
+                }
+                .onChange(of: model.library.pageIndex) {
+                    proxy.scrollTo("memo-results", anchor: .top)
+                }
             }
             #if DEBUG
             .safeAreaInset(edge: .top) {
@@ -261,6 +271,7 @@ struct ContentView: View {
     @ViewBuilder private var home: some View {
         if model.account == nil { signIn } else {
             if model.processingChoice == nil { processingPermission.jarCard() }
+            if model.processingAllowed { AskPipButton(model: model) }
             recorderSection
             #if DEBUG
             debugControls
@@ -343,7 +354,6 @@ struct ContentView: View {
                 submit: submitSignIn
             )
             .privacySensitive()
-            .padding(.vertical, 14)
 
             Button {
                 showPassword.toggle()
@@ -352,10 +362,10 @@ struct ContentView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .accessibilityLabel(showPassword ? "Hide password" : "Show password")
         }
-        .padding(.leading, 14).padding(.trailing, 4)
-        .background(JarStyle.page, in: RoundedRectangle(cornerRadius: 8))
+        .jarInput(focused: passwordFocused)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { showPassword = false }
         }
@@ -375,7 +385,7 @@ struct ContentView: View {
                         .focused($emailFocused)
                         .submitLabel(.next)
                         .onSubmit { passwordFocused = true }
-                        .padding(14).background(JarStyle.page, in: RoundedRectangle(cornerRadius: 8))
+                        .jarInput(focused: emailFocused)
                     Text("Password").font(.subheadline.weight(.semibold))
                     passwordField
                 }.disabled(model.busy)
@@ -479,10 +489,7 @@ struct ContentView: View {
 
     private var library: some View {
         VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Your memos").font(JarStyle.heading(22, relativeTo: .title2))
-                if model.processingAllowed { AskPipButton(model: model) }
-            }
+            Text("Your memos").font(JarStyle.heading(22, relativeTo: .title2))
             ForEach(model.pendingDeletions) { target in
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Deletion incomplete: \(target.title)").font(.headline)
@@ -551,7 +558,10 @@ struct ContentView: View {
                     sampleButton
                 }.multilineTextAlignment(.center).frame(maxWidth: .infinity).jarCard()
             }
-            ForEach(model.library.days()) { day in
+            if model.library.canAdvance || model.library.pageIndex > 0 {
+                pagination.id("memo-results")
+            }
+            ForEach(model.library.days(currentPageOnly: true)) { day in
                 Text(day.id?.formatted(date: .complete, time: .omitted) ?? "Unknown date")
                     .font(.headline).accessibilityAddTraits(.isHeader)
                 ForEach(day.memos) { memo in
@@ -573,13 +583,60 @@ struct ContentView: View {
                 Text("Couldn’t update this list. Your loaded memos are still here.")
                     .font(.subheadline).foregroundStyle(JarStyle.muted)
             }
-            if model.library.hasMore {
-                Button("Load more memos") {
-                    Task { await model.browse(model.library.filter, more: true) }
-                }.frame(maxWidth: .infinity, minHeight: 44)
-                    .disabled(model.browseBlocked || model.library.loading)
+            if !model.library.memos.isEmpty && (model.library.canAdvance || model.library.pageIndex > 0) {
+                pagination
             }
         }
+    }
+
+    private var pagination: some View {
+        let library = model.library
+        return HStack {
+            Button { library.previousPage() } label: {
+                Image(systemName: "chevron.left").frame(minWidth: 20, minHeight: 30)
+            }
+            .accessibilityLabel("Previous page")
+            .disabled(library.pageIndex == 0)
+            Spacer()
+            Text(library.hasMore ? "Page \(library.pageIndex + 1)" : "Page \(library.pageIndex + 1) of \(library.lastLoadedIndex + 1)")
+                .font(JarStyle.heading(16, relativeTo: .headline))
+            Spacer()
+            Button {
+                Task {
+                    let filter = library.filter
+                    let owner = model.account?.id
+                    let currentPage = library.pageIndex
+                    // Newly fetched rows can fill the current page before the next one.
+                    if library.currentPageNeedsMore {
+                        await model.browse(filter, more: true)
+                        return
+                    }
+                    if library.needsMoreForNextPage && !model.browseBlocked {
+                        await model.browse(filter, more: true)
+                    }
+                    guard owner == model.account?.id, filter == library.filter,
+                          currentPage == library.pageIndex else { return }
+                    library.nextPage()
+                }
+            } label: {
+                Image(systemName: "chevron.right").frame(minWidth: 20, minHeight: 30)
+            }
+            .accessibilityLabel("Next page")
+            .disabled(!library.canAdvance || (model.browseBlocked && library.pageIndex >= library.lastLoadedIndex))
+        }
+        .disabled(library.loading)
+    }
+
+    private func accountAction(_ title: String, icon: String, accessory: String? = nil) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).frame(width: 22).accessibilityHidden(true)
+            Text(title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let accessory {
+                Image(systemName: accessory).imageScale(.small).accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 36)
     }
 
     private var processingPermission: some View {
@@ -591,15 +648,21 @@ struct ContentView: View {
             #endif
             Text("You can record and play audio without sharing. Change this choice in Account on this iPhone. Turning it off stops future requests and leaves existing online memos in place.")
             if model.processingAllowed {
-                Button("Stop sharing with OpenAI") { model.setProcessingAllowed(false) }
+                Button { model.setProcessingAllowed(false) } label: {
+                    accountAction("Stop sharing with OpenAI", icon: "hand.raised")
+                }
             } else {
-                Button("Allow OpenAI processing and sync") { model.setProcessingAllowed(true) }
+                Button { model.setProcessingAllowed(true) } label: {
+                    accountAction("Allow OpenAI processing and sync", icon: "icloud.and.arrow.up")
+                }
                 if model.processingChoice == nil {
-                    Button("Keep recordings on this iPhone") { model.setProcessingAllowed(false) }
+                    Button { model.setProcessingAllowed(false) } label: {
+                        accountAction("Keep recordings on this iPhone", icon: "iphone")
+                    }
                 }
             }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(JarActionStyle())
         .disabled(model.callActive || model.busy || (!model.processingAllowed && accountLocked))
     }
 
@@ -610,8 +673,10 @@ struct ContentView: View {
             Text("Use synthetic audio only. Uploads go to the private test Mac.")
             #else
             Text("With your permission, Harakumo stores your audio in your account. Thoughtjar sends the audio to OpenAI for transcription.")
-            Link("Privacy policy", destination: URL(string: "https://thoughtjar.app/privacy")!)
-                .frame(minHeight: 44)
+            Link(destination: URL(string: "https://thoughtjar.app/privacy")!) {
+                accountAction("Privacy policy", icon: "lock.shield", accessory: "arrow.up.right")
+            }
+            .buttonStyle(JarActionStyle())
             #endif
         }
         .font(JarStyle.body(15, relativeTo: .subheadline))
@@ -626,6 +691,11 @@ struct ContentView: View {
                     Label(model.account?.email ?? "", systemImage: "person.crop.circle").textSelection(.enabled)
                     recordingPrivacy
                     #if !LOCAL_UPLOAD && !LOCAL_PIP
+                    NavigationLink {
+                        PlusView(model: model)
+                    } label: {
+                        accountAction("Plan and usage", icon: "chart.bar", accessory: "chevron.right")
+                    }
                     processingPermission
                     #endif
                     if model.processingAllowed {
@@ -633,19 +703,24 @@ struct ContentView: View {
                     }
                     Text("Signing out leaves local copies on this iPhone for this account.")
                         .foregroundStyle(JarStyle.muted)
-                    Button("Sign out everywhere", role: .destructive) {
+                    Button(role: .destructive) {
                         Task { await model.logout(); if model.account == nil { showAccount = false } }
-                    }.disabled(accountLocked).frame(minHeight: 44)
-                    #if !LOCAL_UPLOAD && !LOCAL_PIP
-                    NavigationLink("Delete Account") {
-                        deletionForm
+                    } label: {
+                        accountAction("Sign out everywhere", icon: "rectangle.portrait.and.arrow.right")
                     }
+                    .disabled(accountLocked)
+                    #if !LOCAL_UPLOAD && !LOCAL_PIP
+                    NavigationLink {
+                        deletionForm
+                    } label: {
+                        accountAction("Delete Account", icon: "trash", accessory: "chevron.right")
+                    }
+                    .buttonStyle(JarActionStyle(destructive: true))
                     .disabled(accountLocked || model.callActive)
-                    .frame(minHeight: 44)
                     #endif
                     if accountLocked { Text("Finish recording, saving, or syncing before signing out.").font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted) }
                     if let message = model.message { notice(message, icon: "info.circle") }
-                }.jarCard().padding(20)
+                }.jarCard().padding(20).buttonStyle(JarActionStyle())
             }.background(JarStyle.page).foregroundStyle(JarStyle.ink)
                 .navigationTitle("Account").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showAccount = false } } }
@@ -671,6 +746,12 @@ struct ContentView: View {
                 if let reason = model.busyReason { ProgressView(reason) }
                 if let error = model.deletionError { Text(error) }
             }
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack {
+                Text("Deleting your account does not cancel an Apple subscription. Cancel Plus separately to stop billing.").font(.footnote)
+                Link("Manage Subscription", destination: URL(string: "https://apps.apple.com/account/subscriptions")!)
+            }.padding().background(.regularMaterial)
         }
         .navigationTitle("Delete Account")
         .navigationBarBackButtonHidden(model.busy)
@@ -812,9 +893,13 @@ private struct LibraryFilters: View {
             if model.library.timelineFailed {
                 Text("Weekly jars couldn’t refresh. Pull down to retry.").font(.caption).foregroundStyle(JarStyle.muted)
             }
-            TextField("Search memos", text: $draft.search)
-                .textFieldStyle(.roundedBorder).submitLabel(.search).focused($focused)
-                .onSubmit { if !tooLong { apply(filter) } }
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(JarStyle.muted)
+                TextField("Search memos", text: $draft.search,
+                          prompt: Text("Search memos").foregroundColor(JarStyle.muted))
+                    .submitLabel(.search).focused($focused)
+                    .onSubmit { if !tooLong { apply(filter) } }
+            }.jarInput(focused: focused)
             if tooLong { Text("Shorten your search to 200 characters.").font(.caption) }
             Toggle("Filter by week", isOn: $draft.weekOnly)
             if let week = filter.week {
@@ -823,7 +908,8 @@ private struct LibraryFilters: View {
                     .font(.subheadline).foregroundStyle(JarStyle.muted)
             }
             HStack {
-                Button("Apply filters") { apply(filter) }.disabled(tooLong)
+                Button("Apply filters") { apply(filter) }
+                    .buttonStyle(JarActionStyle(primary: true)).disabled(tooLong)
                 Spacer()
                 if model.library.filter.active || !draft.search.isEmpty || draft.weekOnly {
                     Button("Clear filters") {
@@ -1097,6 +1183,7 @@ struct MemoView: View {
                             .disabled(working)
                     }
                 }.padding(16).frame(maxWidth: 720).frame(maxWidth: .infinity)
+                    .buttonStyle(JarActionStyle())
             }
         }
         .background(JarStyle.page).foregroundStyle(JarStyle.ink)

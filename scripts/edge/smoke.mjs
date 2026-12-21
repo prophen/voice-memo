@@ -2,7 +2,21 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { Miniflare } from 'miniflare';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
+// One second of mono PCM for the worker's duration meter.
+const audioFixture = Buffer.alloc(8044, 128);
+audioFixture.write('RIFF');
+audioFixture.writeUInt32LE(8036,4);
+audioFixture.write('WAVEfmt ',8);
+audioFixture.writeUInt32LE(16,16);
+audioFixture.writeUInt16LE(1,20);
+audioFixture.writeUInt16LE(1,22);
+audioFixture.writeUInt32LE(8000,24);
+audioFixture.writeUInt32LE(8000,28);
+audioFixture.writeUInt16LE(1,32);
+audioFixture.writeUInt16LE(8,34);
+audioFixture.write('data',36);
+audioFixture.writeUInt32LE(8000,40);
 const db = new DatabaseSync(':memory:');
 db.exec(await readFile('migrations/001_initial.sql', 'utf8'));
 db.exec('ALTER TABLE memos ADD COLUMN owner_id TEXT');
@@ -19,6 +33,7 @@ db.exec(await readFile("migrations/011_story_batches.sql", "utf8"));
 db.exec(await readFile("migrations/012_story_avatars.sql", "utf8"));
 db.exec(await readFile("migrations/013_account_deletion.sql", "utf8"));
 db.exec(await readFile("migrations/014_public_moderation.sql", "utf8"));
+db.exec(await readFile("migrations/015_plans.sql", "utf8"));
 const objects = new Map();
 const storyObjects=new Map();
 const emails = [];
@@ -37,6 +52,20 @@ const json = (body, status = 200) => Response.json(body, { status });
 let receiptWrites = 0;
 const outbound = async (request) => {
   const url = new URL(request.url);
+  if (url.hostname === 'api.storekit-sandbox.apple.com') {
+    assert.match(request.headers.get('authorization'), /^Bearer [^.]+[.][^.]+[.][^.]+$/);
+    if (url.pathname !== '/inApps/v1/transactions/456')
+      return Response.json({errorCode:4040010}, {status:404});
+    const now = Date.now();
+    const transaction = {
+      transactionId:'456', environment:'Sandbox', bundleId:'app.thoughtjar.ios',
+      productId:'app.thoughtjar.ios.plus.monthly',
+      appAccountToken:db.prepare("SELECT account_token FROM account_plans WHERE owner_id='alice'").get().account_token,
+      purchaseDate:now, signedDate:now, expiresDate:now+3600000,
+    };
+    const payload = Buffer.from(JSON.stringify(transaction)).toString('base64url');
+    return Response.json({signedTransactionInfo:`synthetic.${payload}.signature`});
+  }
   if(url.hostname==='renderer.invalid' && request.method==='DELETE'){
     for(const key of storyObjects.keys())if(key.startsWith(url.pathname))storyObjects.delete(key);
     return new Response(null,{status:204});
@@ -56,7 +85,7 @@ const outbound = async (request) => {
     const [, ,projectId,,id]=url.pathname.split('/');
     if(request.method==='GET')return renderStatus?.id===id?json(renderStatus):json({},404);
     const form=await request.formData();
-    assert.equal(await form.get('audio').text(),'0123456789');
+    assert.deepEqual(Buffer.from(await form.get('audio').arrayBuffer()),audioFixture);
     const timeline=JSON.parse(form.get('timeline'));
     assert.equal(timeline.captions[0].text,transcript);
     assert.equal(timeline.style,'caption-story');
@@ -205,7 +234,8 @@ const outbound = async (request) => {
   }
   throw new Error(`Unexpected outbound request: ${request.method} ${url.origin}${url.pathname}`);
 };
-const packaged = { modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { STORY_VIDEOS_ENABLED:'1', STORY_VIDEO_OWNER_ID:'bob, alice', STORY_JOB_SECRET:'synthetic-jobs', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound };
+const appleKey = generateKeyPairSync('ec', {namedCurve:'prime256v1'}).privateKey.export({type:'pkcs8',format:'pem'});
+const packaged = { modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { APPLE_IAP_PRIVATE_KEY:appleKey, APPLE_IAP_KEY_ID:'test', APPLE_IAP_ISSUER_ID:'test', APPLE_SANDBOX_OWNER_IDS:'alice', THOUGHTJAR_PLANS:'1', STORY_VIDEOS_ENABLED:'1', STORY_VIDEO_OWNER_ID:'bob, alice', STORY_JOB_SECRET:'synthetic-jobs', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound };
 const mf = new Miniflare(packaged);
 const base = 'https://voicememo.test';
 let cookie = `memo_account=${token}`;
@@ -245,9 +275,9 @@ try {
   for (const input of [{ action: 'signup', email: 'test@example.invalid', password: 'synthetic-password' }, { action: 'send-verification', email: 'test@example.invalid' }, { action: 'verify-email', email: 'test@example.invalid', code: '123456' }, { action: 'forgot-password', email: 'test@example.invalid' }, { action: 'reset-password', email: 'test@example.invalid', code: '123456', password: 'synthetic-new-password' }]) assert.equal((await rpc('auth.submit', input, true, false)).status, 200);
   assert.equal(authCalls.length, 7);
   const id = randomUUID();
-  const presign = await rpc('memos.presignUpload', { memoId: id, contentType: 'audio/webm', size: 10, durationMs: 1000 }, true);
+  const presign = await rpc('memos.presignUpload', { memoId: id, contentType: 'audio/wav', size: audioFixture.length, durationMs: 1000 }, true);
   assert.equal(presign.status, 200);
-  await outbound(new Request(presign.data.url, { method: 'PUT', body: '0123456789' }));
+  await outbound(new Request(presign.data.url, { method: 'PUT', body: audioFixture }));
   const ready = await rpc('memos.confirmUpload', { memoId: id }, true);
   assert.equal(ready.status, 200, JSON.stringify(ready)); assert.equal(ready.data.status, 'ready'); assert.equal(ready.data.mood, 'hopeful');
   assert.equal((await rpc('memos.byId', { id })).data.transcript, transcript);
@@ -516,6 +546,25 @@ try {
     const audio = await dispatch(`/api/audio/${memo}`, { headers: { cookie, range: 'bytes=2-5' } }); assert.equal(audio.status, 206); assert.equal((await audio.arrayBuffer()).byteLength, 4);
   }
   assert.equal((await dispatch(`/api/audio/${old}`)).status, 401);
+  assert.equal((await rpc('memos.turnInto', { id, kind: 'todo', requestId: randomUUID() }, true)).status, 402);
+  const plan = () => db.prepare("SELECT * FROM account_plans WHERE owner_id='alice'").get();
+  assert.equal(plan().audio_ms,1000);
+  db.exec("UPDATE account_plans SET questions=5 WHERE owner_id='alice'");
+  const questionInput = { question: 'What about the demo?', timezone: 'UTC' };
+  const dailyCount = () => db.prepare("SELECT operations FROM model_usage WHERE owner_id='alice'").get().operations;
+  const beforeDenial = dailyCount();
+  assert.equal((await rpc('memos.ask',questionInput,true)).status,429);
+  assert.equal(dailyCount(),beforeDenial);
+  db.exec("UPDATE account_plans SET month='2000-01' WHERE owner_id='alice'");
+  assert.equal((await rpc('memos.ask',questionInput,true)).status,200);
+  assert.equal(plan().questions,1);
+  assert.equal(plan().audio_ms,0);
+  const purchase = await dispatch('/api/mobile/v1/plan', {
+    method:'POST', headers:{authorization:`Bearer ${token}`, 'content-type':'application/json'},
+    body:JSON.stringify({transactionId:'456',environment:'Sandbox'}),
+  });
+  assert.equal(purchase.status,200);
+  assert.equal((await purchase.json()).plus,true);
   const draft = await rpc('memos.turnInto', { id, kind: 'todo', requestId: randomUUID() }, true); assert.equal(draft.status, 200);
   assert.equal((await rpc('memos.deleteDraft', { id, draftId: draft.data.id }, true)).status, 200);
   assert.equal((await rpc('memos.reminder', { id }, true)).data.suggestedTime, null);
@@ -575,23 +624,35 @@ try {
   assert.equal((await mobileLogin.json()).token, token);
   assert.equal(mobileLogin.headers.get('set-cookie'), null);
   assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 200);
+  const planResponse = await dispatch('/api/mobile/v1/plan', { headers: mobileHeaders });
+  assert.equal(planResponse.status,200);
+  const plus = await planResponse.json();
+  assert.equal(plus.plus,true);
+  assert.equal(plus.minutes,300);
+  assert.equal(plus.questions,100);
+  assert.equal((await dispatch('/api/mobile/v1/plan', { method:'POST',headers:mobileHeaders,body:JSON.stringify({plus:true}) })).status,400);
+  const missingPurchase = await dispatch('/api/mobile/v1/plan', {
+    method:'POST', headers:mobileHeaders, body:JSON.stringify({transactionId:'123',environment:'Sandbox'}),
+  });
+  assert.equal(missingPurchase.status,502,await missingPurchase.text());
   const nativeLive = await dispatch('/api/mobile/v1/live', { method: 'POST', headers: mobileHeaders, body: JSON.stringify({ sdp: 'v=0 synthetic mobile offer', voice: 'cedar' }) });
   assert.equal(nativeLive.status, 201);
   assert.deepEqual(await nativeLive.json(), { session: { id: 'live_synthetic' }, transport: { sdp: 'v=0 synthetic answer' } });
   assert.equal((await dispatch('/api/mobile/v1/memos', { headers: { cookie } })).status, 401);
   assert.equal((await dispatch('/api/mobile/v1/login', { method: 'POST', headers: { origin: base }, body: '{}' })).status, 403);
   const nativeID = randomUUID();
-  const nativeUpload = await dispatch('/api/mobile/v1/uploads', { method: 'POST', headers: mobileHeaders, body: JSON.stringify({ memoId: nativeID, contentType: 'audio/mp4', size: 8, durationMs: 1000 }) });
+  const nativeUpload = await dispatch('/api/mobile/v1/uploads', { method: 'POST', headers: mobileHeaders, body: JSON.stringify({ memoId: nativeID, contentType: 'audio/wav', size: audioFixture.length, durationMs: 1 }) });
   assert.equal(nativeUpload.status, 200);
   const nativeSigned = await nativeUpload.json();
   const setSharing = (memoId, enabled) => dispatch(`/api/mobile/v1/memos/${memoId}/share`, {
     method: 'POST', headers: mobileHeaders, body: JSON.stringify({ enabled }),
   });
   assert.equal((await setSharing(nativeID, true)).status, 412);
-  await outbound(new Request(nativeSigned.url, { method: 'PUT', body: 'abcdefgh' }));
+  await outbound(new Request(nativeSigned.url, { method: 'PUT', body: audioFixture }));
   const nativeConfirm = await dispatch(`/api/mobile/v1/memos/${nativeID}/confirm`, { method: 'POST', headers: mobileHeaders });
   assert.equal(nativeConfirm.status, 200);
   assert.equal((await nativeConfirm.json()).status, 'ready');
+  assert.equal(plan().audio_ms,1000);
   const nativeDetail = await dispatch(`/api/mobile/v1/memos/${nativeID}`, { headers: mobileHeaders });
   const preview = await nativeDetail.json();
   assert.equal(preview.transcript, transcript);
@@ -697,11 +758,13 @@ try {
   const nativeKey = db.prepare('SELECT audio_key FROM memos WHERE id=?').get(nativeID).audio_key;
   assert.ok(objects.has(nativeKey));
   db.prepare("INSERT INTO memos(id,owner_id,created_at,updated_at,status,audio_key) VALUES ('other','bob','','','ready','other-key')").run();
+  assert(plan());
   db.prepare("INSERT INTO memo_actions(id,memo_id,kind,content,created_at) VALUES ('draft',?,'todo','private','')").run(nativeID);
   db.prepare("UPDATE memos SET share_token='private-link' WHERE id=?").run(nativeID);
   assert.equal((await deletion(confirmation)).status, 502);
   assert.equal(await receipt('alice'), false);
   assert.equal(db.prepare("SELECT id FROM memos WHERE owner_id='alice' OR share_token='private-link'").get(), undefined);
+  assert.equal(plan(),undefined);
   assert.equal(db.prepare("SELECT id FROM memo_actions WHERE id='draft'").get(), undefined);
   assert.equal(db.prepare("SELECT owner_id FROM daily_digests WHERE owner_id='alice'").get(), undefined);
   assert.equal(db.prepare("SELECT owner_id FROM memos WHERE id='other'").get().owner_id, 'bob');

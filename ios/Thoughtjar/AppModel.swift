@@ -4,6 +4,7 @@ import Observation
 import ThoughtjarCore
 
 @MainActor @Observable final class AppModel {
+    let plusStore = PlusStore()
     let playback = MemoPlayback()
     let pip = PipConversation()
     #if LIVE_PIP || (DEBUG && LOCAL_PIP)
@@ -26,6 +27,7 @@ import ThoughtjarCore
         didSet {
             restoreProcessingChoice()
             guard oldValue?.id != account?.id else { return }
+            plusStore.reset()
             audioSessionID = UUID()
             pendingDeletions = []
             #if LIVE_PIP || (DEBUG && LOCAL_PIP)
@@ -575,9 +577,15 @@ import ThoughtjarCore
                 for item in pending {
                     guard self.account?.id == account.id else { return }
                     guard eligible(item) else { continue }
-                    try await recordingProgress.track(item.id) {
-                        if item.phase == .discarding { try await finishDiscard(id: item.id) }
-                        else { try await syncer.sync(item, ownerID: account.id, server: server) }
+                    do {
+                        try await recordingProgress.track(item.id) {
+                            if item.phase == .discarding { try await finishDiscard(id: item.id) }
+                            else { try await syncer.sync(item, ownerID: account.id, server: server) }
+                        }
+                    } catch let error as APIError where error.status == 502 && item.phase != .discarding {
+                        // A processing failure belongs to this memo. A shorter
+                        // recording may still fit the remaining allowance.
+                        message = "Recording saved on this iPhone. " + error.message
                     }
                     reloadLocal()
                 }
