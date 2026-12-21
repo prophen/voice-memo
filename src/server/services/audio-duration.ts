@@ -14,11 +14,11 @@ export async function audioDuration(bytes: Uint8Array) {
     const seconds =
       (await track.computeDuration()) - (await track.getFirstTimestamp());
     const duration = Math.round(seconds * 1000);
-    // Allow a final codec frame of padding at the recording cutoff.
+    // Allow the browser’s 200 ms stop timer, scheduling jitter and codec padding.
     if (
       !Number.isSafeInteger(duration) ||
       duration <= 0 ||
-      duration > MAX_DURATION_MS + 100
+      duration > MAX_DURATION_MS + 1000
     )
       throw new Error("Invalid audio duration");
     return Math.min(duration, MAX_DURATION_MS);
