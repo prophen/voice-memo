@@ -58,6 +58,9 @@ it("reserves the last minute once and never refunds into the next month", async 
 
 it("binds Apple transactions to the purchasing account and honors revocations and renewals", async () => {
   const { accountToken } = await accountPlan("a");
+  db.exec("INSERT INTO account_deletions VALUES ('a')");
+  db.exec("DELETE FROM account_deletions");
+  expect((await accountPlan("a")).accountToken).toBe(accountToken);
   const now = Date.now();
   const input = { transactionId: "100", environment: "Production" } as const;
   const payload = {

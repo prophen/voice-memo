@@ -40,6 +40,7 @@
     "react-dom": "^19.0.0",
     "server-only": "^0.0.1",
     "superjson": "^2.2.1",
+    "uuid": "11.1.1",
     "webmcpx": "^0.2.8",
     "zod": "^4.6.7"
   },

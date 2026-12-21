@@ -1,3 +1,4 @@
+import { v5 as uuidv5 } from "uuid";
 import { TRPCError } from "@trpc/server";
 import { query } from "../db";
 import { runtimeEnv } from "../runtime";
@@ -11,7 +12,9 @@ const limits = {
 export async function accountPlan(owner: string) {
   await query(
     "INSERT INTO account_plans(owner_id, account_token) VALUES (?,?) ON CONFLICT(owner_id) DO NOTHING",
-    [owner, crypto.randomUUID()],
+    // A failed identity closure can remove the plan row. Recreate the same
+    // app-specific UUID for Restore Purchases on that surviving identity.
+    [owner, uuidv5(owner, "2b297c63-0c95-4439-980f-52785eb75e74")],
   );
   const [row] = await query<{
     account_token: string;

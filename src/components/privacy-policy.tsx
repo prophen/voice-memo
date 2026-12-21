@@ -51,7 +51,7 @@ export function PrivacyPolicy() {
         <h2>Thoughtjar Plus</h2>
         <p>
           We count monthly transcription time and Pip questions by account.
-          Apple handles subscription payments. To verify access, we share a random
+          Apple handles subscription payments. To verify access, we share an app-specific
           account token with Apple and store it with your transaction identifier,
           purchase environment, dates and subscription status until account deletion.
           Deleting Thoughtjar data does not cancel Apple billing. Manage or cancel
@@ -66,7 +66,7 @@ export function PrivacyPolicy() {
           unsynced audio. Copies on other devices and exported files may remain.
           If the connection drops, the app can check for confirmation when
           reopened. For 90 days we keep a one-way digest of your account ID
-          and a random request ID for this check.
+          and an app-specific request ID for this check.
         </p>
         <p>
           Anyone with a memo’s share link can read its title, summary,
