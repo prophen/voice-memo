@@ -200,13 +200,16 @@ export async function answerFromMemos(
   const quantityFallback = !evidence.length && terms.length > 0;
   if (quantityFallback) {
     const keywords = new Set(terms.map((term) => term.toLowerCase()));
+    const quantity = /\p{N}|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|dozen|pair|couple|half)\b/iu;
     for (const source of sources) {
       let coveredUntil = 0;
       for (const match of source.transcript.matchAll(/[\p{L}\p{N}]+/gu)) {
         if (match.index < coveredUntil || !keywords.has(match[0].toLowerCase())) continue;
         const end = match.index + match[0].length + 300;
         const quote = source.transcript.slice(Math.max(0, match.index - 300), end);
-        evidence.push({ id: source.id, quote, relevance: 5 });
+        const nearby = source.transcript.slice(Math.max(0, match.index - 80), match.index + 80);
+        const relevance = quantity.test(nearby) ? 9 : quantity.test(quote) ? 7 : 5;
+        evidence.push({ id: source.id, quote, relevance });
         coveredUntil = end - 100;
       }
     }
