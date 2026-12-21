@@ -58,3 +58,8 @@ CREATE TRIGGER IF NOT EXISTS purge_account AFTER INSERT ON account_deletions BEG
  DELETE FROM story_publications WHERE job_id IN (SELECT id FROM story_jobs WHERE owner_id=NEW.owner_id);
  DELETE FROM story_jobs WHERE owner_id=NEW.owner_id;
 END;
+-- Keep only a digest of the owner and random device request ID.
+CREATE TABLE IF NOT EXISTS account_deletion_receipts (
+ digest TEXT PRIMARY KEY,
+ confirmed_at INTEGER NOT NULL DEFAULT (unixepoch())
+);

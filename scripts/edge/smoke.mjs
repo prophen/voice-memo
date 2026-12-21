@@ -639,11 +639,20 @@ try {
   const deletion = (fields, headers = mobileHeaders) => dispatch('/api/mobile/v1/delete-account', {
     method: 'POST', headers, body: JSON.stringify(fields),
   });
-  const confirmation = { password: 'synthetic-password' };
+  const closureID = crypto.randomUUID();
+  const confirmation = { password: 'synthetic-password', requestId: closureID };
+  const receipt = async (owner, id = closureID) => {
+    const response = await dispatch('/api/mobile/v1/deletion-receipt', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ owner, requestId: id }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).confirmed;
+  };
   assert.equal((await deletion(confirmation)).status, 401);
   assert.equal((await dispatch('/api/mobile/v1/login', {
     method: 'POST', headers: mobileHeaders,
-    body: JSON.stringify({ email: 'test@example.invalid', ...confirmation }),
+    body: JSON.stringify({ email: 'test@example.invalid', password: confirmation.password }),
   })).status, 200);
   assert.equal((await deletion(confirmation, { ...mobileHeaders, origin: base })).status, 403);
   assert.equal((await deletion({ ...confirmation, ownerId: 'bob' })).status, 400);
@@ -654,6 +663,7 @@ try {
   db.prepare("INSERT INTO memo_actions(id,memo_id,kind,content,created_at) VALUES ('draft',?,'todo','private','')").run(nativeID);
   db.prepare("UPDATE memos SET share_token='private-link' WHERE id=?").run(nativeID);
   assert.equal((await deletion(confirmation)).status, 502);
+  assert.equal(await receipt('alice'), false);
   assert.equal(db.prepare("SELECT id FROM memos WHERE owner_id='alice' OR share_token='private-link'").get(), undefined);
   assert.equal(db.prepare("SELECT id FROM memo_actions WHERE id='draft'").get(), undefined);
   assert.equal(db.prepare("SELECT owner_id FROM daily_digests WHERE owner_id='alice'").get(), undefined);
@@ -661,7 +671,11 @@ try {
   assert.throws(() => db.prepare("INSERT INTO daily_digests VALUES ('alice','today','hash','late')").run(), /being removed/);
   assert.throws(() => db.prepare("INSERT INTO memos(id,owner_id,created_at,updated_at,status,audio_key) VALUES ('late','alice','','','uploading','key')").run(), /being removed/);
   rejectClosure = false;
-  assert.equal((await deletion(confirmation)).status, 200);
+  // Discard the original response. A fresh client has no session.
+  await deletion(confirmation);
+  assert.equal(await receipt('alice'), true);
+  assert.equal(await receipt('bob'), false);
+  assert.equal(await receipt('alice', crypto.randomUUID()), false);
   assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 401);
   storageOffline = true;
   assert.equal((await dispatch('/api/story/advance', { method:'POST', headers:{authorization:'Bearer synthetic-jobs'} })).status, 503);
@@ -676,5 +690,9 @@ try {
   assert.equal(objects.has(nativeKey), false);
   assert.equal(db.prepare('SELECT audio_key FROM account_audio_cleanup WHERE audio_key=?').get(nativeKey), undefined);
   assert.equal(db.prepare("SELECT owner_id FROM account_deletions WHERE owner_id='alice'").get(), undefined);
+  assert.equal(await receipt('alice'), true);
+  db.exec('UPDATE account_deletion_receipts SET confirmed_at=0');
+  await advance();
+  assert.equal(await receipt('alice'), false);
   console.log('Packaged workerd integration passed: account deletion and storage retry, private avatar creation, reuse and deletion, story planning, reference permissions, generation, replacement, cancellation, export, byte ranges, expiry, revocation, rollback and cleanup, mobile login/upload/transcript/owner-scoped Ask/rewind/speech/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
 } finally { await mf.dispose(); db.close(); }

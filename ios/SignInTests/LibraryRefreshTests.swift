@@ -1,8 +1,55 @@
 #if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
 import XCTest
+import ThoughtjarCore
 @testable import Thoughtjar
 
+private final class ConfirmedClosure: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        guard let url = request.url, url.path == "/api/mobile/v1/deletion-receipt",
+              request.httpMethod == "POST", request.value(forHTTPHeaderField: "Authorization") == nil else {
+            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"confirmed":true}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
 final class LibraryRefreshTests: XCTestCase {
+    @MainActor
+    func testLostDeletionResponseRecoversAfterSignedOutRelaunch() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try RecordingStore(root: folder)
+        let account = OfflineAudioExport.account
+        let api = OfflineAudioExport.makeClient()
+        let server = api.baseURL.absoluteString
+        let mine = LocalRecording(ownerID: account.id, server: server)
+        let other = LocalRecording(ownerID: "other", server: server)
+        for item in [mine, other] {
+            try store.save(item)
+            try Data([1]).write(to: store.audioURL(item))
+        }
+        // This fixture refuses both the original POST and immediate receipt lookup.
+        let model = AppModel(offlineAPI: api, account: account, store: store)
+        await model.deleteAccount(password: "synthetic-password")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.audioURL(mine).path))
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ConfirmedClosure.self]
+        let signedOut = try APIClient(baseURL: api.baseURL, session: URLSession(configuration: config))
+        let reopened = AppModel(offlineAPI: signedOut, account: account, store: try RecordingStore(root: folder))
+        reopened.account = nil
+        await reopened.refresh()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.audioURL(mine).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.audioURL(other).path))
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.hasSuffix(".closure") })
+    }
+
     @MainActor
     func testProcessingPermissionRequiresOptInAndSurvivesRelaunch() {
         let account = OfflineAudioExport.account

@@ -55,6 +55,9 @@ export function PrivacyPolicy() {
           and shared links. Stored media is queued for deletion. Thoughtjar
           also removes this account’s recordings on that iPhone, including
           unsynced audio. Copies on other devices and exported files may remain.
+          If the connection drops, the app can check for confirmation when
+          reopened. For 90 days we keep a one-way digest of your account ID
+          and a random request ID for this check.
         </p>
         <p>
           Anyone with a memo’s share link can read its title, summary,

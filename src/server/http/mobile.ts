@@ -1,5 +1,5 @@
 import "server-only";
-import { deleteAccount } from "../services/account-deletion";
+import { deleteAccount, deletionConfirmed } from "../services/account-deletion";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { actionKind } from "~/lib/memo";
@@ -138,6 +138,15 @@ export async function serveMobile(request: Request) {
         return json({ error: "Verify your email before signing in." }, 403);
       return json({ token, user });
     }
+    if (path === "/deletion-receipt") {
+      if (request.method !== "POST") return json({ error: "Use POST." }, 405);
+      if (searchParams.size)
+        return json({ error: "Use the JSON body only." }, 400);
+      const { owner, requestId } = z
+        .strictObject({ owner: z.string().min(1).max(512), requestId: z.uuidv4() })
+        .parse(await body(request));
+      return json({ confirmed: await deletionConfirmed(owner, requestId) });
+    }
     const match = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/.exec(
       request.headers.get("authorization") ?? "",
     );
@@ -153,11 +162,12 @@ export async function serveMobile(request: Request) {
       if (searchParams.size)
         return json({ error: "Use the JSON body only." }, 400);
       const user = await caller.auth.me();
-      const { password } = login
+      const { password, requestId } = login
         .pick({ password: true })
+        .extend({ requestId: z.uuidv4().optional() })
         .strict()
         .parse(await body(request));
-      return json(await deleteAccount(user, password));
+      return json(await deleteAccount(user, password, requestId));
     }
     if (path === "/logout" && request.method === "POST")
       return json(await caller.auth.logout());

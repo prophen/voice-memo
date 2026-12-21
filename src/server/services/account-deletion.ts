@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { resourceId } from "~/lib/config";
 import { getSession, type SessionUser } from "~/lib/session";
@@ -6,7 +7,25 @@ import { query } from "../db";
 import { getHarakumo } from "../harakumo";
 import { authAction } from "./auth";
 
-export async function deleteAccount(user: SessionUser, password: string) {
+function receiptDigest(owner: string, requestId: string) {
+  return createHash("sha256")
+    .update(JSON.stringify([owner, requestId]))
+    .digest("hex");
+}
+
+export async function deletionConfirmed(owner: string, requestId: string) {
+  const rows = await query(
+    "SELECT 1 FROM account_deletion_receipts WHERE digest=?",
+    [receiptDigest(owner, requestId)],
+  );
+  return rows.length > 0;
+}
+
+export async function deleteAccount(
+  user: SessionUser,
+  password: string,
+  requestId?: string,
+) {
   // Verify the current password before touching data. The session email
   // alone would be insufficient if an identity had changed since sign-in.
   const { token } = await authAction("login", { email: user.email, password });
@@ -31,6 +50,19 @@ export async function deleteAccount(user: SessionUser, password: string) {
         "Your online memos were removed. Account closure could not be confirmed. Retry Delete Account.",
     });
   }
+  // A purge alone does not prove the identity was closed. Only issue
+  // a receipt after the provider has explicitly confirmed deletion.
+  if (requestId) {
+    try {
+      await query(
+        "INSERT OR IGNORE INTO account_deletion_receipts(digest) VALUES (?)",
+        [receiptDigest(user.id, requestId)],
+      );
+    } catch {
+      // Still deliver the direct confirmation if receipt storage is down.
+      console.error("Could not persist the account deletion receipt.");
+    }
+  }
   return { ok: true };
 }
 
@@ -39,6 +71,9 @@ export async function deleteAccount(user: SessionUser, password: string) {
 export async function cleanupAccountAudio() {
   await query(
     "DELETE FROM account_deletions WHERE requested_at < unixepoch()-86400",
+  );
+  await query(
+    "DELETE FROM account_deletion_receipts WHERE confirmed_at < unixepoch()-7776000",
   );
   const batch = await query<{ audio_key: string; final: number }>(
     `UPDATE account_audio_cleanup SET due_at=unixepoch()+300 WHERE audio_key IN

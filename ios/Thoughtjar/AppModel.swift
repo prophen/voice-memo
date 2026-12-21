@@ -137,9 +137,9 @@ import ThoughtjarCore
         pauseNextUpload = false
     }
 
-    init(offlineAPI: APIClient, account: Account) {
+    init(offlineAPI: APIClient, account: Account, store: RecordingStore? = nil) {
         api = offlineAPI
-        store = nil; recorder = nil
+        self.store = store; recorder = nil
         self.account = account
         restoreProcessingChoice()
     }
@@ -272,27 +272,81 @@ import ThoughtjarCore
         defaults.removeObject(forKey: cleanupKey)
     }
 
+    // Persist before sending so even process termination during the POST is recoverable.
+    private struct PendingClosure: Codable {
+        let owner: String
+        let server: String
+        let requestID: UUID
+        let created: Date
+
+        @MainActor func file(in store: RecordingStore) -> URL {
+            store.root.appendingPathComponent(requestID.uuidString).appendingPathExtension("closure")
+        }
+    }
+
+    private func pendingClosures(in store: RecordingStore) throws -> [PendingClosure] {
+        let files = try FileManager.default.contentsOfDirectory(at: store.root, includingPropertiesForKeys: nil)
+        return try files.filter { $0.pathExtension == "closure" }.compactMap { file in
+            let item = try JSONDecoder().decode(PendingClosure.self, from: Data(contentsOf: file))
+            guard item.server == server, item.file(in: store) == file else { return nil }
+            return item
+        }
+    }
+
+    private func completeClosure(_ item: PendingClosure, store: RecordingStore) {
+        let defaults = UserDefaults.standard
+        defaults.set((defaults.stringArray(forKey: cleanupKey) ?? []) + [item.owner], forKey: cleanupKey)
+        do {
+            if account?.id == item.owner { try clearSession() }
+            try finishAccountCleanup(store: store)
+            try FileManager.default.removeItem(at: item.file(in: store))
+            message = "Account deleted."
+        } catch {
+            if account?.id == item.owner { api?.token = nil; account = nil; recordings = [] }
+            message = "Account deleted. Reopen Thoughtjar to retry cleanup on this iPhone."
+        }
+    }
+
+    private func recoverClosures() async {
+        guard let api, let store, let pending = try? pendingClosures(in: store) else { return }
+        for item in pending {
+            do {
+                if try await api.deletionConfirmed(owner: item.owner, requestID: item.requestID) {
+                    completeClosure(item, store: store)
+                } else if Date().timeIntervalSince(item.created) > 90 * 86400 {
+                    // Expiry is never permission to erase audio.
+                    try FileManager.default.removeItem(at: item.file(in: store))
+                }
+            } catch {
+                // Retry on the next foreground refresh, including while signed out.
+                continue
+            }
+        }
+    }
+
     func deleteAccount(password: String) async {
         guard let api, let store, let owner = account?.id, !busy, !isSyncing, !callActive,
               recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
         busyReason = "Deleting account…"
         defer { busyReason = nil }
         do {
-            try await api.deleteAccount(password: password)
+            let previous = try pendingClosures(in: store).first { $0.owner == owner }
+            let item = previous ?? PendingClosure(owner: owner, server: server, requestID: UUID(), created: Date())
+            try JSONEncoder().encode(item).write(to: item.file(in: store), options: .atomic)
+            do {
+                try await api.deleteAccount(password: password, requestID: item.requestID)
+            } catch {
+                if previous == nil, let failure = error as? APIError, [400, 401, 403, 429].contains(failure.status) {
+                    try? FileManager.default.removeItem(at: item.file(in: store))
+                } else if (try? await api.deletionConfirmed(owner: owner, requestID: item.requestID)) == true {
+                    completeClosure(item, store: store)
+                    return
+                }
+                throw error
+            }
+            completeClosure(item, store: store)
         } catch {
             message = error.localizedDescription
-            return
-        }
-        // Retry interrupted filesystem cleanup on launch, even after sign-out.
-        let defaults = UserDefaults.standard
-        defaults.set((defaults.stringArray(forKey: cleanupKey) ?? []) + [owner], forKey: cleanupKey)
-        do {
-            if account?.id == owner { try clearSession() }
-            try finishAccountCleanup(store: store)
-            message = "Account deleted."
-        } catch {
-            if account?.id == owner { api.token = nil; account = nil; recordings = [] }
-            message = "Account deleted. Reopen Thoughtjar to retry cleanup on this iPhone."
         }
     }
 
@@ -365,8 +419,10 @@ import ThoughtjarCore
         await Task { await refresh() }.value
     }
     func refresh() async {
-        guard !busy, !isSyncing, account != nil, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
+        guard !busy, !isSyncing, recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
         busyReason = "Recovering recordings…"; defer { busyReason = nil }
+        await recoverClosures()
+        guard account != nil else { return }
         reloadLocal()
         for item in recordings where item.phase == .recording {
             do { try await recorder?.recover(item) }

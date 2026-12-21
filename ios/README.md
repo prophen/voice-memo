@@ -324,6 +324,7 @@ Native requests omit Origin/Sec-Fetch-Site and use `Authorization: Bearer <sessi
 - `POST /verify-email`: `{ email, code }` (six-digit string) → `{ ok: true }`, then sign in separately.
 - `POST /forgot-password`: `{ email }` → `{ ok: true }` even for unknown addresses.
 - `POST /delete-account` requires a verified bearer session and the current password in a JSON body. The server reauthenticates the same owner before permanently removing online data, then closes the Harakumo identity. A closure failure after the purge requires retrying Delete Account. The iPhone removes local copies for that account and server only after confirmation. Other devices retain their local copies.
+- Before deletion, the iPhone saves a random request ID with the account and server. If the response is lost, it checks `POST /deletion-receipt` with the owner and request ID immediately and on subsequent foreground refreshes, even when signed out. Only a confirmed response permits cleanup. The service stores a digest of that pair for 90 days after confirmed closure. Expiration and failed lookups never authorize erasure.
 - `POST /reset-password`: `{ email, code, password }` (six-digit string including leading zeros, new password 8–256 characters) → `{ ok: true }`. Return to normal sign-in; never store a session from this response.
 - `POST /login`: `{ email, password }` → `{ token, user }`, verified users only.
 
