@@ -606,7 +606,7 @@ struct ContentView: View {
                     let filter = library.filter
                     let owner = model.account?.id
                     let currentPage = library.pageIndex
-                    if library.needsMoreForNextPage {
+                    if library.needsMoreForNextPage && !model.browseBlocked {
                         await model.browse(filter, more: true)
                     }
                     guard owner == model.account?.id, filter == library.filter,
@@ -617,9 +617,9 @@ struct ContentView: View {
                 Image(systemName: "chevron.right").frame(minWidth: 20, minHeight: 30)
             }
             .accessibilityLabel("Next page")
-            .disabled(!library.canAdvance)
+            .disabled(!library.canAdvance || (model.browseBlocked && library.pageIndex >= library.lastLoadedIndex))
         }
-        .disabled(model.browseBlocked || library.loading)
+        .disabled(library.loading)
     }
 
     private func accountAction(_ title: String, icon: String, accessory: String? = nil) -> some View {
