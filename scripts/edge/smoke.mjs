@@ -517,7 +517,7 @@ try {
     const audio = await dispatch(`/api/audio/${memo}`, { headers: { cookie, range: 'bytes=2-5' } }); assert.equal(audio.status, 206); assert.equal((await audio.arrayBuffer()).byteLength, 4);
   }
   assert.equal((await dispatch(`/api/audio/${old}`)).status, 401);
-  assert.equal((await rpc('memos.turnInto', { id, kind: 'todo', requestId: randomUUID() }, true)).status, 403);
+  assert.equal((await rpc('memos.turnInto', { id, kind: 'todo', requestId: randomUUID() }, true)).status, 412);
   const plan = () => db.prepare("SELECT * FROM account_plans WHERE owner_id='alice'").get();
   assert(plan().audio_ms > 0);
   db.exec("UPDATE account_plans SET questions=5 WHERE owner_id='alice'");
