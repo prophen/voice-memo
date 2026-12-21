@@ -78,6 +78,16 @@ describe("grounded voice answers", () => {
     expect(answer.sources).toEqual([]);
     expect(mocks.completion).toHaveBeenCalledTimes(1);
   });
+  it("preserves the best quote when two extracted quotes share a memo ID", async () => {
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [
+        { id: "one", quote: "next week", relevance: 10 },
+        { id: "one", quote: "demo", relevance: 5 },
+      ] }))
+      .mockResolvedValueOnce(response({ answer: "Next week.", sourceIds: ["one"] }));
+    const result = await answerFromMemos("When is the demo?", [source], "today");
+    expect(result.sources[0]?.quote).toBe("next week");
+  });
   it("returns exact citations and passes dates to final synthesis", async () => {
     mocks.completion
       .mockResolvedValueOnce(

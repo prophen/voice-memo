@@ -237,7 +237,7 @@ export async function answerFromMemos(
         evidence: best.map((item, index) => {
           const source = sources.find((s) => s.id === item.id)!;
           const id = quantityFallback && citations.has(item.id) ? item.id + ":" + index : item.id;
-          citations.set(id, item);
+          if (!citations.has(id)) citations.set(id, item);
           return {
             ...item,
             id,
