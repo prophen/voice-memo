@@ -577,9 +577,15 @@ import ThoughtjarCore
                 for item in pending {
                     guard self.account?.id == account.id else { return }
                     guard eligible(item) else { continue }
-                    try await recordingProgress.track(item.id) {
-                        if item.phase == .discarding { try await finishDiscard(id: item.id) }
-                        else { try await syncer.sync(item, ownerID: account.id, server: server) }
+                    do {
+                        try await recordingProgress.track(item.id) {
+                            if item.phase == .discarding { try await finishDiscard(id: item.id) }
+                            else { try await syncer.sync(item, ownerID: account.id, server: server) }
+                        }
+                    } catch let error as APIError where error.status == 502 && item.phase != .discarding {
+                        // A processing failure belongs to this memo. A shorter
+                        // recording may still fit the remaining allowance.
+                        message = "Recording saved on this iPhone. " + error.message
                     }
                     reloadLocal()
                 }
