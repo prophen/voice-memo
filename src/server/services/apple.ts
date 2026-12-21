@@ -64,7 +64,7 @@ export async function syncPurchase(
     origin + "/inApps/v1/transactions/" + input.transactionId,
     {
       headers: { Authorization: "Bearer " + token },
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(10000),
     },
   );

@@ -130,10 +130,16 @@ struct PlusView: View {
                     Text("300 transcription minutes and 100 Pip questions each month, plus new drafts and Morning Rewind.")
                     Text("Free includes 30 transcription minutes and 5 Pip questions per month. AI features require OpenAI permission.")
                     if let product = store.product {
-                        Button("Subscribe for \(product.displayPrice) per month") {
+                        Button {
                             Task { await store.purchase(model: model) }
+                        } label: {
+                            Text("Subscribe for \(product.displayPrice) per month")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(JarStyle.page)
+                                .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(JarStyle.link)
                         .disabled(store.plan == nil || store.working || restoring)
                     } else {
                         Button("Load monthly price") { Task { await store.loadProduct() } }

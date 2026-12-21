@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { Miniflare } from 'miniflare';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 // One second of mono PCM for the worker's duration meter.
 const audioFixture = Buffer.alloc(8044, 128);
 audioFixture.write('RIFF');
@@ -52,6 +52,20 @@ const json = (body, status = 200) => Response.json(body, { status });
 let receiptWrites = 0;
 const outbound = async (request) => {
   const url = new URL(request.url);
+  if (url.hostname === 'api.storekit-sandbox.apple.com') {
+    assert.match(request.headers.get('authorization'), /^Bearer [^.]+[.][^.]+[.][^.]+$/);
+    if (url.pathname !== '/inApps/v1/transactions/456')
+      return Response.json({errorCode:4040010}, {status:404});
+    const now = Date.now();
+    const transaction = {
+      transactionId:'456', environment:'Sandbox', bundleId:'app.thoughtjar.ios',
+      productId:'app.thoughtjar.ios.plus.monthly',
+      appAccountToken:db.prepare("SELECT account_token FROM account_plans WHERE owner_id='alice'").get().account_token,
+      purchaseDate:now, signedDate:now, expiresDate:now+3600000,
+    };
+    const payload = Buffer.from(JSON.stringify(transaction)).toString('base64url');
+    return Response.json({signedTransactionInfo:`synthetic.${payload}.signature`});
+  }
   if(url.hostname==='renderer.invalid' && request.method==='DELETE'){
     for(const key of storyObjects.keys())if(key.startsWith(url.pathname))storyObjects.delete(key);
     return new Response(null,{status:204});
@@ -220,7 +234,8 @@ const outbound = async (request) => {
   }
   throw new Error(`Unexpected outbound request: ${request.method} ${url.origin}${url.pathname}`);
 };
-const packaged = { modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { THOUGHTJAR_PLANS:'1', STORY_VIDEOS_ENABLED:'1', STORY_VIDEO_OWNER_ID:'bob, alice', STORY_JOB_SECRET:'synthetic-jobs', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound };
+const appleKey = generateKeyPairSync('ec', {namedCurve:'prime256v1'}).privateKey.export({type:'pkcs8',format:'pem'});
+const packaged = { modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { APPLE_IAP_PRIVATE_KEY:appleKey, APPLE_IAP_KEY_ID:'test', APPLE_IAP_ISSUER_ID:'test', APPLE_SANDBOX_OWNER_IDS:'alice', THOUGHTJAR_PLANS:'1', STORY_VIDEOS_ENABLED:'1', STORY_VIDEO_OWNER_ID:'bob, alice', STORY_JOB_SECRET:'synthetic-jobs', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound };
 const mf = new Miniflare(packaged);
 const base = 'https://voicememo.test';
 let cookie = `memo_account=${token}`;
@@ -544,7 +559,12 @@ try {
   assert.equal((await rpc('memos.ask',questionInput,true)).status,200);
   assert.equal(plan().questions,1);
   assert.equal(plan().audio_ms,0);
-  db.exec("UPDATE account_plans SET expires_at=(unixepoch()+3600)*1000 WHERE owner_id='alice'");
+  const purchase = await dispatch('/api/mobile/v1/plan', {
+    method:'POST', headers:{authorization:`Bearer ${token}`, 'content-type':'application/json'},
+    body:JSON.stringify({transactionId:'456',environment:'Sandbox'}),
+  });
+  assert.equal(purchase.status,200);
+  assert.equal((await purchase.json()).plus,true);
   const draft = await rpc('memos.turnInto', { id, kind: 'todo', requestId: randomUUID() }, true); assert.equal(draft.status, 200);
   assert.equal((await rpc('memos.deleteDraft', { id, draftId: draft.data.id }, true)).status, 200);
   assert.equal((await rpc('memos.reminder', { id }, true)).data.suggestedTime, null);
@@ -611,6 +631,10 @@ try {
   assert.equal(plus.minutes,300);
   assert.equal(plus.questions,100);
   assert.equal((await dispatch('/api/mobile/v1/plan', { method:'POST',headers:mobileHeaders,body:JSON.stringify({plus:true}) })).status,400);
+  const missingPurchase = await dispatch('/api/mobile/v1/plan', {
+    method:'POST', headers:mobileHeaders, body:JSON.stringify({transactionId:'123',environment:'Sandbox'}),
+  });
+  assert.equal(missingPurchase.status,502,await missingPurchase.text());
   const nativeLive = await dispatch('/api/mobile/v1/live', { method: 'POST', headers: mobileHeaders, body: JSON.stringify({ sdp: 'v=0 synthetic mobile offer', voice: 'cedar' }) });
   assert.equal(nativeLive.status, 201);
   assert.deepEqual(await nativeLive.json(), { session: { id: 'live_synthetic' }, transport: { sdp: 'v=0 synthetic answer' } });
