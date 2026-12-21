@@ -141,7 +141,11 @@ async function route(request: Request) {
   } as ResponseInit);
 }
 const worker = {
-  fetch(request: Request, env: RuntimeEnv) {
+  fetch(
+    request: Request,
+    env: RuntimeEnv,
+    context: { waitUntil(task: Promise<unknown>): void },
+  ) {
     // The worker URL is authoritative; runtime proxies may retain an internal
     // Host header. Normalize it before the shared same-origin mutation check.
     const incomingHeaders = new Headers(request.headers);
@@ -149,7 +153,15 @@ const worker = {
     request = new Request(request, { headers: incomingHeaders });
     return withRuntimeEnv({ ...env, NODE_ENV: "production" }, async () => {
       try {
-        const response = await route(request);
+        const pending = route(request);
+        if (
+          request.method === "POST" &&
+          new URL(request.url).pathname === "/api/mobile/v1/delete-account"
+        ) {
+          // Keep provider closure and receipt persistence alive on disconnect.
+          context.waitUntil(pending);
+        }
+        const response = await pending;
         const headers = new Headers(response.headers);
         for (const [key, value] of Object.entries(security))
           headers.set(key, value);

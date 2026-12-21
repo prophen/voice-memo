@@ -33,6 +33,7 @@ let avatarCalls=0;
 let renderStatus;
 let imageCalls=0, imageActive=0, imagePeak=0, failImage=0;
 const json = (body, status = 200) => Response.json(body, { status });
+let receiptWrites = 0;
 const outbound = async (request) => {
   const url = new URL(request.url);
   if(url.hostname==='renderer.invalid' && request.method==='DELETE'){
@@ -90,6 +91,10 @@ const outbound = async (request) => {
       return json({ ok: true });
     }
     if (url.pathname === '/api/databases/27') {
+      if (body.sql.startsWith('INSERT OR IGNORE INTO account_deletion_receipts')) {
+        receiptWrites++;
+        if (receiptWrites === 1) return json({}, 503);
+      }
       return json({ results: db.prepare(body.sql).all(...(body.params ?? [])) });
     }
     if (url.pathname === '/api/storage/15') {
@@ -673,6 +678,7 @@ try {
   rejectClosure = false;
   // Discard the original response. A fresh client has no session.
   await deletion(confirmation);
+  assert.equal(receiptWrites, 2);
   assert.equal(await receipt('alice'), true);
   assert.equal(await receipt('bob'), false);
   assert.equal(await receipt('alice', crypto.randomUUID()), false);

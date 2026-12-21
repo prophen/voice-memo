@@ -53,14 +53,22 @@ export async function deleteAccount(
   // A purge alone does not prove the identity was closed. Only issue
   // a receipt after the provider has explicitly confirmed deletion.
   if (requestId) {
-    try {
-      await query(
-        "INSERT OR IGNORE INTO account_deletion_receipts(digest) VALUES (?)",
-        [receiptDigest(user.id, requestId)],
-      );
-    } catch {
-      // Still deliver the direct confirmation if receipt storage is down.
-      console.error("Could not persist the account deletion receipt.");
+    const digest = receiptDigest(user.id, requestId);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await query(
+          "INSERT OR IGNORE INTO account_deletion_receipts(digest) VALUES (?)",
+          [digest],
+        );
+        break;
+      } catch {
+        if (attempt === 3) {
+          // Still deliver direct confirmation during a sustained outage.
+          console.error("Could not persist the account deletion receipt.");
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, attempt * 250));
+      }
     }
   }
   return { ok: true };
