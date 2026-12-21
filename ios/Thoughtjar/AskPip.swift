@@ -26,6 +26,7 @@ private struct AskPipSheet: View {
     let model: AppModel
     let owner: String
     @Bindable var chat: PipConversation
+    @FocusState private var questionFocused: Bool
     @AppStorage("thoughtjar.pipVoice") private var voice = PipVoice.marin
     @Environment(\.dismiss) private var dismiss
 
@@ -53,8 +54,14 @@ private struct AskPipSheet: View {
                     if let id { proxy.scrollTo(id, anchor: .top) }
                 }
             }
-            .onAppear { chat.updateDay() }
-            .onDisappear { model.playback.stopPip() }
+            .onAppear {
+                questionFocused = false
+                chat.updateDay()
+            }
+            .onDisappear {
+                questionFocused = false
+                model.playback.stopPip()
+            }
             .onChange(of: voice) { model.playback.stopPip() }
             .onChange(of: chat.rewind?.id) { old, _ in
                 if let old, model.playback.item == .speech(old, voice) { model.playback.stopPip() }
@@ -70,6 +77,12 @@ private struct AskPipSheet: View {
             .disabled(model.busy)
             .navigationTitle("Ask Pip").navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") {
+                        questionFocused = false
+                    }
+                }
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button("New conversation", systemImage: "square.and.pencil") { chat.reset() }
@@ -165,8 +178,10 @@ private struct AskPipSheet: View {
             if chat.tooLong { Text("Shorten your question to 2,000 characters.").font(.callout) }
             HStack {
                 TextField("Ask Pip", text: $chat.draft, axis: .vertical)
+                    .focused($questionFocused)
                     .lineLimit(1...5).textFieldStyle(.roundedBorder).disabled(chat.isAsking)
                 Button {
+                    questionFocused = false
                     Task {
                         guard model.account?.id == owner, let api = model.api else { return }
                         do { try await chat.ask { try await api.ask($0) } }
