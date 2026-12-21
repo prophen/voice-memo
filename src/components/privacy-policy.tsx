@@ -66,7 +66,7 @@ export function PrivacyPolicy() {
           unsynced audio. Copies on other devices and exported files may remain.
           If the connection drops, the app can check for confirmation when
           reopened. For 90 days we keep a one-way digest of your account ID
-          and an app-specific request ID for this check.
+          and a random request ID for this check.
         </p>
         <p>
           Anyone with a memo’s share link can read its title, summary,

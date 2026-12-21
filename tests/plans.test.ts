@@ -53,7 +53,9 @@ it("reserves the last minute once and never refunds into the next month", async 
   await reserveAllowance("a", "audio_ms", 2000);
   await success.value?.();
   expect((await accountPlan("a")).usedMilliseconds).toBe(2000);
-  await expect(requirePlus("a")).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+  await expect(requirePlus("a")).rejects.toMatchObject({
+    code: "PRECONDITION_FAILED",
+  });
 });
 
 it("binds Apple transactions to the purchasing account and honors revocations and renewals", async () => {

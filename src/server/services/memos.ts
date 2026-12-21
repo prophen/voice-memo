@@ -1,4 +1,5 @@
-import { reserveMeteredOperation } from "./plans";
+import { audioDuration } from "./audio-duration";
+import { plansEnabled, reserveMeteredOperation } from "./plans";
 import { reserveModelOperation } from "~/server/services/model-usage";
 import "server-only";
 import { logFailure } from "../diagnostics";
@@ -87,12 +88,13 @@ export async function processMemo(id: string, ownerId: string) {
     if (!transcript) {
       const buffer = await readAudio(memo.audio_key, memo.audio_bytes);
       step = "transcribe";
-      const release = await reserveMeteredOperation(ownerId, "audio_ms", memo.duration_ms);
+      const duration = plansEnabled() ? await audioDuration(buffer) : memo.duration_ms;
+      const release = await reserveMeteredOperation(ownerId, "audio_ms", duration);
       transcript = await transcribe(
         buffer,
         memo.audio_key.split("/").pop()!,
         memo.audio_content_type,
-        memo.duration_ms,
+        duration,
       ).catch(async (error: unknown) => {
         await release?.();
         throw error;
