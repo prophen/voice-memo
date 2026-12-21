@@ -40,9 +40,10 @@ extension View {
 struct JarActionStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     var primary = false
+    var destructive = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let destructive = configuration.role == .destructive
+        let destructive = self.destructive || configuration.role == .destructive
         let danger = JarStyle.adaptive(0x9b2924, 0xffb4aa)
         let ink = primary ? JarStyle.adaptive(0x382411, 0x382411) : JarStyle.link
         let shape = RoundedRectangle(cornerRadius: 12)

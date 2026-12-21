@@ -622,6 +622,18 @@ struct ContentView: View {
         .disabled(model.browseBlocked || library.loading)
     }
 
+    private func accountAction(_ title: String, icon: String, accessory: String? = nil) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).frame(width: 22).accessibilityHidden(true)
+            Text(title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let accessory {
+                Image(systemName: accessory).imageScale(.small).accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 36)
+    }
+
     private var processingPermission: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("OpenAI processing").font(.headline)
@@ -631,15 +643,21 @@ struct ContentView: View {
             #endif
             Text("You can record and play audio without sharing. Change this choice in Account on this iPhone. Turning it off stops future requests and leaves existing online memos in place.")
             if model.processingAllowed {
-                Button("Stop sharing with OpenAI") { model.setProcessingAllowed(false) }
+                Button { model.setProcessingAllowed(false) } label: {
+                    accountAction("Stop sharing with OpenAI", icon: "hand.raised")
+                }
             } else {
-                Button("Allow OpenAI processing and sync") { model.setProcessingAllowed(true) }
+                Button { model.setProcessingAllowed(true) } label: {
+                    accountAction("Allow OpenAI processing and sync", icon: "icloud.and.arrow.up")
+                }
                 if model.processingChoice == nil {
-                    Button("Keep recordings on this iPhone") { model.setProcessingAllowed(false) }
+                    Button { model.setProcessingAllowed(false) } label: {
+                        accountAction("Keep recordings on this iPhone", icon: "iphone")
+                    }
                 }
             }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(JarActionStyle())
         .disabled(model.callActive || model.busy || (!model.processingAllowed && accountLocked))
     }
 
@@ -650,8 +668,10 @@ struct ContentView: View {
             Text("Use synthetic audio only. Uploads go to the private test Mac.")
             #else
             Text("With your permission, Harakumo stores your audio in your account. Thoughtjar sends the audio to OpenAI for transcription.")
-            Link("Privacy policy", destination: URL(string: "https://thoughtjar.app/privacy")!)
-                .frame(minHeight: 44)
+            Link(destination: URL(string: "https://thoughtjar.app/privacy")!) {
+                accountAction("Privacy policy", icon: "lock.shield", accessory: "arrow.up.right")
+            }
+            .buttonStyle(JarActionStyle())
             #endif
         }
         .font(JarStyle.body(15, relativeTo: .subheadline))
@@ -669,8 +689,8 @@ struct ContentView: View {
                     NavigationLink {
                         PlusView(model: model)
                     } label: {
-                        Label("Plan and usage", systemImage: "chart.bar")
-                    }.frame(minHeight: 44)
+                        accountAction("Plan and usage", icon: "chart.bar", accessory: "chevron.right")
+                    }
                     processingPermission
                     #endif
                     if model.processingAllowed {
@@ -678,15 +698,20 @@ struct ContentView: View {
                     }
                     Text("Signing out leaves local copies on this iPhone for this account.")
                         .foregroundStyle(JarStyle.muted)
-                    Button("Sign out everywhere", role: .destructive) {
+                    Button(role: .destructive) {
                         Task { await model.logout(); if model.account == nil { showAccount = false } }
-                    }.disabled(accountLocked).frame(minHeight: 44)
-                    #if !LOCAL_UPLOAD && !LOCAL_PIP
-                    NavigationLink("Delete Account") {
-                        deletionForm
+                    } label: {
+                        accountAction("Sign out everywhere", icon: "rectangle.portrait.and.arrow.right")
                     }
+                    .disabled(accountLocked)
+                    #if !LOCAL_UPLOAD && !LOCAL_PIP
+                    NavigationLink {
+                        deletionForm
+                    } label: {
+                        accountAction("Delete Account", icon: "trash", accessory: "chevron.right")
+                    }
+                    .buttonStyle(JarActionStyle(destructive: true))
                     .disabled(accountLocked || model.callActive)
-                    .frame(minHeight: 44)
                     #endif
                     if accountLocked { Text("Finish recording, saving, or syncing before signing out.").font(JarStyle.body(13, relativeTo: .caption)).foregroundStyle(JarStyle.muted) }
                     if let message = model.message { notice(message, icon: "info.circle") }
