@@ -600,7 +600,7 @@ struct ContentView: View {
             }
         }
         .buttonStyle(.bordered)
-        .disabled(accountLocked || model.callActive)
+        .disabled(model.callActive || model.busy || (!model.processingAllowed && accountLocked))
     }
 
     private var recordingPrivacy: some View {

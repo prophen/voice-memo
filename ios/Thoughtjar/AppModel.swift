@@ -54,7 +54,7 @@ import ThoughtjarCore
     }
 
     func setProcessingAllowed(_ allowed: Bool) {
-        guard let owner = account?.id, !busy, !isSyncing, !callActive else { return }
+        guard let owner = account?.id, !busy, !callActive, !allowed || !isSyncing else { return }
         UserDefaults.standard.set(allowed, forKey: permissionKey(owner))
         restoreProcessingChoice()
         if allowed {
@@ -516,6 +516,7 @@ import ThoughtjarCore
                 let pending = recordings.filter { eligible($0) }
                 for item in pending {
                     guard self.account?.id == account.id else { return }
+                    guard eligible(item) else { continue }
                     try await recordingProgress.track(item.id) {
                         if item.phase == .discarding { try await finishDiscard(id: item.id) }
                         else { try await syncer.sync(item, ownerID: account.id, server: server) }
