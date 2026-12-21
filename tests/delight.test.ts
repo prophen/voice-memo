@@ -33,6 +33,15 @@ describe("grounded voice answers", () => {
     expect(result.sources).toMatchObject([{ id: "one", quote: transcript }]);
     expect(JSON.stringify(mocks.completion.mock.calls[1])).toContain(transcript);
   });
+  it("cites the later passage containing the count", async () => {
+    const transcript = "Look at pots. " + "Gardening. ".repeat(90) + "Buy two blue pots.";
+    mocks.completion
+      .mockResolvedValueOnce(response({ evidence: [] }))
+      .mockResolvedValueOnce(response({ answer: "Two.", sourceIds: ["one:1"] }));
+    const result = await answerFromMemos("How many pots?", [{ ...source, transcript }], "today");
+    expect(result.sources[0]?.id).toBe("one");
+    expect(result.sources[0]?.quote).toContain("Buy two blue pots.");
+  });
   it("keeps the no-match response when the item has no stated quantity", async () => {
     mocks.completion
       .mockResolvedValueOnce(response({ evidence: [] }))
