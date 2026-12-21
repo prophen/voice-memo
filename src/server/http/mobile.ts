@@ -1,4 +1,6 @@
 import "server-only";
+import { accountPlan, plansEnabled } from "../services/plans";
+import { purchaseInput, syncPurchase } from "../services/apple";
 import { deleteAccount, deletionConfirmed } from "../services/account-deletion";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -157,6 +159,13 @@ export async function serveMobile(request: Request) {
     const caller = createCaller({ headers });
     if (path === "/session" && request.method === "GET")
       return json(await caller.auth.me());
+    if (path === "/plan" && plansEnabled()) {
+      const user = await caller.auth.me();
+      if (request.method === "GET") return json(await accountPlan(user.id));
+      if (request.method === "POST")
+        return json(await syncPurchase(user.id, purchaseInput.parse(await body(request))));
+      return json({ error: "Use GET or POST." }, 405);
+    }
     if (path === "/delete-account") {
       if (request.method !== "POST") return json({ error: "Use POST." }, 405);
       if (searchParams.size)

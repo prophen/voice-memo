@@ -19,6 +19,7 @@ db.exec(await readFile("migrations/011_story_batches.sql", "utf8"));
 db.exec(await readFile("migrations/012_story_avatars.sql", "utf8"));
 db.exec(await readFile("migrations/013_account_deletion.sql", "utf8"));
 db.exec(await readFile("migrations/014_public_moderation.sql", "utf8"));
+db.exec(await readFile("migrations/015_plans.sql", "utf8"));
 const objects = new Map();
 const storyObjects=new Map();
 const emails = [];
@@ -205,7 +206,7 @@ const outbound = async (request) => {
   }
   throw new Error(`Unexpected outbound request: ${request.method} ${url.origin}${url.pathname}`);
 };
-const packaged = { modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { STORY_VIDEOS_ENABLED:'1', STORY_VIDEO_OWNER_ID:'bob, alice', STORY_JOB_SECRET:'synthetic-jobs', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound };
+const packaged = { modules: true, scriptPath: 'edge-dist/worker.js', compatibilityDate: '2026-07-30', compatibilityFlags: ['nodejs_compat'], port: 0, bindings: { THOUGHTJAR_PLANS:'1', STORY_VIDEOS_ENABLED:'1', STORY_VIDEO_OWNER_ID:'bob, alice', STORY_JOB_SECRET:'synthetic-jobs', STORY_MEDIA_ORIGIN:'https://renderer.invalid', STORY_MEDIA_SECRET:'synthetic-media', HARAKUMO_AUTH_CLIENT_SECRET: 'synthetic-auth-secret', HARAKUMO_API_KEY: 'synthetic-project-key', HARAKUMO_PROJECT_ID: '96', HARAKUMO_DATABASE_ID: '27', HARAKUMO_BUCKET_ID: '15', HARAKUMO_AUTH_POOL_ID: '21', OPENAI_API_KEY: 'synthetic-openai-key' }, outboundService: outbound };
 const mf = new Miniflare(packaged);
 const base = 'https://voicememo.test';
 let cookie = `memo_account=${token}`;
@@ -516,6 +517,17 @@ try {
     const audio = await dispatch(`/api/audio/${memo}`, { headers: { cookie, range: 'bytes=2-5' } }); assert.equal(audio.status, 206); assert.equal((await audio.arrayBuffer()).byteLength, 4);
   }
   assert.equal((await dispatch(`/api/audio/${old}`)).status, 401);
+  assert.equal((await rpc('memos.turnInto', { id, kind: 'todo', requestId: randomUUID() }, true)).status, 403);
+  const plan = () => db.prepare("SELECT * FROM account_plans WHERE owner_id='alice'").get();
+  assert(plan().audio_ms > 0);
+  db.exec("UPDATE account_plans SET questions=5 WHERE owner_id='alice'");
+  const questionInput = { question: 'What about the demo?', timezone: 'UTC' };
+  assert.equal((await rpc('memos.ask',questionInput,true)).status,429);
+  db.exec("UPDATE account_plans SET month='2000-01' WHERE owner_id='alice'");
+  assert.equal((await rpc('memos.ask',questionInput,true)).status,200);
+  assert.equal(plan().questions,1);
+  assert.equal(plan().audio_ms,0);
+  db.exec("UPDATE account_plans SET expires_at=(unixepoch()+3600)*1000 WHERE owner_id='alice'");
   const draft = await rpc('memos.turnInto', { id, kind: 'todo', requestId: randomUUID() }, true); assert.equal(draft.status, 200);
   assert.equal((await rpc('memos.deleteDraft', { id, draftId: draft.data.id }, true)).status, 200);
   assert.equal((await rpc('memos.reminder', { id }, true)).data.suggestedTime, null);
@@ -575,6 +587,13 @@ try {
   assert.equal((await mobileLogin.json()).token, token);
   assert.equal(mobileLogin.headers.get('set-cookie'), null);
   assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 200);
+  const planResponse = await dispatch('/api/mobile/v1/plan', { headers: mobileHeaders });
+  assert.equal(planResponse.status,200);
+  const plus = await planResponse.json();
+  assert.equal(plus.plus,true);
+  assert.equal(plus.minutes,300);
+  assert.equal(plus.questions,100);
+  assert.equal((await dispatch('/api/mobile/v1/plan', { method:'POST',headers:mobileHeaders,body:JSON.stringify({plus:true}) })).status,400);
   const nativeLive = await dispatch('/api/mobile/v1/live', { method: 'POST', headers: mobileHeaders, body: JSON.stringify({ sdp: 'v=0 synthetic mobile offer', voice: 'cedar' }) });
   assert.equal(nativeLive.status, 201);
   assert.deepEqual(await nativeLive.json(), { session: { id: 'live_synthetic' }, transport: { sdp: 'v=0 synthetic answer' } });
@@ -697,11 +716,13 @@ try {
   const nativeKey = db.prepare('SELECT audio_key FROM memos WHERE id=?').get(nativeID).audio_key;
   assert.ok(objects.has(nativeKey));
   db.prepare("INSERT INTO memos(id,owner_id,created_at,updated_at,status,audio_key) VALUES ('other','bob','','','ready','other-key')").run();
+  assert(plan());
   db.prepare("INSERT INTO memo_actions(id,memo_id,kind,content,created_at) VALUES ('draft',?,'todo','private','')").run(nativeID);
   db.prepare("UPDATE memos SET share_token='private-link' WHERE id=?").run(nativeID);
   assert.equal((await deletion(confirmation)).status, 502);
   assert.equal(await receipt('alice'), false);
   assert.equal(db.prepare("SELECT id FROM memos WHERE owner_id='alice' OR share_token='private-link'").get(), undefined);
+  assert.equal(plan(),undefined);
   assert.equal(db.prepare("SELECT id FROM memo_actions WHERE id='draft'").get(), undefined);
   assert.equal(db.prepare("SELECT owner_id FROM daily_digests WHERE owner_id='alice'").get(), undefined);
   assert.equal(db.prepare("SELECT owner_id FROM memos WHERE id='other'").get().owner_id, 'bob');

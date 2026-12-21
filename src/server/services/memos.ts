@@ -1,3 +1,4 @@
+import { reserveAllowance } from "./plans";
 import { reserveModelOperation } from "~/server/services/model-usage";
 import "server-only";
 import { logFailure } from "../diagnostics";
@@ -86,12 +87,16 @@ export async function processMemo(id: string, ownerId: string) {
     if (!transcript) {
       const buffer = await readAudio(memo.audio_key, memo.audio_bytes);
       step = "transcribe";
+      const release = await reserveAllowance(ownerId, "audio_ms", memo.duration_ms);
       transcript = await transcribe(
         buffer,
         memo.audio_key.split("/").pop()!,
         memo.audio_content_type,
         memo.duration_ms,
-      );
+      ).catch(async (error: unknown) => {
+        await release?.();
+        throw error;
+      });
       await query(
         "UPDATE memos SET transcript = ? WHERE id = ? AND status = ? AND updated_at = ?",
         [transcript, id, "processing", now],

@@ -48,6 +48,15 @@ export function PrivacyPolicy() {
         </p>
       </section>
       <section className="panel detail-section">
+        <h2>Thoughtjar Plus</h2>
+        <p>
+          We count monthly transcription time and Pip questions by account.
+          Apple handles subscription payments. To verify access, we share a random
+          account token with Apple and store it with your transaction identifier,
+          purchase environment, dates and subscription status until account deletion.
+          Deleting Thoughtjar data does not cancel Apple billing. Manage or cancel
+          your subscription in Settings under your Apple Account → Subscriptions.
+        </p>
         <h2>Sharing and deletion</h2>
         <p>
           On iPhone, open Account and choose Delete Account. Confirm with your
