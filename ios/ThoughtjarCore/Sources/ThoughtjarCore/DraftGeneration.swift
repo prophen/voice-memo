@@ -58,6 +58,7 @@ extension Memo {
             return
         }
         let message = switch (error as? APIError)?.status {
+        case 402: "New drafts require Thoughtjar Plus. Open Account → Plan and usage to upgrade."
         case 412: "Wait for processing to finish, then refresh this memo."
         case 429: "Daily limit reached. Try again tomorrow."
         case 502: "Generation failed. This attempt counts toward your daily limit."

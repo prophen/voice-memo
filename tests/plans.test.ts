@@ -54,7 +54,7 @@ it("reserves the last minute once and never refunds into the next month", async 
   await success.value?.();
   expect((await accountPlan("a")).usedMilliseconds).toBe(2000);
   await expect(requirePlus("a")).rejects.toMatchObject({
-    code: "PRECONDITION_FAILED",
+    code: "PAYMENT_REQUIRED",
   });
 });
 

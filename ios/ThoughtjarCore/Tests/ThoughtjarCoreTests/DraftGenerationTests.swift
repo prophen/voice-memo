@@ -112,10 +112,14 @@ private final class GenerationProtocol: URLProtocol, @unchecked Sendable {
     let second = try await next.generateDraft(.todo, from: first)
     try check(second.savedDrafts.count == 3 && second.savedDrafts.first?.id != first.savedDrafts.first?.id)
 
-    for status in [401, 412, 429, 502] {
+    for status in [401, 402, 412, 429, 502] {
         let rejected = try client(String(status))
         do { _ = try await rejected.generateDraft(.todo, from: memo); throw CheckFailure("Expected rejection") }
         catch let error as APIError { try check(error.status == status) }
+        if status == 402 {
+            let attempt = try require(rejected.draftGeneration.attempt(for: id, kind: .todo))
+            try check(attempt.failure?.contains("Thoughtjar Plus") == true)
+        }
     }
     for host in ["wrong", "kind", "empty"] {
         do { _ = try await client(host).generateDraft(.todo, from: memo); throw CheckFailure("Expected invalid action") }

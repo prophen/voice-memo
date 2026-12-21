@@ -41,7 +41,7 @@ export async function accountPlan(owner: string) {
 export async function requirePlus(owner: string) {
   if (plansEnabled() && !(await accountPlan(owner)).plus)
     throw new TRPCError({
-      code: "PRECONDITION_FAILED",
+      code: "PAYMENT_REQUIRED",
       message:
         "New drafts and Morning Rewind require Thoughtjar Plus. Open Account on iPhone to upgrade.",
     });
