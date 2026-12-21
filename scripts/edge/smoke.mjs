@@ -522,7 +522,10 @@ try {
   assert(plan().audio_ms > 0);
   db.exec("UPDATE account_plans SET questions=5 WHERE owner_id='alice'");
   const questionInput = { question: 'What about the demo?', timezone: 'UTC' };
+  const dailyCount = () => db.prepare("SELECT operations FROM model_usage WHERE owner_id='alice'").get().operations;
+  const beforeDenial = dailyCount();
   assert.equal((await rpc('memos.ask',questionInput,true)).status,429);
+  assert.equal(dailyCount(),beforeDenial);
   db.exec("UPDATE account_plans SET month='2000-01' WHERE owner_id='alice'");
   assert.equal((await rpc('memos.ask',questionInput,true)).status,200);
   assert.equal(plan().questions,1);

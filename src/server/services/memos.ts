@@ -1,4 +1,4 @@
-import { reserveAllowance } from "./plans";
+import { reserveMeteredOperation } from "./plans";
 import { reserveModelOperation } from "~/server/services/model-usage";
 import "server-only";
 import { logFailure } from "../diagnostics";
@@ -82,12 +82,12 @@ export async function processMemo(id: string, ownerId: string) {
   if (!memo) return memoView(await getMemo(id, ownerId));
   let step = "read-audio";
   try {
-    await reserveModelOperation(ownerId);
     let transcript = memo.transcript;
+    if (transcript) await reserveModelOperation(ownerId);
     if (!transcript) {
       const buffer = await readAudio(memo.audio_key, memo.audio_bytes);
       step = "transcribe";
-      const release = await reserveAllowance(ownerId, "audio_ms", memo.duration_ms);
+      const release = await reserveMeteredOperation(ownerId, "audio_ms", memo.duration_ms);
       transcript = await transcribe(
         buffer,
         memo.audio_key.split("/").pop()!,

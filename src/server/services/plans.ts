@@ -1,5 +1,6 @@
 import { v5 as uuidv5 } from "uuid";
 import { TRPCError } from "@trpc/server";
+import { reserveModelOperation } from "./model-usage";
 import { query } from "../db";
 import { runtimeEnv } from "../runtime";
 
@@ -87,4 +88,19 @@ export async function reserveAllowance(
       [amount, owner, reservation.month],
     );
   };
+}
+
+export async function reserveMeteredOperation(
+  owner: string,
+  kind: "questions" | "audio_ms",
+  amount: number,
+) {
+  const release = await reserveAllowance(owner, kind, amount);
+  try {
+    await reserveModelOperation(owner);
+    return release;
+  } catch (error) {
+    await release?.();
+    throw error;
+  }
 }
