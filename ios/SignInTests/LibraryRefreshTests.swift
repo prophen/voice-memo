@@ -38,6 +38,8 @@ final class LibraryRefreshTests: XCTestCase {
         // This fixture refuses both the original POST and immediate receipt lookup.
         let model = AppModel(offlineAPI: api, account: account, store: store)
         await model.deleteAccount(password: "synthetic-password")
+        XCTAssertNotNil(model.deletionError)
+        XCTAssertNil(model.message)
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.audioURL(mine).path))
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ConfirmedClosure.self]

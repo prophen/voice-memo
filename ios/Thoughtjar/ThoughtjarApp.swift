@@ -663,16 +663,22 @@ struct ContentView: View {
                 SecureField("Current password", text: $deletionPassword)
                     .textContentType(.password)
                     .disabled(model.busy)
+                    .onChange(of: deletionPassword) { _, password in
+                        if !password.isEmpty { model.deletionError = nil }
+                    }
                 Button("Delete Account", role: .destructive) { confirmDeletion = true }
                     .disabled(deletionPassword.isEmpty || accountLocked || model.callActive)
                 if let reason = model.busyReason { ProgressView(reason) }
-                if let message = model.message { Text(message) }
+                if let error = model.deletionError { Text(error) }
             }
         }
         .navigationTitle("Delete Account")
         .navigationBarBackButtonHidden(model.busy)
         .interactiveDismissDisabled(model.busy)
-        .onDisappear { deletionPassword = "" }
+        .onDisappear {
+            deletionPassword = ""
+            model.deletionError = nil
+        }
         .alert("Delete this account and its recordings forever?", isPresented: $confirmDeletion) {
             Button("Permanently Delete Account", role: .destructive) {
                 let password = deletionPassword

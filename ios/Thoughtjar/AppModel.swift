@@ -73,6 +73,7 @@ import ThoughtjarCore
     private(set) var pendingDeletions: [MemoDeletion] = []
     var deletedIDs: Set<UUID> { library.deletedIDs }
     var message: String?
+    var deletionError: String?
     private(set) var refreshWarning: String?
     private(set) var busyReason: String?
     var busy: Bool { busyReason != nil }
@@ -327,6 +328,7 @@ import ThoughtjarCore
     func deleteAccount(password: String) async {
         guard let api, let store, let owner = account?.id, !busy, !isSyncing, !callActive,
               recorder?.isRecording != true, recorder?.isFinalizing != true else { return }
+        deletionError = nil
         busyReason = "Deleting account…"
         defer { busyReason = nil }
         do {
@@ -346,7 +348,7 @@ import ThoughtjarCore
             }
             completeClosure(item, store: store)
         } catch {
-            message = error.localizedDescription
+            deletionError = error.localizedDescription
         }
     }
 
