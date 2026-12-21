@@ -214,7 +214,8 @@ export function Landing() {
             </div>
             <p className="landing-note">
               Private to your account. Recordings up to 15 minutes.{" "}
-          <Link href="/privacy">Privacy policy</Link>
+              <Link href="/privacy">Privacy policy</Link>{" · "}
+              <Link href="/support">Support</Link>
             </p>
           </div>
           <div className="landing-phone" aria-hidden>

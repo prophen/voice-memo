@@ -67,7 +67,8 @@ export function Shell({
       <footer className="footer">
         <div className="wrap">
           Thoughtjar. Private to your account. Recordings up to 15 minutes.{" "}
-          <Link href="/privacy">Privacy policy</Link>
+          <Link href="/privacy">Privacy policy</Link>{" · "}
+          <Link href="/support">Support</Link>
         </div>
       </footer>
       <PipSheet />

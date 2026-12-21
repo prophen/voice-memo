@@ -265,7 +265,10 @@ export function Login({
             </button>
           ))}
       </nav>
-      <Link href="/privacy">Privacy policy</Link>
+      <div>
+        <Link href="/privacy">Privacy policy</Link>{" · "}
+        <Link href="/support">Support</Link>
+      </div>
     </main>
   );
 }

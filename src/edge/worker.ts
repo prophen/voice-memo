@@ -76,6 +76,7 @@ async function route(request: Request) {
       path === "/" ||
       path === "/login" ||
       path === "/privacy" ||
+      path === "/support" ||
       path === "/settings" ||
       (memo && z.string().uuid().safeParse(memo[1]).success);
     if (share && z.string().uuid().safeParse(share[1]).success) {
