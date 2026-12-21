@@ -15,6 +15,17 @@ export function Support() {
         </p>
       </section>
       <section className="panel detail-section">
+        <h2>Report a public memo</h2>
+        <p>
+          Open the public link, choose <strong>Report this memo</strong>,
+          select a reason and tap <strong>Send report</strong>. You can also
+          email support with the link to report abuse or appeal a decision.
+          Threats, harassment, hate, sexually explicit posts, graphic violence,
+          spam and sharing private information without permission are prohibited.
+          We can remove links and block publishers.
+        </p>
+      </section>
+      <section className="panel detail-section">
         <h2>Reset your password</h2>
         <p>
           On the iPhone sign-in screen, tap <strong>Reset your password</strong>.

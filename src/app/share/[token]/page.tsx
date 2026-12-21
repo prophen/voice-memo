@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { ReportMemo } from "~/components/report-memo";
 import { z } from "zod";
 import { sharedMemo } from "~/server/services/shares";
 export const dynamic = "force-dynamic";
@@ -19,6 +20,7 @@ export default async function SharedMemo({
     <main id="main" className="wrap page">
       <p className="label">Shared voice memo</p>
       <h1>{memo.title}</h1>
+      <ReportMemo token={token} />
       <section className="panel side">
         <h2>Summary</h2>
         <p>{memo.summary}</p>

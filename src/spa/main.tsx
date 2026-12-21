@@ -10,6 +10,7 @@ import { MemoLibrary } from "~/components/memo-library";
 import { MemoDetail } from "~/components/memo-detail";
 import { PrivacyPolicy } from "~/components/privacy-policy";
 import { Support } from "~/components/support";
+import { ReportMemo } from "~/components/report-memo";
 import { Landing } from "~/components/landing";
 import { usePathname, useRouter, Link } from "./navigation";
 import "~/styles/globals.css";
@@ -30,6 +31,7 @@ function Shared({ token }: { token: string }) {
         memo.data && (
           <>
             <h1>{memo.data.title}</h1>
+            <ReportMemo token={token} />
             <section className="panel side">
               <h2>Summary</h2>
               <p>{memo.data.summary}</p>
