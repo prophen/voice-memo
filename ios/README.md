@@ -125,7 +125,7 @@ Expect microphone and library checks to pass and the unsigned build to succeed. 
 
 **Record** focuses on capture, the elapsed timer, active microphone, and stop/save. **Library** holds memo cards and a collapsible **On this iPhone** section with the original local timestamps, statuses, audio export, and sync action. Account controls are in the top-right account button. Debug sync controls are collapsed below the screen content and remain compiled out of Release. No recorder, storage, authentication, or sync implementation was changed for this design pass.
 
-Validation on December 9, 2026: signed Debug device build and unsigned Release build passed; all six Swift core checks passed; Release binary inspection confirmed debug controls/hooks are excluded and the font/artwork are bundled. Nunito’s PostScript name was verified. The signed Debug app was installed on the iPhone 12 Pro Max; automatic launch was blocked because the phone was locked. Open Thoughtjar after unlocking to review it. Physical-device visual review (light/dark appearance, larger text, and screen transitions) remains pending; no simulator runtime is installed. The existing interrupted-audio-transfer acceptance check is still pending and was not repeated for this visual change.
+Validation on December 9, 2026: signed Debug device build and unsigned Release build passed; all six Swift core checks passed; Release binary inspection confirmed debug controls/hooks are excluded and the font/artwork are bundled. Nunito’s PostScript name was verified. The signed Debug app was installed on the iPhone 12 Pro Max; automatic launch was blocked because the phone was locked. Open Thoughtjar after unlocking to review it. Physical-device visual review (light/dark appearance, larger text, and screen transitions) remains pending; no simulator runtime is installed. The interrupted transfer check was not part of this visual change.
 
 ### Appearance and parity roadmap
 
@@ -204,9 +204,16 @@ User-confirmed on the iPhone 12 Pro Max after deployment:
 - Offline recording survived closing and reopening the app while offline, then synced automatically after reconnecting. Exactly one memo appeared in the library with its transcript; no manual Sync tap was needed.
 - An incoming phone call saved the audio up to the interruption. Recording stayed stopped after the call and required a manual start for a new recording.
 
-Remaining device acceptance before the first TestFlight build:
+### Physical mid-upload recovery
 
-- Interrupt the audio transfer itself and retry; check that one memo is created. Recovery between upload and confirmation has passed.
+**Owner-accepted December 20, 2026.** Nikema confirmed this check on an iPhone 12 Pro Max running the isolated **Jar Upload Test** Debug app at `c7c9f24`.
+
+1. Before disconnection, the phone reported **42,364 of 84,729 bytes** sent. The private Mac independently counted the same number received.
+2. With Airplane Mode on and Wi-Fi off, the recording remained visible after “Failed after reaching the pause: The network connection was lost. Interruption not verified.” No one tapped **Resume upload**. The matching partial counts, not the app message alone, establish interruption during transfer.
+3. After reconnection the existing recording retried automatically with the same memo ID. The Mac verified **one complete attempt, one memo, one .m4a file and one fixed synthetic transcript**. The original copied from the iPhone matched the saved file byte for byte across all 84,729 bytes.
+4. The private listener was stopped and a subsequent connection was refused.
+
+This acceptance covers only automatic recovery in Jar Upload Test. It does not verify manual Resume, live services, regular production app parity or release readiness. It does not authorize distribution or TestFlight.
 
 ### Offline QA: draft generation and saved drafts
 
@@ -270,9 +277,11 @@ xcodebuild -project ios/ThoughtjarUpload.xcodeproj -scheme ThoughtjarUpload \
 - Set the exact Mac HTTPS origin (RFC 1918 IPv4, optional port, no trailing slash). The derived plist and app validate it. API calls and the returned PUT URL must use that origin, including the same explicit port. Redirects are refused. Normal certificate and IP address checks apply; an unavailable server or untrusted certificate is a failure, not a reason to change trust or switch servers.
 - Only this Debug project's derived plist contains the public CA bytes. Its API and upload session accepts only a valid TLS server chain to that authority for the configured IP and port. The server certificate needs that IP in its subject alternative names. Rebuild if the CA or address changes; do not install a trust profile.
 
-Stop after the build and offline checks. Listener access, device installation, trust changes and the physical run require separate approval. Only Nikema can confirm physical mid-upload recovery before TestFlight; local fixtures are not release evidence.
+Stop after the build and offline checks. Listener access, device installation, trust changes and the physical run require separate approval. The [owner-accepted physical run](#physical-mid-upload-recovery) is distinct from offline fixture checks.
 
 ### Interrupted audio transfer check (Debug only)
+
+Reference procedure for a separately approved run, not a request to repeat the [accepted test](#physical-mid-upload-recovery).
 
 1. Start online with an empty sync queue (do not delete saved recordings). Under the recorder in **Sync testing · Debug build**, leave **Pause next sync after upload** off and enable **Pause next upload partway through**. Check for **Upload pause armed**, then save a short recording.
 2. Watch the sync stage above the recorder. Wait for **Paused during upload** and note the byte counts. Debug supplies at most half the signed PUT (capped at 256 KiB) and stops writing on the first positive URLSession report within that prefix. Bytes already buffered may still drain; the remainder stays withheld until **Resume upload**. Counts come from URLSession, not proof of storage receipt. An unknown total or absent callback is labeled, never inferred from local writes.
@@ -282,7 +291,7 @@ No partial count, an already finished upload, a timeout while still online, or *
 
 If the pause does not appear, note the stage, failure and last byte report. Ordinary retries leave this evidence visible until rearming, sign-out or restart. A failure during lookup or signing precedes the audio PUT. On the iPhone 12 Pro Max at f772e81, the pause was not seen and no count survived. That build required an exact prefix callback, hid the status inside a disclosure below the library and cleared it on exit. The evidence cannot distinguish those possibilities from an earlier network failure.
 
-Local check: `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --mid-upload` on macOS exercises the byte stream and diagnostics with simulated progress and retries a simulated network failure without running the separate confirmation interruption test. Physical mid-transfer network loss remains **unverified and required before TestFlight**; the previous post-upload check does not count.
+Local check: `swift run --package-path ios/ThoughtjarCore ThoughtjarCoreChecks --mid-upload` on macOS exercises the byte stream and diagnostics with simulated progress and retries a simulated network failure without running the separate confirmation interruption test. Neither this simulation nor the separate post-upload check establishes physical mid-transfer recovery.
 
 For a **synthetic UI check only**, install the standard Debug app in a disposable Simulator and run `xcrun simctl launch --terminate-running-process booted app.thoughtjar.ios -simulateUploadPause`. The fixture opens the recorder without a client, account, recording store or microphone. It is unavailable on devices and in Release.
 
@@ -294,7 +303,7 @@ These values are injected, not measured URLSession or receiver bytes. This check
 
 ## Next milestones
 
-1. Complete the remaining device acceptance checks above, especially interrupted upload retry and session/account changes. Production deployment, basic end-to-end use, short and extended lock-screen recording, offline recovery with automatic sync, phone-call interruption handling, and headset disconnection handling are verified; simulator compilation and signed device build/install/launch also pass.
+1. Complete remaining device checks, including session/account changes. Production deployment, basic end-to-end use, short and extended lock-screen recording, offline recovery with automatic sync, phone-call interruption handling, and headset disconnection handling are verified; simulator compilation and signed device build/install/launch also pass.
 2. Pagination/search, general local-copy cleanup, automatic retry scheduling, library caching, and native account lifecycle screens. Memo playback is implemented locally with the codec/device gates below.
 3. Review and refine the native jar/firefly design on device; add Pip's native voice experience in a later phase.
 4. WidgetKit target with explicit privacy decisions and deep links/App Intents.
@@ -406,7 +415,7 @@ Focused physical checks still pending for this change:
 - Long transcript quote navigation, absent/nullable metadata, larger text, VoiceOver and both appearances.
 - After backend release: uploading/error/processing transitions, retry after a lost response, discard with network loss/relaunch, and processing-versus-discard race with no resurrection after sync.
 
-Previously confirmed capture/sync checks were not repeated. Appearance switching/persistence review and physical network loss **during** upload remain pending; the existing post-upload/pre-confirmation check does not cover transfer interruption.
+Previously confirmed capture/sync checks were not repeated. Appearance switching/persistence review remains pending. See the separate [physical upload result](#physical-mid-upload-recovery).
 
 ### Issue #13 deployment and installation update
 

@@ -70,4 +70,4 @@ SHA-256. Without a matching source, do not claim byte equality.
 
 Stop with Ctrl-C. Preserve approved evidence before temporary storage expires;
 remove only this run's disposable resources within the agreed cleanup scope.
-Only Nikema can confirm physical mid-upload recovery before TestFlight.
+Nikema [accepted physical mid-upload recovery](../../ios/README.md#physical-mid-upload-recovery) on December 20, 2026. This does not authorize another run or a release.
