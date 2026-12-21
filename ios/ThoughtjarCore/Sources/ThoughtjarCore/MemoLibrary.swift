@@ -87,6 +87,7 @@ public struct MemoDay: Identifiable, Sendable {
     public private(set) var pageIndex = 0
     public var lastLoadedIndex: Int { max(0, memos.count - 1) / pageSize }
     public var canAdvance: Bool { pageIndex < lastLoadedIndex || hasMore }
+    public var currentPageNeedsMore: Bool { hasMore && memos.count < (pageIndex + 1) * pageSize }
     public var needsMoreForNextPage: Bool { hasMore && memos.count < (pageIndex + 2) * pageSize }
 
     public func previousPage() {

@@ -606,6 +606,11 @@ struct ContentView: View {
                     let filter = library.filter
                     let owner = model.account?.id
                     let currentPage = library.pageIndex
+                    // Newly fetched rows can fill the current page before the next one.
+                    if library.currentPageNeedsMore {
+                        await model.browse(filter, more: true)
+                        return
+                    }
                     if library.needsMoreForNextPage && !model.browseBlocked {
                         await model.browse(filter, more: true)
                     }

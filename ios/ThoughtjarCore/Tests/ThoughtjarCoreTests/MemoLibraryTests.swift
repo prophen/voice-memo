@@ -107,11 +107,16 @@ private func libraryPage(_ ids: Range<Int>, more: Bool) throws -> MemoPage {
     for _ in 0..<4 { library.nextPage() }
     // One overlapping server row leaves only nine cached memos for the next screen.
     try check(library.pageIndex == 8 && library.needsMoreForNextPage)
-    for _ in 0..<8 { library.previousPage() }
+    try check(!library.currentPageNeedsMore)
+    library.nextPage()
+    try check(library.pageIndex == 9 && library.currentPageNeedsMore)
     try await library.load(filter: combined, more: true) { _, offset in
         try check(offset == 100)
         return try libraryPage(99..<102, more: false)
     }
+    try check(library.pageIndex == 9 && !library.currentPageNeedsMore)
+    try check(library.days(currentPageOnly: true).flatMap { $0.memos }.last?.id == "99")
+    for _ in 0..<9 { library.previousPage() }
     try check(!library.failed && !library.hasMore && library.memos.map(\.id) == (0..<102).map { String($0) })
     try check(library.days(calendar: calendar).map { $0.memos.count } == [51, 51])
     for index in 0...10 {
