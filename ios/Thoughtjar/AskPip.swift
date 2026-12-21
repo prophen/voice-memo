@@ -77,12 +77,6 @@ private struct AskPipSheet: View {
             .disabled(model.busy)
             .navigationTitle("Ask Pip").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Hide keyboard", systemImage: "keyboard.chevron.compact.down") {
-                        questionFocused = false
-                    }
-                }
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button("New conversation", systemImage: "square.and.pencil") { chat.reset() }
@@ -176,7 +170,18 @@ private struct AskPipSheet: View {
             if chat.isAsking { ProgressView("Looking through your memos…") }
             if let failure = chat.failure { Text(failure).font(.callout) }
             if chat.tooLong { Text("Shorten your question to 2,000 characters.").font(.callout) }
-            HStack {
+            HStack(spacing: 8) {
+                if questionFocused {
+                    Button {
+                        questionFocused = false
+                    } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(.title2)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Hide keyboard")
+                }
                 TextField("Ask Pip", text: $chat.draft, axis: .vertical)
                     .focused($questionFocused)
                     .lineLimit(1...5).textFieldStyle(.roundedBorder).disabled(chat.isAsking)
