@@ -2,21 +2,21 @@
 
 Feature sequence (not a release checklist): memo foundations → typed Ask Pip → speech and rewind → live Pip → memo tools → capture and library → accounts and onboarding → release verification.
 
-Snapshot: December 19, 2026 · [main at ac72e9b](https://github.com/prophen/voice-memo/tree/ac72e9bec4d23bf6f9785182a7d3b31083b7e0f0/ios). **In source** means present in that tree, not deployed, device-accepted or distributed. The phase checklists below describe the original acceptance criteria, not a queue of new implementations. Keep the native jar/firefly design, durable recording and existing [mobile bearer API](https://github.com/prophen/voice-memo/blob/ac72e9bec4d23bf6f9785182a7d3b31083b7e0f0/src/server/http/mobile.ts) with shared authorization, limits and retry semantics.
+Snapshot: December 20, 2026 · [main at bedba70](https://github.com/prophen/voice-memo/tree/bedba70bfefc292305743184288f5c5b7cdfb5be/ios). **In source** means present in that tree, not deployed, device-accepted or distributed. The phase checklists below describe the original acceptance criteria, not a queue of new implementations. Keep the native jar/firefly design, durable recording and existing [mobile bearer API](https://github.com/prophen/voice-memo/blob/ac72e9bec4d23bf6f9785182a7d3b31083b7e0f0/src/server/http/mobile.ts) with shared authorization, limits and retry semantics.
 
-## Implemented in source, awaiting verification
+## Implementation and verification status
 
 **Signed-in Live Pip ([#98](https://github.com/prophen/voice-memo/pull/98))** connects the bearer session exchange and WebRTC audio in the [opt-in build](https://github.com/prophen/voice-memo/blob/ac72e9bec4d23bf6f9785182a7d3b31083b7e0f0/ios/README.md#L514-L522). The default project remains WebRTC-free. Unsigned opt-in Debug and Release builds passed at `2971aa6`; 11 offline lifecycle tests passed separately at `96efeb2`. Neither establishes a live call. Default enablement still requires physical verification and distribution/privacy review.
 
 **Debug upload diagnostics ([#97](https://github.com/prophen/voice-memo/pull/97))** show the armed state, sync stage, URLSession byte reports and a pinned pause with **Resume upload**. Failures retain the stage and available counts through ordinary retries. [Simulator UI checks](https://github.com/prophen/voice-memo/blob/ac72e9bec4d23bf6f9785182a7d3b31083b7e0f0/ios/README.md#L246-L264) used injected values. At `4988958`, a Mac loopback transfer paused after 262,144 of 600,001 bytes and diagnostic markers were absent from Release. This does not explain the earlier iPhone result or verify physical recovery.
 
-The physical mid-upload check remains open before TestFlight. It does not block independent feature development.
+**Physical mid-upload recovery: owner-accepted December 20, 2026.** The [Jar Upload Test evidence](README.md#physical-mid-upload-recovery) closes only this acceptance requirement, not release readiness.
 
 ## Merged recovery and session work
 
 | Work | Existing offline evidence | Still outside that evidence |
 | --- | --- | --- |
-| [#89](https://github.com/prophen/voice-memo/pull/89) · discard after process exit (tests and instructions) | Mac at `e484b5e`: discard recovered across two processes with explicit retry. Offline Simulator at `be8a7ea`: pending discard and audio survived cold launch. The app retried automatically and cleaned up after mock connectivity returned, without reupload or resurrection. | Physical relaunch, real storage reconciliation and interruption during a real upload |
+| [#89](https://github.com/prophen/voice-memo/pull/89) · discard after process exit (tests and instructions) | Mac at `e484b5e`: discard recovered across two processes with explicit retry. Offline Simulator at `be8a7ea`: pending discard and audio survived cold launch. The app retried automatically and cleaned up after mock connectivity returned, without reupload or resurrection. | Physical discard after relaunch and real storage reconciliation |
 | [#93](https://github.com/prophen/voice-memo/pull/93) · pull-to-refresh cancellation | At `877b164`, Simulator cancellation test and mock pulls passed: updated title on success, retained row and retry warning on 503. | Real network and device gestures |
 | [#94](https://github.com/prophen/voice-memo/pull/94) · session change stops playback | At `ded97a5`, one Simulator XCTest covered pending playback. Playing and paused states used mock output on Linux. | Audible playback and real session event delivery |
 
@@ -40,7 +40,7 @@ The physical mid-upload check remains open before TestFlight. It does not block 
 | [#15](https://github.com/prophen/voice-memo/issues/15) · closed | Marin/Cedar previews, spoken answers and cited Morning Rewind ([#45](https://github.com/prophen/voice-memo/pull/45)) | [Speech/digest service and physical audio checks](https://github.com/prophen/voice-memo/blob/df030fa2c762f3e205529e5722cffba1d550221b/ios/README.md#L480-L497) |
 | [#16](https://github.com/prophen/voice-memo/issues/16) · open | Bearer exchange ([#47](https://github.com/prophen/voice-memo/pull/47)), local peers ([#53](https://github.com/prophen/voice-memo/pull/53), [#57](https://github.com/prophen/voice-memo/pull/57)) and opt-in signed-in audio ([#98](https://github.com/prophen/voice-memo/pull/98)) | Verify mobile live and Ask Pip service availability, physical audio and call teardown. See phase 4. |
 | Memo tools | Editable .ics reminder [#62](https://github.com/prophen/voice-memo/pull/62), public preview/share/revoke [#63](https://github.com/prophen/voice-memo/pull/63), transcript email [#64](https://github.com/prophen/voice-memo/pull/64), permanent deletion and reupload protection [#65](https://github.com/prophen/voice-memo/pull/65) | Verify calendar handoff, revoked URLs, single delivery and deletion across sync/relaunch |
-| Capture | Durable auto-save, review/export, [Files import and codec limits](https://github.com/prophen/voice-memo/blob/df030fa2c762f3e205529e5722cffba1d550221b/ios/README.md#L88-L94) [#66](https://github.com/prophen/voice-memo/pull/66), level/quiet/final-minute feedback [#70](https://github.com/prophen/voice-memo/pull/70), local discard [#71](https://github.com/prophen/voice-memo/pull/71) and sync status [#72](https://github.com/prophen/voice-memo/pull/72) | Check physical audio, import limits, offline recovery and interrupted upload; verify jar reset on Stop |
+| Capture | Durable auto-save, review/export, [Files import and codec limits](https://github.com/prophen/voice-memo/blob/df030fa2c762f3e205529e5722cffba1d550221b/ios/README.md#L88-L94) [#66](https://github.com/prophen/voice-memo/pull/66), level/quiet/final-minute feedback [#70](https://github.com/prophen/voice-memo/pull/70), local discard [#71](https://github.com/prophen/voice-memo/pull/71) and sync status [#72](https://github.com/prophen/voice-memo/pull/72) | Check physical audio, import limits and offline recovery; verify jar reset on Stop |
 | Library | Search, pagination, day groups and week filters [#67](https://github.com/prophen/voice-memo/pull/67)/[#68](https://github.com/prophen/voice-memo/pull/68); timeline and stable fireflies [#73](https://github.com/prophen/voice-memo/pull/73)/[#74](https://github.com/prophen/voice-memo/pull/74) | Verify live pagination, DST and week selection on device |
 | Onboarding | Bundled sample [#75](https://github.com/prophen/voice-memo/pull/75), recording/upload guidance and privacy links [#76](https://github.com/prophen/voice-memo/pull/76); signup service [#77](https://github.com/prophen/voice-memo/pull/77) and forms with password visibility [#78](https://github.com/prophen/voice-memo/pull/78) | Check first use and accessibility; real verification, resend and sign-in need a matching service and email |
 | Sign-in, sign-out everywhere, account email | Implemented | Preserve |
@@ -137,13 +137,11 @@ For each phase: targeted Swift/core or backend tests for the changed behavior, D
 
 Backend adapter phases need a separate synchronized production release using `docs/EDGE-MIGRATION.md` before a native build can use them live. Keep route contract tests for bearer authentication, ownership, browser rejection, payload limits and safe errors. Verify the deployed revision separately; deployment 228 is evidence only for its own source.
 
-### Physical mid-upload interruption — open and unverified
+### Physical mid-upload interruption — owner-accepted December 20, 2026
 
-**Required before TestFlight, not before independent development.** Only Nikema’s explicit confirmation can mark this check passed.
+Nikema confirmed recovery in **Jar Upload Test** at `c7c9f24`. The phone and private Mac agreed on a partial transfer before disconnection. The recording survived and retried automatically with the same memo ID, producing one byte-identical file and one memo. See the [physical acceptance record](README.md#physical-mid-upload-recovery).
 
-On an iPhone 12 Pro Max running Debug [f772e81](https://github.com/prophen/voice-memo/commit/f772e81928c3d354aaebdc93f63eb7ca57b723a4), Nikema enabled **Pause next upload partway through** and saved a recording online. **Paused during upload** never appeared. After connectivity was lost, the recording remained on the phone marked **Needs attention**. Sync and library refresh both reported offline errors. The byte count at disconnection is unknown, so this confirms retention, not a mid-transfer interruption or successful recovery.
-
-For a future [physical check](README.md#interrupted-audio-transfer-check-debug-only), capture URLSession progress with `0 < bytes sent < total` before disconnecting. Verify the transfer fails offline, the recording remains intact and retry after reconnect produces exactly one complete memo with audio and transcript. Use an approved non-production setup. Simulated progress does not establish physical recovery. The separate post-upload, pre-confirmation test already passed; do not repeat it or count it toward this requirement.
+The earlier `f772e81` run showed retention but had no partial count. The post-upload, pre-confirmation check passed separately. Neither is the basis for this acceptance. Manual **Resume upload**, live services and parity with the regular production app remain unverified by this test. No distribution or TestFlight authorization is implied.
 
 ### Distribution
 
