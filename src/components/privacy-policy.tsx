@@ -63,6 +63,10 @@ export function PrivacyPolicy() {
           Anyone with a memo’s share link can read its title, summary,
           transcript, and featured quote. The original audio stays in your
           account. You can revoke the link from the memo.
+          Thoughtjar screens public text for abuse. When you report a memo,
+          Harakumo emails support the public link, case number and reason.
+          We keep the report with the memo until deletion. Support email may
+          remain after deletion.
         </p>
         <p>
           If you email a memo, Harakumo delivers the message to the address you

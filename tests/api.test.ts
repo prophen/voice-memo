@@ -412,6 +412,8 @@ describe("memo tools and privacy", () => {
       expect.any(String),
       id,
       "alice",
+      0,
+      row.updated_at,
     ]);
   });
   it("searches the whole owner library with literal wildcard escaping", async () => {

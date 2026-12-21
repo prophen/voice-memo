@@ -32,7 +32,12 @@ import {
 } from "~/server/services/memos";
 
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "../trpc";
-import { sharedMemo } from "~/server/services/shares";
+import {
+  objectionable,
+  reportMemo,
+  sharedMemo,
+} from "~/server/services/shares";
+import { reportReasons } from "~/lib/report";
 const idInput = z.object({ id: z.string().uuid() });
 // Enough for years of daily memos; only dates and status are returned.
 const TIMELINE_LIMIT = 5000;
@@ -72,14 +77,18 @@ async function cleanupAudio(
       logFailure("delete-storage-cleanup", error, id);
       throw new TRPCError({
         code: "BAD_GATEWAY",
-        message:
-          "Recording cleanup failed. Retry the deletion.",
+        message: "Recording cleanup failed. Retry the deletion.",
       });
     }
   }
 }
 const generateOnce = singleFlight<Action>();
 export const memosRouter = createTRPCRouter({
+  report: publicProcedure
+    .input(
+      z.object({ token: z.string().uuid(), reason: z.enum(reportReasons) }),
+    )
+    .mutation(({ input }) => reportMemo(input.token, input.reason)),
   shared: publicProcedure
     .input(z.object({ token: z.string().uuid() }))
     .query(async ({ input }) => {
@@ -176,12 +185,31 @@ export const memosRouter = createTRPCRouter({
           code: "PRECONDITION_FAILED",
           message: "Wait for processing before sharing.",
         });
+      if (input.enabled && objectionable(memo))
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message:
+            "This memo was flagged by the public sharing filter. It remains private. Contact Thoughtjar support to request a review.",
+        });
       const [row] = await query<{ share_token: string | null }>(
-        "UPDATE memos SET share_token = CASE WHEN ? = 1 THEN COALESCE(share_token, ?) ELSE NULL END WHERE id = ? AND owner_id = ? RETURNING share_token",
-        [input.enabled ? 1 : 0, crypto.randomUUID(), input.id, ctx.user.id],
+        `UPDATE memos SET share_token = CASE WHEN ? = 1 THEN COALESCE(share_token, ?) ELSE NULL END
+         WHERE id = ? AND owner_id = ? AND (? = 0 OR (status = 'ready' AND updated_at = ?))
+         RETURNING share_token`,
+        [
+          input.enabled ? 1 : 0,
+          crypto.randomUUID(),
+          input.id,
+          ctx.user.id,
+          input.enabled ? 1 : 0,
+          memo.updated_at,
+        ],
       );
       if (!row)
-        throw new TRPCError({ code: "NOT_FOUND", message: "Memo not found." });
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message:
+            "This memo is unavailable for sharing. Refresh and try again or contact Thoughtjar support.",
+        });
       return { token: row.share_token };
     }),
   delete: protectedProcedure.input(idInput).mutation(async ({ input, ctx }) => {
@@ -390,6 +418,15 @@ export const memosRouter = createTRPCRouter({
   }),
   byId: protectedProcedure.input(idInput).query(async ({ input, ctx }) => {
     const memo = await getMemo(input.id, ctx.user.id);
+    // Retire a previously published token if the current filter hides it.
+    // A future policy change must not revive a link the owner can't revoke.
+    if (memo.share_token && objectionable(memo)) {
+      await query(
+        "UPDATE memos SET share_token=NULL WHERE id=? AND owner_id=? AND share_token=? AND updated_at=?",
+        [input.id, ctx.user.id, memo.share_token, memo.updated_at],
+      );
+      memo.share_token = null;
+    }
     const actions = await query<Action>(
       "SELECT id, kind, content, created_at FROM memo_actions WHERE memo_id = ? ORDER BY created_at DESC",
       [input.id],
