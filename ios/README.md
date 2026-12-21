@@ -133,6 +133,12 @@ The user approved the initial native visual design on December 9, 2026. A top-le
 
 See [FEATURE-PARITY-PLAN.md](FEATURE-PARITY-PLAN.md) for the source-audited feature inventory, phased implementation order, backend dependencies, and acceptance criteria. Typed Ask Pip is available in this client. Spoken answers, morning rewind and live conversation remain planned.
 
+### OpenAI permission on iPhone
+
+On a fresh install or upgrade, the standard app waits for explicit permission before uploading pending recordings and imports or calling OpenAI features. **Keep recordings on this iPhone** allows local capture, playback and export. **Allow OpenAI processing and sync** starts sync for pending audio and enables future uploads, processing retries, Pip, recaps, drafts and reminders. The choice is versioned and scoped to the server and account in local preferences. Account deletion clears it.
+
+For release testing, decline first, record and import audio, relaunch and check that no upload or AI request leaves the device. Allow processing in Account, verify each item syncs once, then choose **Stop sharing with OpenAI**. Verify that new recordings stay local, existing memos still play and another account gets its own choice. Use the standard scheme for these checks. The isolated local upload and Pip fixtures bypass this prompt.
+
 ### Typed Ask Pip (#14)
 
 **Backend prerequisite:** release the Worker with `POST /api/mobile/v1/memos/ask` before using this client against production. No migration or new client key is required. The adapter uses the verified bearer session and the same library, quote checks and daily AI quota as web. Only this endpoint accepts up to 256 KiB to accommodate six turns of escaped JSON.
@@ -158,7 +164,7 @@ Open **Ask Pip** under **Your memos** or in a memo’s details. Both search the 
 - Local records are scoped to both account ID and backend origin. A different account cannot sync them.
 - Library refresh failures have a separate warning that clears after a successful library fetch, including the fetch at the end of sync. A timeout does not claim the device is offline or that sync is unavailable; recording/recovery errors remain separate.
 - Sync has its own inline “Saved on iPhone · Syncing…” status and does not block starting another recording. A recording saved during sync requests another queue pass; refresh and sign-out wait until sync finishes to keep the active account stable.
-- Sync after saving, on returning to the foreground, and via the Sync button. Failed uploads retain audio. A stable memo UUID and remote-state reconciliation prevent duplicate uploads after a lost confirmation response.
+- With OpenAI processing allowed, sync after saving, on returning to the foreground, and via the Sync button. Failed uploads retain audio. A stable memo UUID and remote-state reconciliation prevent duplicate uploads after a lost confirmation response.
 - Local audio export through the system share sheet. For synced memos without a local file, use **Original audio → Save original audio to Files**. Only this action downloads a separate, unmodified original for export. The app keeps it in memory until dismissal; copies saved to Files remain there after sign-out.
 
 Recording is designed to continue while the screen is locked, using AVAudioSession and background audio. The user confirmed a short physical-device check: record while locked, unlock, stop, and check that the saved audio includes the locked portion. The extended lock-screen check also passed: audio near the beginning and end was present and the duration matched the recording interval. Phone-call and headset-disconnection checks passed separately. Files use protection that permits access after the first unlock. Do not promise recovery of an unfinalized AAC file after force quit, power loss, or process termination: recovery is best effort, and the source is preserved.

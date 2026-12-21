@@ -51,6 +51,7 @@ private final class UploadFixture: URLProtocol, @unchecked Sendable {
 
     let recording = LocalRecording(ownerID: "synthetic", server: origin)
     api.token = "wrong"
+    api.processingAllowed = true
     do {
         _ = try await api.presign(recording, size: 5)
         throw CheckFailure("Accepted off-origin presign")
@@ -60,6 +61,7 @@ private final class UploadFixture: URLProtocol, @unchecked Sendable {
     defer { try? FileManager.default.removeItem(at: file) }
     try Data("audio".utf8).write(to: file)
     api.token = "fixture"
+    api.processingAllowed = true
     let upload = try await api.presign(recording, size: 5)
     try await api.upload(file: file, format: .m4a, to: upload.url)
     for pause in [false, true] {

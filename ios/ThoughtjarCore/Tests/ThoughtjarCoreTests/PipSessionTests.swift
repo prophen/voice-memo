@@ -53,7 +53,9 @@ private final class SessionProtocol: URLProtocol, @unchecked Sendable {
     let session = URLSession(configuration: config)
     defer { session.invalidateAndCancel() }
     func client(_ scenario: String) throws -> APIClient {
-        try APIClient(baseURL: URL(string: "https://\(scenario).invalid")!, token: "synthetic", session: session)
+        let client = try APIClient(baseURL: URL(string: "https://\(scenario).invalid")!, token: "synthetic", session: session)
+        client.processingAllowed = true
+        return client
     }
     for voice in PipVoice.allCases {
         let result = try await client(voice.rawValue).startPipSession(offer: offer, voice: voice)
@@ -93,6 +95,7 @@ private final class SessionProtocol: URLProtocol, @unchecked Sendable {
         throw CheckFailure("Accepted a signed-out call")
     } catch let error as APIError { try check(error.status == 401) }
     api.token = "synthetic"
+    api.processingAllowed = true
     let pending = Task { @MainActor in
         try await api.startPipSession(offer: offer, voice: .marin)
     }

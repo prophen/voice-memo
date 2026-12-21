@@ -9,7 +9,7 @@ export function PrivacyPolicy() {
         <h2>Your account and recordings</h2>
         <p>
           Thoughtjar uses Harakumo to manage your email and password, verify
-          your email address, and help you reset your password. A session cookie
+          your email address, and help you reset your password. A browser cookie or a session token in the iPhone Keychain
           keeps you signed in. Signing out ends your sessions on all devices.
         </p>
         <p>
@@ -22,9 +22,22 @@ export function PrivacyPolicy() {
       <section className="panel detail-section">
         <h2>Transcription and AI features</h2>
         <p>
+          The iPhone app saves recordings and imports on your device first.
+          Before it uploads them for transcription or uses OpenAI features,
+          it asks for permission. Allowing processing starts sync for pending
+          and future recordings and imports. You can keep recording and playing
+          local audio if you decline.
+        </p>
+        <p>
+          To stop future uploads and OpenAI requests from this iPhone, open
+          Account and choose Stop sharing with OpenAI. Your choice applies to
+          this account on this device. Requests already sent may finish.
+          Local copies and online memos remain until you remove them.
+        </p>
+        <p>
           Thoughtjar sends your audio to OpenAI to create a transcript and uses
           the transcript to generate a title and summary. When you ask Pip a
-          question or create a draft, OpenAI processes your request and relevant
+          question, request a recap or reminder, or create a draft, OpenAI processes your request and relevant
           memo text. Voice conversations also send microphone audio to OpenAI,
           and spoken recaps send text to OpenAI to generate speech.
         </p>

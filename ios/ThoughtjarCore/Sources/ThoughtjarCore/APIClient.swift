@@ -19,11 +19,21 @@ import Foundation
     public var token: String? {
         didSet {
             guard oldValue != token else { return }
+            processingAllowed = false
             authorizationID = UUID()
             draftGeneration.reset()
             authorizationChanged?()
         }
     }
+    public var processingAllowed = false
+
+    private func requireProcessingPermission() throws {
+        guard token?.isEmpty == false else { throw APIError(status: 401, message: "Sign in again.") }
+        guard processingAllowed else {
+            throw APIError(status: 412, message: "To use this feature, open Account and allow OpenAI processing.")
+        }
+    }
+
     public var authorizationChanged: (() -> Void)?
     private(set) var authorizationID = UUID()
     #if DEBUG
@@ -152,9 +162,11 @@ import Foundation
         let _: OK = try await call("logout", method: "POST")
     }
     public func ask(_ input: PipRequest) async throws -> PipAnswer {
-        try await call("memos/ask", method: "POST", body: JSONEncoder().encode(input))
+        try requireProcessingPermission()
+        return try await call("memos/ask", method: "POST", body: JSONEncoder().encode(input))
     }
     public func startPipSession(offer: String, voice: PipVoice) async throws -> PipSession {
+        try requireProcessingPermission()
         try Task.checkCancellation()
         let signedOut = APIError(status: 401, message: "Sign in again to talk to Pip.")
         guard let token, !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw signedOut }
@@ -188,9 +200,11 @@ import Foundation
         }
     }
     public func digest(_ day: RewindDay) async throws -> PipAnswer {
-        try await call("memos/digest", method: "POST", body: JSONEncoder().encode(day))
+        try requireProcessingPermission()
+        return try await call("memos/digest", method: "POST", body: JSONEncoder().encode(day))
     }
     public func speech(_ text: String, voice: PipVoice) async throws -> Data {
+        try requireProcessingPermission()
         var request = URLRequest(url: baseURL.appending(path: "api/mobile/v1/speech"))
         request.httpMethod = "POST"
         request.httpBody = try JSONEncoder().encode(["text": text, "voice": voice.rawValue])
@@ -228,9 +242,11 @@ import Foundation
         return try publicLink(token: shareToken)
     }
     public func reminder(id: UUID) async throws -> ReminderSuggestion {
-        try await call("memos/\(id.uuidString.lowercased())/reminder", method: "POST")
+        try requireProcessingPermission()
+        return try await call("memos/\(id.uuidString.lowercased())/reminder", method: "POST")
     }
     public func presign(_ recording: LocalRecording, size: Int) async throws -> Upload {
+        try requireProcessingPermission()
         struct Input: Encodable { let memoId: String; let size: Int; let durationMs: Int; let contentType: String }
         let upload: Upload = try await call("uploads", method: "POST", body: JSONEncoder().encode(Input(memoId: recording.id.uuidString.lowercased(), size: size, durationMs: recording.durationMs, contentType: recording.format.contentType)))
         #if DEBUG
@@ -239,6 +255,7 @@ import Foundation
         return upload
     }
     public func upload(file: URL, format: RecordingFormat, to url: URL) async throws {
+        try requireProcessingPermission()
         #if DEBUG
         try checkUploadDestination(url)
         #endif
@@ -282,6 +299,7 @@ import Foundation
         guard result.ok else { throw URLError(.badServerResponse) }
     }
     public func generateDraft(_ kind: DraftKind, from memo: Memo) async throws -> Memo {
+        try requireProcessingPermission()
         guard let token, !token.isEmpty else { throw APIError(status: 401, message: "Sign in again.") }
         guard memo.canGenerateDraft, let memoID = UUID(uuidString: memo.id) else {
             throw APIError(status: 412, message: "Wait for this memo to finish processing.")
@@ -392,7 +410,8 @@ import Foundation
         return (data, http)
     }
     public func confirm(id: UUID) async throws -> Memo {
-        try await call("memos/\(id.uuidString.lowercased())/confirm", method: "POST")
+        try requireProcessingPermission()
+        return try await call("memos/\(id.uuidString.lowercased())/confirm", method: "POST")
     }
 }
 

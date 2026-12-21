@@ -24,6 +24,7 @@ import ThoughtjarCore
     private(set) var audioSessionID = UUID()
     var account: Account? {
         didSet {
+            restoreProcessingChoice()
             guard oldValue?.id != account?.id else { return }
             audioSessionID = UUID()
             pendingDeletions = []
@@ -36,6 +37,33 @@ import ThoughtjarCore
             playback.stop(clearCache: true)
         }
     }
+    private(set) var processingChoice: Bool?
+    var processingAllowed: Bool { processingChoice == true }
+
+    private func permissionKey(_ owner: String) -> String {
+        "openAIProcessing.v1." + server + "|" + owner
+    }
+
+    private func restoreProcessingChoice() {
+        #if LOCAL_UPLOAD || LOCAL_PIP
+        processingChoice = true
+        #else
+        processingChoice = account.flatMap { UserDefaults.standard.object(forKey: permissionKey($0.id)) as? Bool }
+        #endif
+        api?.processingAllowed = processingAllowed
+    }
+
+    func setProcessingAllowed(_ allowed: Bool) {
+        guard let owner = account?.id, !busy, !isSyncing, !callActive else { return }
+        UserDefaults.standard.set(allowed, forKey: permissionKey(owner))
+        restoreProcessingChoice()
+        if allowed {
+            Task { await sync() }
+        } else {
+            pip.reset()
+        }
+    }
+
     let library = MemoLibrary()
     var libraryState: MemoLibraryState {
         if library.state == .loading && refreshWarning != nil { return .unavailable }
@@ -113,6 +141,7 @@ import ThoughtjarCore
         api = offlineAPI
         store = nil; recorder = nil
         self.account = account
+        restoreProcessingChoice()
     }
     #endif
     init() {
@@ -126,6 +155,7 @@ import ThoughtjarCore
             api = OfflineAudioExport.makeClient()
             store = nil; recorder = nil
             account = OfflineAudioExport.account
+            restoreProcessingChoice()
             return
         }
         #endif
@@ -203,7 +233,11 @@ import ThoughtjarCore
         #if LIVE_PIP || (DEBUG && LOCAL_PIP)
         pipCall.model = self
         #endif
+        restoreProcessingChoice()
         api?.authorizationChanged = { [weak self] in
+            #if DEBUG && LOCAL_PIP
+            self?.restoreProcessingChoice()
+            #endif
             self?.audioSessionID = UUID()
             self?.playback.stop(clearCache: true)
             #if LIVE_PIP || (DEBUG && LOCAL_PIP)
@@ -231,7 +265,10 @@ import ThoughtjarCore
         if let session = try KeychainSession.load(server: server), owners.contains(session.user.id) {
             try KeychainSession.clear(server: server)
         }
-        for owner in owners { try store.removeAccount(ownerID: owner, server: server) }
+        for owner in owners {
+            defaults.removeObject(forKey: permissionKey(owner))
+            try store.removeAccount(ownerID: owner, server: server)
+        }
         defaults.removeObject(forKey: cleanupKey)
     }
 
@@ -465,7 +502,10 @@ import ThoughtjarCore
         if isSyncing { syncRequested = true; return }
         guard !busy, let account, let syncer else { return }
         reloadLocal()
-        guard recordings.contains(where: { $0.phase == .pending || $0.phase == .uploaded || $0.phase == .discarding }) else { return }
+        func eligible(_ item: LocalRecording) -> Bool {
+            item.phase == .discarding || (processingAllowed && (item.phase == .pending || item.phase == .uploaded))
+        }
+        guard recordings.contains(where: { eligible($0) }) else { return }
         isSyncing = true
         defer { isSyncing = false; reloadLocal() }
         message = nil
@@ -473,7 +513,7 @@ import ThoughtjarCore
             repeat {
                 syncRequested = false
                 reloadLocal()
-                let pending = recordings.filter { $0.phase == .pending || $0.phase == .uploaded || $0.phase == .discarding }
+                let pending = recordings.filter { eligible($0) }
                 for item in pending {
                     guard self.account?.id == account.id else { return }
                     try await recordingProgress.track(item.id) {
