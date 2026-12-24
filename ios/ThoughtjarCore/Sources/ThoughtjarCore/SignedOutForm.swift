@@ -81,14 +81,29 @@ struct SignedOutRequest {
             password = ""
             code = ""
             step = next
+            // Signup succeeded. A failed email request should retry only the send.
+            if action == .create {
+                pending = .resend
+                try await api.submit(SignedOutRequest(path: "send-verification", fields: ["email": address]))
+            }
             if !step.finished {
                 message = "If eligible, check your email for a code."
             }
         } catch let error as APIError where error.status == 429 {
-            message = "Too many attempts. Wait before trying again."
+            if let seconds = error.retryAfter, seconds > 0 {
+                let retry = Date.now.addingTimeInterval(TimeInterval(seconds))
+                let time = retry.formatted(date: Calendar.current.isDateInToday(retry) ? .omitted : .abbreviated, time: .standard)
+                message = "Too many attempts. Try again at \(time)."
+            } else if pending == .resend {
+                message = "Too many attempts. Wait before requesting another code. You can receive up to five codes per hour."
+            } else {
+                message = "Too many attempts. Wait before trying again."
+            }
         } catch let error as APIError where (action == .verify || action == .reset) && error.status == 400 {
             code = ""
             message = "That code is incorrect or expired. Try again or request a new code."
+        } catch where pending == .resend {
+            message = "Couldn’t confirm the email was sent. Check your inbox or tap Resend code."
         } catch {
             message = "Couldn’t complete the request. Check your connection and try again."
         }
