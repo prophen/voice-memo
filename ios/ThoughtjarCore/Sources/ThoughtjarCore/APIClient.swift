@@ -113,7 +113,8 @@ import Foundation
         guard (200..<300).contains(response.statusCode) else {
             struct Failure: Decodable { let error: String }
             let message = (try? JSONDecoder().decode(Failure.self, from: data).error) ?? "The server could not complete this request. Try again."
-            throw APIError(status: response.statusCode, message: message)
+            let retryAfter = response.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) }
+            throw APIError(status: response.statusCode, message: message, retryAfter: retryAfter)
         }
     }
     private func signedOutPost<T: Decodable>(_ path: String, fields: [String: String]) async throws -> T {
