@@ -1,5 +1,5 @@
 #if !LOCAL_UPLOAD && !LOCAL_PIP
-import DeclaredAgeRange
+@preconcurrency import DeclaredAgeRange
 import SwiftUI
 import ThoughtjarCore
 
