@@ -10,12 +10,16 @@ function view(name: string) {
 }
 
 describe("iPhone recording privacy", () => {
-  it("links both account states to the public web policy", () => {
+  it("links both account states and the age check to the public web policy", () => {
     const route = "/privacy";
     expect(readFileSync("src/spa/main.tsx", "utf8")).toContain(
       `if (path === "${route}") return <PrivacyPolicy />`,
     );
     expect(view("recordingPrivacy")).toContain(
+      `Link(destination: URL(string: "https://thoughtjar.app${route}")!)`,
+    );
+    expect(view("recordingPrivacy")).toContain('accountAction("Privacy policy"');
+    expect(readFileSync("ios/Thoughtjar/AgeAccessView.swift", "utf8")).toContain(
       `Link("Privacy policy", destination: URL(string: "https://thoughtjar.app${route}")!)`,
     );
     for (const name of ["signIn", "accountSheet"]) {
