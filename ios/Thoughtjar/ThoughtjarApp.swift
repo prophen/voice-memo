@@ -43,7 +43,19 @@ import ThoughtjarCore
         #endif
     }
 
-    private var content: some View {
+    @ViewBuilder private var content: some View {
+        #if !LOCAL_UPLOAD && !LOCAL_PIP
+        if #available(iOS 26.2, *) {
+            AgeAccessView(model: model) { mainContent }
+        } else {
+            mainContent
+        }
+        #else
+        mainContent
+        #endif
+    }
+
+    private var mainContent: some View {
         ContentView(model: model).tint(JarStyle.link).font(JarStyle.body())
             #if !LOCAL_UPLOAD && !LOCAL_PIP
             .task(id: model.account?.id) { await model.plusStore.listen(model: model) }
@@ -253,6 +265,9 @@ struct ContentView: View {
                 #endif
                 if phase == .active {
                     model.pip.updateDay()
+                    #if !LOCAL_UPLOAD && !LOCAL_PIP
+                    if #available(iOS 26.2, *) { return } // AgeAccessView refreshes after checking.
+                    #endif
                     Task { await model.refresh(); await model.sync() }
                 }
                 else { model.playback.suspend() }
