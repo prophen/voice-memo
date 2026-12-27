@@ -25,6 +25,7 @@ final class SignInTypingTests: XCTestCase {
     func testContinuousTypingThroughShowAndHide() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-uiTestNoAgeRequirement")
         app.launch()
         let password = app.secureTextFields["Password"]
         let show = app.buttons["Show password"]

@@ -68,6 +68,11 @@ struct AgeAccessView<Content: View>: View {
     private func checkAccess() async {
         model.api?.accessSuspended = true
         let result = await AgeAccess.evaluate {
+            #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-uiTestNoAgeRequirement") {
+                return false
+            }
+            #endif
             let service = AgeRangeService.shared
             if #available(iOS 26.4, *) {
                 let features = try await service.requiredRegulatoryFeatures
