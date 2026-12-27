@@ -5,6 +5,7 @@ import ThoughtjarCore
 /// The launch environment supplies the test tone so it never ships in the app bundle.
 final class OfflineAudioExport: URLProtocol, @unchecked Sendable {
     static let enabled = ProcessInfo.processInfo.arguments.contains("-offlineAudioExport")
+    static let listeningFixture = ProcessInfo.processInfo.arguments.contains("-uiTestListening")
     static let tone = ProcessInfo.processInfo.environment["THOUGHTJAR_EXPORT_WEBM"].flatMap { Data(base64Encoded: $0) }
     private static let origin = URL(string: "https://export.invalid")!
     private static let id = "00000000-0000-4000-8000-000000000087"

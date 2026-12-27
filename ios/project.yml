@@ -54,6 +54,7 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSMicrophoneUsageDescription: Record your thoughts as private voice memos.
+        NSFaceIDUsageDescription: Unlock playback of your saved recordings on this iPhone.
         UIBackgroundModes: [audio]
         ITSAppUsesNonExemptEncryption: false
         ThoughtjarServerURL: https://thoughtjar.app

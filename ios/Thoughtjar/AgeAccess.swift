@@ -2,6 +2,9 @@ enum AgeAccess: Equatable {
     case allowed
     case needsAdult
     case unavailable
+    case declined
+
+    enum SharingError: Error { case declined }
 
     // Until parental authorization is available, only a confirmed adult
     // bracket can unlock a session where Apple requires age sharing.
@@ -14,6 +17,8 @@ enum AgeAccess: Equatable {
             guard try await requiresRange() else { return .allowed }
             guard let minimum = try await requestLowerBound() else { return .needsAdult }
             return minimum >= 18 ? .allowed : .needsAdult
+        } catch SharingError.declined {
+            return .declined
         } catch {
             return .unavailable
         }

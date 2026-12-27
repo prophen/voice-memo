@@ -990,12 +990,17 @@ struct PlaybackControls: View {
     let id: UUID
     let model: AppModel
     var durationMs: Int = 0
+    var localAction: (() -> Void)? = nil
+    private func play() {
+        if let localAction { localAction() }
+        else { model.play(id) }
+    }
     private var selected: Bool { model.playback.memoID == id }
     private var duration: Double { selected && model.playback.duration > 0 ? model.playback.duration : Double(durationMs) / 1000 }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                Button { model.play(id) } label: {
+                Button(action: play) {
                     ZStack {
                         if selected && model.playback.loading { ProgressView().tint(JarStyle.ink) }
                         else { Image(systemName: selected && model.playback.playing ? "pause.fill" : "play.fill").font(.system(size: 20, weight: .semibold)) }
@@ -1016,7 +1021,7 @@ struct PlaybackControls: View {
             if model.audioBlocked { Text(model.callActive ? "End your Pip call to play audio." : "Playback is available after recording and saving finish.").font(JarStyle.body(13, relativeTo: .caption)) }
             if selected, let error = model.playback.error {
                 Text(error).font(JarStyle.body(13, relativeTo: .caption))
-                Button("Retry audio") { model.playback.stop(clearCache: true); model.play(id) }.disabled(model.audioBlocked)
+                Button("Retry audio") { model.playback.stop(clearCache: true); play() }.disabled(model.audioBlocked)
             }
         }
     }
