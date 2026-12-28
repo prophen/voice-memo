@@ -16,8 +16,9 @@ describe("iPhone recording privacy", () => {
       `if (path === "${route}") return <PrivacyPolicy />`,
     );
     expect(view("recordingPrivacy")).toContain(
-      `Link("Privacy policy", destination: URL(string: "https://thoughtjar.app${route}")!)`,
+      `Link(destination: URL(string: "https://thoughtjar.app${route}")!)`,
     );
+    expect(view("recordingPrivacy")).toContain('accountAction("Privacy policy",');
     for (const name of ["signIn", "accountSheet"]) {
       expect(view(name)).toContain("recordingPrivacy");
     }

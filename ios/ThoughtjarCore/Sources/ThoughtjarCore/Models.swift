@@ -85,8 +85,13 @@ public struct Upload: Codable, Sendable {
 public struct APIError: Error, LocalizedError, Sendable {
     public let status: Int
     public let message: String
+    public let retryAfter: Int?
     public var errorDescription: String? { message }
-    public init(status: Int, message: String) { self.status = status; self.message = message }
+    public init(status: Int, message: String, retryAfter: Int? = nil) {
+        self.status = status
+        self.message = message
+        self.retryAfter = retryAfter
+    }
 }
 public struct LocalRecording: Codable, Identifiable, Equatable, Sendable {
     public enum Phase: String, Codable, Sendable { case recording, pending, uploaded, synced, discarding }

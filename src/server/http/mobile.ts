@@ -82,11 +82,19 @@ async function accountRequest(
     await authAction(action, input);
   } catch (error) {
     if (!(error instanceof TRPCError)) throw error;
-    if (error.code === "TOO_MANY_REQUESTS")
-      return json(
+    if (error.code === "TOO_MANY_REQUESTS") {
+      const response = json(
         { error: "Too many attempts. Please wait before trying again." },
         429,
       );
+      if (
+        error.cause &&
+        "retryAfter" in error.cause &&
+        typeof error.cause.retryAfter === "number"
+      )
+        response.headers.set("Retry-After", String(error.cause.retryAfter));
+      return response;
+    }
     if (
       error.code !== "BAD_REQUEST" &&
       error.code !== "NOT_FOUND" &&

@@ -27,11 +27,21 @@ export async function authAction(
     },
   );
   if (!response.ok) {
-    if (response.status === 429)
+    if (response.status === 429) {
+      const retry = response.headers.get("Retry-After");
+      const seconds =
+        retry && /^\d+$/.test(retry)
+          ? Number(retry)
+          : Math.ceil((Date.parse(retry ?? "") - Date.now()) / 1000);
       throw new TRPCError({
         code: "TOO_MANY_REQUESTS",
         message: "Too many attempts. Please wait before trying again.",
+        cause:
+          Number.isSafeInteger(seconds) && seconds > 0
+            ? { retryAfter: seconds }
+            : undefined,
       });
+    }
     if (action === "forgot-password" || action === "send-verification") {
       if (response.status === 400 || response.status === 404) return {};
     }

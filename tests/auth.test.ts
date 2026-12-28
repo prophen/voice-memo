@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { appRouter } from "../src/server/api/root";
+import { serveMobile } from "../src/server/http/mobile";
 import { authAction } from "../src/server/services/auth";
 const action = vi.fn();
 beforeEach(() => {
@@ -60,6 +61,33 @@ it("does not expose provider errors or distinguish absent accounts on reset requ
     code: "BAD_GATEWAY",
   });
 });
+it.each([
+  ["90", "90"],
+  ["private details", null],
+  [null, null],
+])(
+  "forwards only valid mobile verification retry times (%s)",
+  async (retry, expected) => {
+    action.mockResolvedValue(
+      new Response("private details", {
+        status: 429,
+        headers: retry ? { "Retry-After": retry } : {},
+      }),
+    );
+    const response = await serveMobile(
+      new Request("https://example.invalid/api/mobile/v1/send-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "person@example.com" }),
+      }),
+    );
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe(expected);
+    expect(await response.json()).toEqual({
+      error: "Too many attempts. Please wait before trying again.",
+    });
+  },
+);
 it("rejects malformed provider tokens instead of setting cookies", async () => {
   action.mockResolvedValue({
     ok: true,

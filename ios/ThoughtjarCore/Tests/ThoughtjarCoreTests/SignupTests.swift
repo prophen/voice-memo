@@ -36,6 +36,8 @@ private final class SignupProtocol: URLProtocol, @unchecked Sendable {
             if url.host == "malformed.invalid" { json = #"{"ok":false}"# }
         case "/api/mobile/v1/send-verification":
             precondition(body == ["email": address])
+            if url.host == "send-limited.invalid" { status = 429 }
+            if url.host == "send-failed.invalid" { status = 502 }
         case "/api/mobile/v1/verify-email":
             precondition(body.count == 2)
             switch body["code"] {
@@ -69,7 +71,8 @@ private final class SignupProtocol: URLProtocol, @unchecked Sendable {
         }
         if url.host == "limited.invalid" { status = 429 }
         if status != 200 { json = #"{"error":"private provider details"}"# }
-        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+        let headers = url.host == "send-limited.invalid" ? ["Retry-After": "90"] : nil
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(json.utf8))
         client?.urlProtocolDidFinishLoading(self)
@@ -173,6 +176,19 @@ private final class SignupProtocol: URLProtocol, @unchecked Sendable {
         await recovery.submit(.reset)
         try check(recovery.step == .reset && recovery.pending == nil && recovery.message == retry.message)
         try check(recovery.code == "012345" && recovery.password == password)
+    }
+    for scenario in ["send-limited", "send-failed"] {
+        let signup = SignedOutForm(api: try client(scenario), email: address)
+        signup.password = password
+        await signup.submit(.create)
+        try check(signup.step == .verify && signup.password.isEmpty && signup.pending == nil)
+        let expected = scenario == "send-limited" ? "Try again at " : "Resend code"
+        try check(signup.message?.contains(expected) == true)
+        signup.code = "012345"
+        await signup.submit(.resend)
+        try check(signup.message?.contains(expected) == true && signup.code == "012345")
+        await signup.submit(.verify)
+        try check(signup.step == .verified)
     }
     let resume = SignedOutForm(api: try client("limited"), email: address, entry: .verify)
     resume.code = "012345"
