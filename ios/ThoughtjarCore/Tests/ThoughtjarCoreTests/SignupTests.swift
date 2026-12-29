@@ -28,7 +28,7 @@ private final class SignupProtocol: URLProtocol, @unchecked Sendable {
         var json = #"{"ok":true}"#
         switch url.path {
         case "/api/mobile/v1/signup":
-            precondition(body == credentials)
+            precondition(body == credentials.merging(["cloudAge": "adult"]) { _, value in value })
             if url.host == "offline.invalid" {
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
                 return
@@ -91,6 +91,9 @@ private final class SignupProtocol: URLProtocol, @unchecked Sendable {
     let api = try client("unverified")
     let form = SignedOutForm(api: api, email: "bad")
     form.password = password
+    await form.submit(.create)
+    try check(form.step == .create && form.message?.contains("age range") == true)
+    form.cloudAgeConfirmed = true
     await form.submit(.create)
     try check(form.step == .create && form.message?.contains("email") == true)
     form.email = " Jar+QA@example.com "
@@ -162,6 +165,7 @@ private final class SignupProtocol: URLProtocol, @unchecked Sendable {
 
     for scenario in ["offline", "malformed", "limited"] {
         let retry = SignedOutForm(api: try client(scenario), email: address)
+        retry.cloudAgeConfirmed = true
         retry.password = password
         await retry.submit(.create)
         try check(retry.step == .create && retry.pending == nil && retry.password == password)
@@ -179,6 +183,7 @@ private final class SignupProtocol: URLProtocol, @unchecked Sendable {
     }
     for scenario in ["send-limited", "send-failed"] {
         let signup = SignedOutForm(api: try client(scenario), email: address)
+        signup.cloudAgeConfirmed = true
         signup.password = password
         await signup.submit(.create)
         try check(signup.step == .verify && signup.password.isEmpty && signup.pending == nil)

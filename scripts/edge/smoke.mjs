@@ -34,6 +34,7 @@ db.exec(await readFile("migrations/012_story_avatars.sql", "utf8"));
 db.exec(await readFile("migrations/013_account_deletion.sql", "utf8"));
 db.exec(await readFile("migrations/014_public_moderation.sql", "utf8"));
 db.exec(await readFile("migrations/015_plans.sql", "utf8"));
+db.exec(await readFile("migrations/016_age_access.sql", "utf8"));
 const objects = new Map();
 const storyObjects=new Map();
 const emails = [];
@@ -272,7 +273,7 @@ try {
   assert.equal((await rpc('auth.me')).status, 401);
   const login = await rpc('auth.submit', { action: 'login', email: 'test@example.invalid', password: 'synthetic-password' }, true, false);
   assert.equal(login.status, 200); assert(login.headers.get('set-cookie').includes('HttpOnly')); assert(login.headers.get('set-cookie').includes('Secure')); cookie = login.headers.get('set-cookie').split(';')[0];
-  for (const input of [{ action: 'signup', email: 'test@example.invalid', password: 'synthetic-password' }, { action: 'send-verification', email: 'test@example.invalid' }, { action: 'verify-email', email: 'test@example.invalid', code: '123456' }, { action: 'forgot-password', email: 'test@example.invalid' }, { action: 'reset-password', email: 'test@example.invalid', code: '123456', password: 'synthetic-new-password' }]) assert.equal((await rpc('auth.submit', input, true, false)).status, 200);
+  for (const input of [{ action: 'signup', cloudAge: 'adult', email: 'test@example.invalid', password: 'synthetic-password' }, { action: 'send-verification', email: 'test@example.invalid' }, { action: 'verify-email', email: 'test@example.invalid', code: '123456' }, { action: 'forgot-password', email: 'test@example.invalid' }, { action: 'reset-password', email: 'test@example.invalid', code: '123456', password: 'synthetic-new-password' }]) assert.equal((await rpc('auth.submit', input, true, false)).status, 200);
   assert.equal(authCalls.length, 7);
   const id = randomUUID();
   const presign = await rpc('memos.presignUpload', { memoId: id, contentType: 'audio/wav', size: audioFixture.length, durationMs: 1000 }, true);
@@ -760,10 +761,26 @@ try {
   db.prepare("INSERT INTO memos(id,owner_id,created_at,updated_at,status,audio_key) VALUES ('other','bob','','','ready','other-key')").run();
   assert(plan());
   db.prepare("INSERT INTO memo_actions(id,memo_id,kind,content,created_at) VALUES ('draft',?,'todo','private','')").run(nativeID);
-  db.prepare("UPDATE memos SET share_token='private-link' WHERE id=?").run(nativeID);
+  const priorShare = randomUUID();
+  db.prepare("UPDATE memos SET share_token=? WHERE id=?").run(priorShare, nativeID);
+  // Same packaged worker, synthetic account and both access surfaces. The
+  // restriction is persisted before any later cloud/model/storage call.
+  const ageRestriction = await dispatch('/api/mobile/v1/age-access', {method:'POST', headers:mobileHeaders, body:JSON.stringify({band:'13-15'})});
+  assert.equal(ageRestriction.status, 200);
+  assert.deepEqual(await ageRestriction.json(), {restricted:true});
+  assert.equal((await rpc('auth.me')).data.cloudRestricted, true);
+  assert.equal((await dispatch('/api/mobile/v1/session',{headers:mobileHeaders})).status,200);
+  assert.equal((await rpc('memos.list')).status,403);
+  assert.equal((await dispatch('/api/mobile/v1/memos',{headers:mobileHeaders})).status,403);
+  assert.equal((await dispatch('/api/mobile/v1/plan',{headers:mobileHeaders})).status,403);
+  assert.equal((await dispatch('/api/mobile/v1/speech',{method:'POST',headers:mobileHeaders,body:JSON.stringify({text:'synthetic'})})).status,403);
+  assert.equal((await dispatch('/api/live',{method:'POST',headers:{cookie,origin:base,'x-voice-memo':'1','content-type':'application/json'},body:JSON.stringify({sdp:'v=0 synthetic offer with audio'})})).status,401);
+  assert.equal((await dispatch('/share/'+priorShare)).status,404);
+  assert.equal((await dispatch('/api/mobile/v1/age-access',{method:'POST',headers:mobileHeaders,body:JSON.stringify({band:'adult'})})).status,400);
   assert.equal((await deletion(confirmation)).status, 502);
+  assert.equal(db.prepare("SELECT band FROM account_age_access WHERE owner_id='alice'").get().band,'13-15');
   assert.equal(await receipt('alice'), false);
-  assert.equal(db.prepare("SELECT id FROM memos WHERE owner_id='alice' OR share_token='private-link'").get(), undefined);
+  assert.equal(db.prepare("SELECT id FROM memos WHERE owner_id='alice'").get(), undefined);
   assert.equal(plan(),undefined);
   assert.equal(db.prepare("SELECT id FROM memo_actions WHERE id='draft'").get(), undefined);
   assert.equal(db.prepare("SELECT owner_id FROM daily_digests WHERE owner_id='alice'").get(), undefined);
@@ -775,6 +792,7 @@ try {
   await deletion(confirmation);
   assert.equal(receiptWrites, 2);
   assert.equal(await receipt('alice'), true);
+  assert.equal(db.prepare("SELECT band FROM account_age_access WHERE owner_id='alice'").get(),undefined);
   assert.equal(await receipt('bob'), false);
   assert.equal(await receipt('alice', crypto.randomUUID()), false);
   assert.equal((await dispatch('/api/mobile/v1/session', { headers: mobileHeaders })).status, 401);
@@ -795,5 +813,5 @@ try {
   db.exec('UPDATE account_deletion_receipts SET confirmed_at=0');
   await advance();
   assert.equal(await receipt('alice'), false);
-  console.log('Packaged workerd integration passed: account deletion and storage retry, private avatar creation, reuse and deletion, story planning, reference permissions, generation, replacement, cancellation, export, byte ranges, expiry, revocation, rollback and cleanup, mobile login/upload/transcript/owner-scoped Ask/rewind/speech/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
+  console.log('Packaged workerd integration passed: age-aware web/mobile restrictions, account deletion and storage retry, private avatar creation, reuse and deletion, story planning, reference permissions, generation, replacement, cancellation, export, byte ranges, expiry, revocation, rollback and cleanup, mobile login/upload/transcript/owner-scoped Ask/rewind/speech/audio/discard/logout, static assets/routes, existing session and all auth actions, upload/process/list/search, old/new ranged audio, drafts/reminders/email, revoked sharing, cited Ask, cached digest, direct question upload, speech and deletion. All external providers were synthetic; no real email, account or data was changed.');
 } finally { await mf.dispose(); db.close(); }

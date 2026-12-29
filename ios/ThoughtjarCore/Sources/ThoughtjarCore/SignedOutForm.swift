@@ -19,6 +19,7 @@ struct SignedOutRequest {
     public var email: String
     public var password = ""
     public var code = ""
+    public var cloudAgeConfirmed = false
     public private(set) var pending: Action?
     public private(set) var message: String?
     private let api: APIClient
@@ -41,6 +42,10 @@ struct SignedOutRequest {
 
     public func submit(_ action: Action) async {
         guard pending == nil, !step.finished else { return }
+        if action == .create && !cloudAgeConfirmed {
+            message = "Choose your age range before creating an online account."
+            return
+        }
         guard let address = validatedSignInEmail(email)?.lowercased() else {
             message = "Enter a valid email address, like you@example.com."
             return
@@ -57,6 +62,7 @@ struct SignedOutRequest {
         }
 
         var fields = ["email": address]
+        if action == .create { fields["cloudAge"] = "adult" }
         if action == .verify || action == .reset {
             guard code.wholeMatch(of: /[0-9]{6}/) != nil else {
                 message = "Enter the six-digit code from your email."

@@ -5,6 +5,8 @@ import ThoughtjarCore
 
 @MainActor @Observable final class AppModel {
     let plusStore = PlusStore()
+    var cloudSignupConfirmed = false
+    var declaredLocalMinorBand: MinorAgeBand?
     let playback = MemoPlayback()
     let pip = PipConversation()
     #if LIVE_PIP || (DEBUG && LOCAL_PIP)
@@ -154,6 +156,10 @@ import ThoughtjarCore
             pauseNextUpload = true
             return
         }
+        if ProcessInfo.processInfo.arguments.contains("-uiTestTeenAge") {
+            api = nil; store = nil; recorder = nil
+            return
+        }
         if OfflineAudioExport.listeningFixture {
             let client = OfflineAudioExport.makeClient()
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -272,11 +278,28 @@ import ThoughtjarCore
         try KeychainSession.save(session, server: server)
         playback.stop(clearCache: true)
         api.token = session.token; account = session.user; message = nil
+        if session.user.cloudRestricted == true {
+            api.accessSuspended = true
+            reloadLocal()
+            return
+        }
         busyReason = "Loading memos…"
         reloadLocal()
         do { try await loadLibrary() }
         catch { reportRefreshFailure(error) }
     }
+    #if !LOCAL_UPLOAD && !LOCAL_PIP
+    func loginForAccountControl(email: String, password: String, band: MinorAgeBand?) async throws {
+        guard let api, !busy, !isSyncing else { return }
+        busyReason = "Signing in for account access…"; defer { busyReason = nil }
+        api.accessSuspended = true
+        let session = try await api.loginForAccountControl(email: email, password: password, band: band)
+        try KeychainSession.save(session, server: server)
+        playback.stop(clearCache: true)
+        api.token = session.token; account = session.user; message = nil
+        reloadLocal()
+    }
+    #endif
     private var cleanupKey: String { "deletedAccounts." + server }
 
     private func finishAccountCleanup(store: RecordingStore) throws {

@@ -30,7 +30,16 @@ vi.mock("~/server/harakumo", () => ({
     storage: { deleteObject: mocks.deleteObject },
   }),
 }));
-vi.mock("~/server/db", () => ({ query: mocks.query }));
+// These pre-existing fixtures model accounts without an age restriction. Keep
+// their ordered query assertions; the age-access suite exercises the real policy.
+vi.mock("~/server/db", () => ({
+  query: (sql: string, params?: unknown[]) =>
+    sql === "SELECT band FROM account_age_access WHERE owner_id=?"
+      ? Promise.resolve([])
+      : params === undefined
+        ? (mocks.query(sql) as Promise<unknown[]>)
+        : (mocks.query(sql, params) as Promise<unknown[]>),
+}));
 vi.mock("~/server/services/auth", () => ({ authAction: mocks.auth }));
 vi.mock("~/lib/session", () => ({
   SESSION_COOKIE: "memo_account",
@@ -1064,7 +1073,11 @@ it("keeps public link changes separate from transcript sends", async () => {
 });
 
 it("requires password reauthentication as the same verified account before deletion", async () => {
-  for (const fresh of [null, { ...user, verified: false }, { ...user, id: "bob" }]) {
+  for (const fresh of [
+    null,
+    { ...user, verified: false },
+    { ...user, id: "bob" },
+  ]) {
     mocks.session.mockResolvedValueOnce(user).mockResolvedValueOnce(fresh);
     mocks.auth.mockResolvedValueOnce({ token: "fresh.test.token" });
     const response = await POST(
@@ -1072,7 +1085,10 @@ it("requires password reauthentication as the same verified account before delet
     );
     expect(response.status).toBe(401);
     expect(mocks.query).not.toHaveBeenCalled();
-    expect(mocks.auth).not.toHaveBeenCalledWith("delete-account", expect.anything());
+    expect(mocks.auth).not.toHaveBeenCalledWith(
+      "delete-account",
+      expect.anything(),
+    );
   }
 });
 

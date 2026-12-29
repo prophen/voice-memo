@@ -6,6 +6,7 @@ import { logFailure } from "../diagnostics";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { query } from "../db";
+import { requireCloudAccess } from "./age-access";
 import { readAudio } from "./storage";
 import { enrich, transcribe } from "../openai";
 export type MemoRow = {
@@ -67,6 +68,7 @@ export async function getMemo(id: string, ownerId: string) {
   return memo;
 }
 export async function processMemo(id: string, ownerId: string) {
+  await requireCloudAccess(ownerId);
   const now = new Date().toISOString();
   // Atomic compare-and-set prevents double billing from duplicate confirmations.
   // A stale lease can be reclaimed after an interrupted request or container sleep.
@@ -88,8 +90,15 @@ export async function processMemo(id: string, ownerId: string) {
     if (!transcript) {
       const buffer = await readAudio(memo.audio_key, memo.audio_bytes);
       step = "transcribe";
-      const duration = plansEnabled() ? await audioDuration(buffer) : memo.duration_ms;
-      const release = await reserveMeteredOperation(ownerId, "audio_ms", duration);
+      await requireCloudAccess(ownerId);
+      const duration = plansEnabled()
+        ? await audioDuration(buffer)
+        : memo.duration_ms;
+      const release = await reserveMeteredOperation(
+        ownerId,
+        "audio_ms",
+        duration,
+      );
       transcript = await transcribe(
         buffer,
         memo.audio_key.split("/").pop()!,
@@ -105,6 +114,7 @@ export async function processMemo(id: string, ownerId: string) {
       );
     }
     step = "summarize";
+    await requireCloudAccess(ownerId);
     const metadata = await enrich(transcript);
     await query(
       `UPDATE memos SET status = 'ready', title = ?, summary = ?, tags_json = ?, pull_quote = ?, mood = ?, energy = ?, error = NULL, updated_at = ? WHERE id = ? AND status = 'processing' AND updated_at = ?`,
@@ -131,7 +141,8 @@ export async function processMemo(id: string, ownerId: string) {
 }
 
 export function processingErrorMessage(error: unknown) {
-  if (error instanceof TRPCError && error.code === "TOO_MANY_REQUESTS") return error.message;
+  if (error instanceof TRPCError && error.code === "TOO_MANY_REQUESTS")
+    return error.message;
   if (error instanceof Error && error.message === "No speech was transcribed.")
     return "No speech was detected. Play your recording to check it, then record again with the correct microphone selected.";
   return "Your recording is saved, but processing did not finish. Please retry shortly. You can still play or download the original audio.";

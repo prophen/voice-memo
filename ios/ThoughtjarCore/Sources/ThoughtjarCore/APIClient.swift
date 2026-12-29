@@ -102,7 +102,7 @@ import Foundation
         configuration.timeoutIntervalForRequest = 180
         self.transport = session ?? URLSession(configuration: configuration)
     }
-    private func call<T: Decodable>(_ path: String, query: [URLQueryItem] = [], method: String = "GET", body: Data? = nil) async throws -> T {
+    private func call<T: Decodable>(_ path: String, query: [URLQueryItem] = [], method: String = "GET", body: Data? = nil, accountControl: Bool = false) async throws -> T {
         var url = baseURL.appending(path: "api/mobile/v1/" + path)
         if !query.isEmpty {
             guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw URLError(.badURL) }
@@ -116,7 +116,8 @@ import Foundation
         request.httpMethod = method; request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        let (data, response) = try await session.data(for: request)
+        let client = try accountControl ? transport : session
+        let (data, response) = try await client.data(for: request, delegate: NoRedirect())
         try Self.validate(data, response)
         return try JSONDecoder().decode(T.self, from: data)
     }
@@ -129,13 +130,14 @@ import Foundation
             throw APIError(status: response.statusCode, message: message, retryAfter: retryAfter)
         }
     }
-    private func signedOutPost<T: Decodable>(_ path: String, fields: [String: String]) async throws -> T {
+    private func signedOutPost<T: Decodable>(_ path: String, fields: [String: String], accountControl: Bool = false) async throws -> T {
         var request = URLRequest(url: baseURL.appending(path: "api/mobile/v1/" + path))
         request.httpMethod = "POST"
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(fields)
-        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        let client = try accountControl ? transport : session
+        let (data, response) = try await client.data(for: request, delegate: NoRedirect())
         try Self.validate(data, response)
         return try JSONDecoder().decode(T.self, from: data)
     }
@@ -148,6 +150,25 @@ import Foundation
         let result: Session = try await signedOutPost("login", fields: ["email": email, "password": password])
         guard result.user.verified else { throw Self.unverified }
         return result
+    }
+    // Only existing-account authentication and policy reporting can run while the gate is closed.
+    // There is no restricted signup, upload, AI, content-read or purchase exception.
+    public func loginForAccountControl(email: String, password: String, band: MinorAgeBand?) async throws -> Session {
+        var fields = ["email": email, "password": password]
+        if let band { fields["ageBand"] = band.rawValue }
+        let result: Session = try await signedOutPost("login", fields: fields, accountControl: true)
+        guard result.user.verified else { throw Self.unverified }
+        return result
+    }
+    public func ageRestricted() async throws -> Bool {
+        struct Status: Decodable { let restricted: Bool }
+        let result: Status = try await call("age-access", accountControl: true)
+        return result.restricted
+    }
+    public func reportMinorAgeBand(_ band: MinorAgeBand) async throws {
+        struct Status: Decodable { let restricted: Bool }
+        let result: Status = try await call("age-access", method: "POST", body: JSONEncoder().encode(["band": band.rawValue]), accountControl: true)
+        guard result.restricted else { throw URLError(.badServerResponse) }
     }
     private static let unverified = APIError(status: 403, message: "Verify your email before signing in.")
     public struct Plan: Decodable, Sendable {
@@ -174,7 +195,7 @@ import Foundation
         struct Status: Decodable { let confirmed: Bool }
         let status: Status = try await signedOutPost("deletion-receipt", fields: [
             "owner": owner, "requestId": requestID.uuidString.lowercased()
-        ])
+        ], accountControl: true)
         return status.confirmed
     }
     public func deleteAccount(password: String, requestID: UUID = UUID()) async throws {
@@ -186,7 +207,7 @@ import Foundation
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(["password": password, "requestId": requestID.uuidString.lowercased()])
-        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        let (data, response) = try await transport.data(for: request, delegate: NoRedirect())
         try Self.validate(data, response)
         guard try JSONDecoder().decode(Receipt.self, from: data).ok else {
             throw URLError(.badServerResponse)
@@ -194,7 +215,7 @@ import Foundation
     }
     public func logout() async throws {
         struct OK: Decodable { let ok: Bool }
-        let _: OK = try await call("logout", method: "POST")
+        let _: OK = try await call("logout", method: "POST", accountControl: true)
     }
     public func ask(_ input: PipRequest) async throws -> PipAnswer {
         try requireProcessingPermission()

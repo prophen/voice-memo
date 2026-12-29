@@ -4,6 +4,12 @@ public struct Account: Codable, Equatable, Sendable {
     public let id: String
     public let email: String
     public let verified: Bool
+    public let cloudRestricted: Bool?
+}
+public enum MinorAgeBand: String, Codable, Sendable {
+    case under13 = "under13"
+    case teen13To15 = "13-15"
+    case teen16To17 = "16-17"
 }
 public struct Session: Codable, Sendable {
     public let token: String

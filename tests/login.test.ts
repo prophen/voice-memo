@@ -58,6 +58,7 @@ function type(id: string, value: string) {
 
 it("clears and masks the password when moving from signup to reset, including after reload", () => {
   openForm("/login?mode=signup");
+  click("18 or older");
   click("Show password");
   type("password", "dummy-text");
   expect(document.querySelector("#password")).toMatchObject({ type: "text" });
@@ -109,4 +110,12 @@ it("requires a valid email to request either code, including after switching for
   expect(button("Send a code").disabled).toBe(false);
   click("Reset password");
   expect(button("Send a code").disabled).toBe(false);
+});
+
+it("keeps signup credentials out of the DOM before an age choice and redirects minors to private access", () => {
+  openForm("/login?mode=signup");
+  expect(document.querySelector("#email")).toBeNull();
+  click("13–15");
+  expect(document.querySelector("#email")).toBeNull();
+  expect(document.body.textContent).toContain("private recording on iPhone");
 });

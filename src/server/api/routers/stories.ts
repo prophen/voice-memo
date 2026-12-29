@@ -7,7 +7,11 @@ import {
 } from "~/server/services/story-shares";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { createTRPCRouter, protectedProcedure } from "../trpc";
+import {
+  createTRPCRouter,
+  protectedProcedure,
+  accountProcedure,
+} from "../trpc";
 import {
   creativeDirection,
   captionAppearance,
@@ -84,11 +88,9 @@ export const storiesRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       if (!(await shareVideo(ctx.user.id, input.job, input.days))) conflict();
     }),
-  revoke: protectedProcedure
-    .input(z.uuid())
-    .mutation(async ({ ctx, input }) => {
-      if (!(await revokeVideo(ctx.user.id, input))) conflict();
-    }),
+  revoke: accountProcedure.input(z.uuid()).mutation(async ({ ctx, input }) => {
+    if (!(await revokeVideo(ctx.user.id, input))) conflict();
+  }),
   state: protectedProcedure
     .input(z.object({ memoId: z.uuid(), projectId: z.uuid().optional() }))
     .query(async ({ ctx, input }) => {
@@ -356,18 +358,14 @@ export const storiesRouter = createTRPCRouter({
       )
         conflict();
     }),
-  cancel: protectedProcedure
-    .input(z.uuid())
-    .mutation(async ({ ctx, input }) => {
-      const store = storyVideos(ctx.user.id),
-        task = await store.getJob(input);
-      if (!task || !(await store.cancel(input))) conflict();
-      await stopRender(task);
-    }),
-  remove: protectedProcedure
-    .input(z.uuid())
-    .mutation(async ({ ctx, input }) => {
-      if (!(await storyVideos(ctx.user.id).remove(input))) conflict();
-      await wake();
-    }),
+  cancel: accountProcedure.input(z.uuid()).mutation(async ({ ctx, input }) => {
+    const store = storyVideos(ctx.user.id),
+      task = await store.getJob(input);
+    if (!task || !(await store.cancel(input))) conflict();
+    await stopRender(task);
+  }),
+  remove: accountProcedure.input(z.uuid()).mutation(async ({ ctx, input }) => {
+    if (!(await storyVideos(ctx.user.id).remove(input))) conflict();
+    await wake();
+  }),
 });

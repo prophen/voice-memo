@@ -3,6 +3,7 @@ import ThoughtjarCore
 
 struct SignedOutView: View {
     @Bindable var form: SignedOutForm
+    let minorSelected: (MinorAgeBand) -> Void
     let signIn: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var showPassword = false
@@ -24,6 +25,14 @@ struct SignedOutView: View {
                              ? "Password changed. Sign in with your new password."
                              : "Email verified. Sign in with your password to open your jar.")
                         Button("Continue to sign in", action: signIn)
+                    }
+                } else if form.step == .create && !form.cloudAgeConfirmed {
+                    Section("Age range") {
+                        Text("Choose your age range to see the available recording options.")
+                        Button("Under 13") { minorSelected(.under13) }
+                        Button("13–15") { minorSelected(.teen13To15) }
+                        Button("16–17") { minorSelected(.teen16To17) }
+                        Button("18 or older") { form.cloudAgeConfirmed = true }
                     }
                 } else {
                     Section("Email") {

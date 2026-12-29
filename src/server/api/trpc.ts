@@ -1,6 +1,7 @@
 import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
 import { readSessionCookie, getSession } from "~/lib/session";
+import { requireCloudAccess } from "../services/age-access";
 export const createTRPCContext = async (opts: {
   headers: Headers;
   responseHeaders?: Headers;
@@ -21,7 +22,7 @@ const t = initTRPC.context<typeof createTRPCContext>().create({
 export const createCallerFactory = t.createCallerFactory;
 export const createTRPCRouter = t.router;
 export const publicProcedure = t.procedure;
-export const protectedProcedure = publicProcedure.use(async ({ ctx, next }) => {
+export const accountProcedure = publicProcedure.use(async ({ ctx, next }) => {
   const user = await getSession(readSessionCookie(ctx.headers.get("cookie")));
   if (!user)
     throw new TRPCError({
@@ -35,3 +36,11 @@ export const protectedProcedure = publicProcedure.use(async ({ ctx, next }) => {
     });
   return next({ ctx: { ...ctx, user } });
 });
+
+// Account and privacy rights remain authenticated but do not unlock cloud features.
+export const protectedProcedure = accountProcedure.use(
+  async ({ ctx, next }) => {
+    await requireCloudAccess(ctx.user.id);
+    return next();
+  },
+);

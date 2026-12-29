@@ -1,9 +1,15 @@
 import { TRPCError } from "@trpc/server";
 import { logFailure } from "~/server/diagnostics";
 import { z } from "zod";
-import { readSessionCookie, sessionCookie } from "~/lib/session";
+import { getSession, readSessionCookie, sessionCookie } from "~/lib/session";
 import { authAction } from "~/server/services/auth";
-import { createTRPCRouter, publicProcedure, protectedProcedure } from "../trpc";
+import { createTRPCRouter, publicProcedure, accountProcedure } from "../trpc";
+import {
+  cloudRestricted,
+  minorAgeBand,
+  recordMinorAgeBand,
+} from "~/server/services/age-access";
+import { deleteAccount } from "~/server/services/account-deletion";
 const email = z
   .string()
   .trim()
@@ -15,8 +21,18 @@ export const authRouter = createTRPCRouter({
   submit: publicProcedure
     .input(
       z.discriminatedUnion("action", [
-        z.object({ action: z.literal("login"), email, password }),
-        z.object({ action: z.literal("signup"), email, password }),
+        z.object({
+          action: z.literal("login"),
+          email,
+          password,
+          ageBand: minorAgeBand.optional(),
+        }),
+        z.object({
+          action: z.literal("signup"),
+          email,
+          password,
+          cloudAge: z.literal("adult"),
+        }),
         z.object({ action: z.literal("send-verification"), email }),
         z.object({
           action: z.literal("verify-email"),
@@ -29,11 +45,25 @@ export const authRouter = createTRPCRouter({
           email,
           password,
           code: z.string().regex(/^\d{6}$/),
+          ageBand: minorAgeBand.optional(),
         }),
       ]),
     )
     .mutation(async ({ input, ctx }) => {
-      const result = await authAction(input.action, input);
+      // Eligibility data is for Thoughtjar only; do not send it to the auth provider.
+      const providerInput: Record<string, unknown> = { ...input };
+      delete providerInput.cloudAge;
+      delete providerInput.ageBand;
+      const result = await authAction(input.action, providerInput);
+      if (result.token && "ageBand" in input && input.ageBand) {
+        const user = await getSession(result.token);
+        if (!user)
+          throw new TRPCError({
+            code: "UNAUTHORIZED",
+            message: "Could not verify account access. Sign in again.",
+          });
+        await recordMinorAgeBand(user.id, input.ageBand);
+      }
       if (result.token)
         ctx.responseHeaders?.append("set-cookie", sessionCookie(result.token));
       return { ok: true };
@@ -63,5 +93,17 @@ export const authRouter = createTRPCRouter({
     ctx.responseHeaders?.append("set-cookie", sessionCookie("", true));
     return { ok: true };
   }),
-  me: protectedProcedure.query(({ ctx }) => ctx.user),
+  me: accountProcedure.query(async ({ ctx }) => ({
+    ...ctx.user,
+    ...((await cloudRestricted(ctx.user.id))
+      ? { cloudRestricted: true as const }
+      : {}),
+  })),
+  deleteAccount: accountProcedure
+    .input(z.strictObject({ password }))
+    .mutation(async ({ input, ctx }) => {
+      const receipt = await deleteAccount(ctx.user, input.password);
+      ctx.responseHeaders?.append("set-cookie", sessionCookie("", true));
+      return receipt;
+    }),
 });

@@ -36,7 +36,7 @@ export async function sharedMemo(token: string) {
     transcript: string;
     pull_quote: string | null;
   }>(
-    "SELECT title, summary, transcript, pull_quote FROM memos WHERE share_token = ? AND status = 'ready'",
+    "SELECT title, summary, transcript, pull_quote FROM memos WHERE share_token = ? AND status = 'ready' AND NOT EXISTS (SELECT 1 FROM account_age_access a WHERE a.owner_id=memos.owner_id)",
     [token],
   );
   return memo && !objectionable(memo) ? memo : null;
@@ -47,7 +47,7 @@ export async function reportMemo(token: string, reason: string) {
   // crashed request, without exposing whether someone else reported it.
   const [report] = await query<{ id: string }>(
     `INSERT INTO memo_reports(id,memo_id,link,reason)
-     SELECT ?,id,share_token,? FROM memos WHERE share_token=? AND status='ready'
+     SELECT ?,id,share_token,? FROM memos WHERE share_token=? AND status='ready' AND NOT EXISTS (SELECT 1 FROM account_age_access a WHERE a.owner_id=memos.owner_id)
      ON CONFLICT(memo_id,link,reason) DO UPDATE SET reported_at=unixepoch()
        WHERE notified=0 AND reported_at < unixepoch()-300
      RETURNING id`,

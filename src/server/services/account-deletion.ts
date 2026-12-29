@@ -50,6 +50,20 @@ export async function deleteAccount(
         "Your online memos were removed. Account closure could not be confirmed. Retry Delete Account.",
     });
   }
+  // A failed provider closure retains the restriction. Erase it only after
+  // the identity is gone; retry transient failures without restoring access.
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      await query("DELETE FROM account_age_access WHERE owner_id=?", [user.id]);
+      break;
+    } catch {
+      if (attempt === 3)
+        console.error(
+          "Could not remove the account age restriction after closure.",
+        );
+      else await new Promise((resolve) => setTimeout(resolve, attempt * 250));
+    }
+  }
   // A purge alone does not prove the identity was closed. Only issue
   // a receipt after the provider has explicitly confirmed deletion.
   if (requestId) {

@@ -32,7 +32,13 @@ import {
   type MemoRow,
 } from "~/server/services/memos";
 
-import { createTRPCRouter, protectedProcedure, publicProcedure } from "../trpc";
+import {
+  createTRPCRouter,
+  protectedProcedure,
+  publicProcedure,
+  accountProcedure,
+} from "../trpc";
+import { requireCloudAccess } from "~/server/services/age-access";
 import {
   objectionable,
   reportMemo,
@@ -142,7 +148,7 @@ export const memosRouter = createTRPCRouter({
     .query(({ input, ctx }) =>
       dailyDigest(ctx.user.id, input.start, input.end, input.timezone),
     ),
-  deleteDraft: protectedProcedure
+  deleteDraft: accountProcedure
     .input(idInput.extend({ draftId: z.string().uuid() }))
     .mutation(async ({ input, ctx }) => {
       await getMemo(input.id, ctx.user.id);
@@ -182,9 +188,10 @@ export const memosRouter = createTRPCRouter({
         ),
       };
     }),
-  share: protectedProcedure
+  share: accountProcedure
     .input(idInput.extend({ enabled: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
+      if (input.enabled) await requireCloudAccess(ctx.user.id);
       const memo = await getMemo(input.id, ctx.user.id);
       if (input.enabled && memo.status !== "ready")
         throw new TRPCError({
@@ -199,7 +206,7 @@ export const memosRouter = createTRPCRouter({
         });
       const [row] = await query<{ share_token: string | null }>(
         `UPDATE memos SET share_token = CASE WHEN ? = 1 THEN COALESCE(share_token, ?) ELSE NULL END
-         WHERE id = ? AND owner_id = ? AND (? = 0 OR (status = 'ready' AND updated_at = ?))
+         WHERE id = ? AND owner_id = ? AND (? = 0 OR (status = 'ready' AND updated_at = ? AND NOT EXISTS (SELECT 1 FROM account_age_access a WHERE a.owner_id=memos.owner_id)))
          RETURNING share_token`,
         [
           input.enabled ? 1 : 0,
@@ -218,7 +225,7 @@ export const memosRouter = createTRPCRouter({
         });
       return { token: row.share_token };
     }),
-  delete: protectedProcedure.input(idInput).mutation(async ({ input, ctx }) => {
+  delete: accountProcedure.input(idInput).mutation(async ({ input, ctx }) => {
     // The delete trigger ignores existing markers. A discard that lost to
     // processing can leave one without the key needed for a cleanup retry.
     await query(
@@ -345,7 +352,7 @@ export const memosRouter = createTRPCRouter({
       );
       return { memoId: id, url: signed.url, expiresAt: signed.expiresAt };
     }),
-  discardUpload: protectedProcedure
+  discardUpload: accountProcedure
     .input(idInput)
     .mutation(async ({ input, ctx }) => {
       // Retain a cancellation marker: an overlapping retry cannot recreate this
