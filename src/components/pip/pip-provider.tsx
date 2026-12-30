@@ -105,6 +105,8 @@ export function PipBoundary({ children }: { children: React.ReactNode }) {
   return useContext(Ctx) ? children : <PipProvider>{children}</PipProvider>;
 }
 
+export const AGE_ACCESS_RESTRICTED_EVENT = "thoughtjar:age-access-restricted";
+
 export function PipProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpenState] = useState(false);
   const [minimized, setMinimized] = useState(false);
@@ -178,7 +180,11 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
   const addTurn = useCallback((question: string, answer: Answer) => {
     history.current = [
       ...history.current,
-      { question, answer: answer.answer, sourceIds: answer.sources.map((source) => source.id) },
+      {
+        question,
+        answer: answer.answer,
+        sourceIds: answer.sources.map((source) => source.id),
+      },
     ].slice(-6);
     setMessages((list) =>
       [
@@ -335,10 +341,23 @@ export function PipProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const reset = () => {
       newConversation();
-      setCall({ ...idleCall, status: "Memo library changed. Start a new conversation to continue." });
+      setCall({
+        ...idleCall,
+        status: "Memo library changed. Start a new conversation to continue.",
+      });
+    };
+    const restricted = () => {
+      newConversation();
+      setOpenState(false);
+      setMinimized(false);
+      setCall(idleCall);
     };
     window.addEventListener(MEMO_DELETING_EVENT, reset);
-    return () => window.removeEventListener(MEMO_DELETING_EVENT, reset);
+    window.addEventListener(AGE_ACCESS_RESTRICTED_EVENT, restricted);
+    return () => {
+      window.removeEventListener(MEMO_DELETING_EVENT, reset);
+      window.removeEventListener(AGE_ACCESS_RESTRICTED_EVENT, restricted);
+    };
   }, [newConversation]);
 
   // End a live call when the page is hidden, as before, and on unmount.

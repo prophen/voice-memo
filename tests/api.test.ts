@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("~/server/services/model-usage", () => ({ reserveModelOperation: vi.fn() }));
+vi.mock("~/server/services/model-usage", () => ({
+  reserveModelOperation: vi.fn(),
+}));
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   mail: vi.fn(),
@@ -11,7 +13,16 @@ const mocks = vi.hoisted(() => ({
   readAudio: vi.fn(),
   transform: vi.fn(),
 }));
-vi.mock("~/server/db", () => ({ query: mocks.query }));
+// These pre-existing fixtures model accounts without an age restriction. Keep
+// their ordered query assertions; the age-access suite exercises the real policy.
+vi.mock("~/server/db", () => ({
+  query: (sql: string, params?: unknown[]) =>
+    sql === "SELECT band FROM account_age_access WHERE owner_id=?"
+      ? Promise.resolve([])
+      : params === undefined
+        ? (mocks.query(sql) as Promise<unknown[]>)
+        : (mocks.query(sql, params) as Promise<unknown[]>),
+}));
 vi.mock("~/server/harakumo", () => ({
   getHarakumo: () => ({
     storage: { presign: mocks.presign, deleteObject: mocks.deleteObject },
@@ -374,7 +385,9 @@ describe("memo tools and privacy", () => {
     expect(mocks.deleteObject).toHaveBeenCalledWith(7, row.audio_key);
   });
   it("reports storage deletion failures instead of claiming success", async () => {
-    mocks.query.mockResolvedValueOnce([]).mockResolvedValueOnce([{ audio_key: row.audio_key }]);
+    mocks.query
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ audio_key: row.audio_key }]);
     mocks.deleteObject.mockRejectedValue(new Error("storage unavailable"));
     await expect((await caller()).memos.delete({ id })).rejects.toMatchObject({
       code: "BAD_GATEWAY",
@@ -426,7 +439,9 @@ describe("memo tools and privacy", () => {
   });
   it("filters the log to a week from the jar shelf", async () => {
     mocks.query.mockResolvedValue([]);
-    await (await caller()).memos.list({
+    await (
+      await caller()
+    ).memos.list({
       offset: 0,
       range: {
         from: "2026-11-23T05:00:00.000Z",
@@ -435,13 +450,7 @@ describe("memo tools and privacy", () => {
     });
     expect(mocks.query).toHaveBeenCalledWith(
       expect.stringContaining("AND created_at >= ? AND created_at < ?"),
-      [
-        "alice",
-        "2026-11-23T05:00:00.000Z",
-        "2026-11-30T05:00:00.000Z",
-        51,
-        0,
-      ],
+      ["alice", "2026-11-23T05:00:00.000Z", "2026-11-30T05:00:00.000Z", 51, 0],
     );
   });
   it("lists the owner's memo timeline with unfinished uploads marked", async () => {

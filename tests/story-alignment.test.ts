@@ -43,6 +43,10 @@ beforeEach(() => {
       db.exec("ALTER TABLE memos ADD COLUMN owner_id TEXT");
     db.exec(readFileSync("migrations/" + file + ".sql", "utf8"));
   }
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS account_deletions(owner_id TEXT PRIMARY KEY, requested_at INTEGER NOT NULL DEFAULT (unixepoch()))",
+  );
+  db.exec(readFileSync("migrations/016_age_access.sql", "utf8"));
   db.exec(`INSERT INTO memos(id,owner_id,status,created_at,updated_at,transcript,audio_key,audio_content_type,audio_bytes,duration_ms)
  VALUES('memo','alice','ready','v1','v1','Olá, 世界','original','audio/mp4',2,5000)`);
   vi.mocked(readAudio).mockResolvedValue(new Uint8Array([1, 2]));

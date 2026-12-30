@@ -1,7 +1,5 @@
 import XCTest
-#if DEBUG && targetEnvironment(simulator) && !LOCAL_PIP
 import ThoughtjarCore
-#endif
 @testable import Thoughtjar
 
 final class AgeAccessTests: XCTestCase {
@@ -66,14 +64,16 @@ final class AgeAccessTests: XCTestCase {
             XCTFail("Unexpected age request")
             return nil
         }
-        XCTAssertEqual(result, .allowed)
+        XCTAssertEqual(result, .notRequired)
     }
 
     @MainActor
     func testRequiredAgeBrackets() async {
-        for minimum in [nil, 13, 16, 17, 18, 21] as [Int?] {
+        let cases: [(Int?, AgeAccess)] = [(nil, .under13), (13, .teen13To15), (16, .teen16To17), (17, .teen16To17), (18, .adult), (21, .adult)]
+        for (minimum, expected) in cases {
             let result = await AgeAccess.evaluate { true } requestLowerBound: { minimum }
-            XCTAssertEqual(result, (minimum ?? 0) >= 18 ? .allowed : .needsAdult)
+            XCTAssertEqual(result, expected)
+            XCTAssertEqual(result.cloudEligible, expected == .adult)
         }
     }
 

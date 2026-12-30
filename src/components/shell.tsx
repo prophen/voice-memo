@@ -1,12 +1,14 @@
 "use client";
+import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "~/trpc/react";
 import { LogOut, Settings } from "lucide-react";
 import { Link } from "./navigation";
 import { ThemeToggle } from "./theme-toggle";
 import { Brand } from "./brand";
-import { PipBoundary } from "./pip/pip-provider";
+import { AGE_ACCESS_RESTRICTED_EVENT, PipBoundary } from "./pip/pip-provider";
 import { PipButton, PipSheet } from "./pip/pip-sheet";
+import { AgeRestrictedAccount } from "./age-restricted-account";
 export function Shell({
   children,
   edge = false,
@@ -23,6 +25,28 @@ export function Shell({
       window.location.replace("/login");
     },
   });
+  const me = api.auth.me.useQuery(undefined, { retry: false, staleTime: 0 });
+  const restricted = me.data?.cloudRestricted === true;
+  useEffect(() => {
+    if (!restricted) return;
+    window.dispatchEvent(new Event(AGE_ACCESS_RESTRICTED_EVENT));
+    queryClient.removeQueries({ queryKey: [["memos"]] });
+    queryClient.removeQueries({ queryKey: [["stories"]] });
+  }, [restricted, queryClient]);
+  if (restricted) return <AgeRestrictedAccount />;
+  if (!me.data)
+    return (
+      <main id="main" className="wrap page">
+        <p role="status">
+          {me.error
+            ? "Could not verify account access. Please try again."
+            : "Checking account access…"}
+        </p>
+        <button className="btn" onClick={() => void me.refetch()}>
+          Try again
+        </button>
+      </main>
+    );
   return (
     <PipBoundary>
       <a className="skip-link" href="#main">
@@ -67,7 +91,8 @@ export function Shell({
       <footer className="footer">
         <div className="wrap">
           Thoughtjar. Private to your account. Recordings up to 15 minutes.{" "}
-          <Link href="/privacy">Privacy policy</Link>{" · "}
+          <Link href="/privacy">Privacy policy</Link>
+          {" · "}
           <Link href="/support">Support</Link>
         </div>
       </footer>

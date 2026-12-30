@@ -30,6 +30,7 @@ async function migrate() {
     [13, "013_account_deletion"],
     [14, "014_public_moderation"],
     [15, "015_plans"],
+    [16, "016_age_access"],
   ] as const) {
     const applied = await hk.databases.query(
       id,

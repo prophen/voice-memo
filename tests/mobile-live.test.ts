@@ -10,7 +10,16 @@ vi.mock("~/server/openai", () => ({
     live: { create: mocks.live },
   }),
 }));
-vi.mock("~/server/db", () => ({ query: mocks.query }));
+// These pre-existing fixtures model accounts without an age restriction. Keep
+// their ordered query assertions; the age-access suite exercises the real policy.
+vi.mock("~/server/db", () => ({
+  query: (sql: string, params?: unknown[]) =>
+    sql === "SELECT band FROM account_age_access WHERE owner_id=?"
+      ? Promise.resolve([])
+      : params === undefined
+        ? (mocks.query(sql) as Promise<unknown[]>)
+        : (mocks.query(sql, params) as Promise<unknown[]>),
+}));
 vi.mock("~/server/services/auth", () => ({ authAction: vi.fn() }));
 vi.mock("~/lib/session", () => ({
   SESSION_COOKIE: "memo_account",

@@ -1,7 +1,7 @@
 import "server-only";
 import { query } from "../db";
 
-const eligible = `j.state='succeeded' AND j.phase='render' AND json_extract(j.render_json,'$.id')=j.id AND p.stale=0 AND p.owner_id=j.owner_id`;
+const eligible = `j.state='succeeded' AND j.phase='render' AND json_extract(j.render_json,'$.id')=j.id AND p.stale=0 AND p.owner_id=j.owner_id AND NOT EXISTS (SELECT 1 FROM account_age_access a WHERE a.owner_id=j.owner_id)`;
 export async function shareVideo(
   owner: string,
   job: string,

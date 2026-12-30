@@ -823,6 +823,7 @@ private func debugUploadDiagnosticsChecks() throws {
             return
         }
         if CommandLine.arguments.dropFirst().isEmpty { try await importChecks() }
+        try await ageAccessChecks()
         try await memoLibraryChecks()
         print("Passed memo filters, pagination, local dates and account reset checks.")
         if CommandLine.arguments.dropFirst() == ["--library"] { return }

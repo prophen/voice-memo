@@ -46,9 +46,9 @@ import ThoughtjarCore
     @ViewBuilder private var content: some View {
         #if !LOCAL_UPLOAD && !LOCAL_PIP
         if #available(iOS 26.2, *) {
-            AgeAccessView(model: model) { mainContent }
+            AppleAgeAccessView(model: model) { mainContent }
         } else {
-            mainContent
+            AgeAccessView(model: model, check: { .unsupported }) { mainContent }
         }
         #else
         mainContent
@@ -156,6 +156,9 @@ struct ContentView: View {
     @State private var showingSignInError = false
     @State private var signedOutForm: SignedOutForm?
     @State private var showAccount = false
+    #if !LOCAL_UPLOAD && !LOCAL_PIP
+    @State private var showDeviceOnly = false
+    #endif
     @State private var deletionPassword = ""
     @State private var confirmDeletion = false
     @State private var showSample = false
@@ -244,9 +247,16 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showAccount, onDismiss: { deletionPassword = "" }) { accountSheet }
+            #if !LOCAL_UPLOAD && !LOCAL_PIP
+            .sheet(isPresented: $showDeviceOnly) { DeviceOnlyUnlockView(model: model) }
+            #endif
             .sheet(isPresented: $showSample) { SampleMemoView(playback: model.playback, callActive: model.callActive) }
             .sheet(item: $signedOutForm) { form in
-                SignedOutView(form: form) {
+                SignedOutView(form: form, minorSelected: { band in
+                    model.declaredLocalMinorBand = band
+                    model.api?.accessSuspended = true
+                    signedOutForm = nil
+                }) {
                     email = form.email
                     password = ""
                     signedOutForm = nil
@@ -284,10 +294,20 @@ struct ContentView: View {
     }
 
     @ViewBuilder private var home: some View {
-        if model.account == nil { signIn } else {
+        if model.account == nil {
+            signIn
+            #if !LOCAL_UPLOAD && !LOCAL_PIP
+            Button("Private recordings on this iPhone") { showDeviceOnly = true }
+                .buttonStyle(JarActionStyle(primary: false))
+            #endif
+        } else {
             if model.processingChoice == nil { processingPermission.jarCard() }
             if model.processingAllowed { AskPipButton(model: model) }
             recorderSection
+            #if !LOCAL_UPLOAD && !LOCAL_PIP
+            Button("Private recordings on this iPhone") { showDeviceOnly = true }
+                .buttonStyle(JarActionStyle(primary: false)).disabled(model.busy || model.callActive || model.recorder?.isRecording == true)
+            #endif
             #if DEBUG
             debugControls
             #endif
@@ -347,7 +367,9 @@ struct ContentView: View {
         showPassword = false
         dismissSignInKeyboard()
         password = ""
-        signedOutForm = SignedOutForm(api: api, email: email, entry: entry)
+        let form = SignedOutForm(api: api, email: email, entry: entry)
+        form.cloudAgeConfirmed = model.cloudSignupConfirmed
+        signedOutForm = form
     }
 
     private var sampleButton: some View {

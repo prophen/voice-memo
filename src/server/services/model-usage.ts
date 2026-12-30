@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { query } from "../db";
+import { requireCloudAccess } from "./age-access";
 
 import { runtimeEnv } from "../runtime";
 
@@ -9,6 +10,7 @@ export function unlimitedImages(ownerId: string) {
 }
 
 export async function reserveModelOperation(ownerId: string, kind?: "image") {
+  await requireCloudAccess(ownerId);
   // Story request tables still record every image attempt.
   if (kind === "image" && unlimitedImages(ownerId)) return;
   const rows = await query(

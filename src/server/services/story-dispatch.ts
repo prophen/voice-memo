@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { job } from "~/lib/story-video";
 import { projectTimeline } from "../../../renderer/template.mjs";
 import { query } from "../db";
+import { requireCloudAccess } from "./age-access";
 import { runtimeEnv } from "../runtime";
 import { mediaRequest } from "./story-media";
 import { renderPollMs, storyVideos } from "./story-videos";
@@ -248,6 +249,7 @@ export async function advanceStory(renderId?: string) {
         error: "timeout",
       });
     }
+    await requireCloudAccess(row.owner_id);
     await perform(row.owner_id, task);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

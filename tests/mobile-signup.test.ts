@@ -7,6 +7,7 @@ const fake = vi.hoisted(() => ({
   session: vi.fn(),
   fetch: vi.fn(),
 }));
+vi.mock("~/server/db", () => ({ query: async () => [] }));
 vi.mock("~/server/services/auth", () => ({ authAction: fake.auth }));
 vi.mock("~/lib/session", () => ({ getSession: fake.session }));
 
@@ -35,7 +36,14 @@ function submit(
         "content-type": "application/json; charset=utf-8",
         ...headers,
       },
-      body: typeof input === "string" ? input : JSON.stringify(input),
+      body:
+        typeof input === "string"
+          ? input
+          : JSON.stringify(
+              action === "signup" && input && typeof input === "object"
+                ? { ...input, cloudAge: "adult" }
+                : input,
+            ),
     }),
   );
 }

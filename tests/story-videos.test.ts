@@ -96,6 +96,10 @@ beforeEach(() => {
   db.exec(migration("010_story_shares"));
   db.exec(migration("011_story_batches"));
   db.exec(migration("012_story_avatars"));
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS account_deletions(owner_id TEXT PRIMARY KEY, requested_at INTEGER NOT NULL DEFAULT (unixepoch()))",
+  );
+  db.exec(readFileSync("migrations/016_age_access.sql", "utf8"));
 });
 afterEach(() => {
   db.close();

@@ -30,6 +30,33 @@ final class SignInTypingTests: XCTestCase {
         XCTAssertTrue(listen.waitForExistence(timeout: 5))
     }
 
+    @MainActor
+    func testTeenPrivateLibraryWithoutCloudAccount() throws {
+        guard #available(iOS 26.2, *) else { throw XCTSkip("Requires age checks") }
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestTeenAge", "-uiTestResetPrivateLibrary"]
+        app.launch()
+        let privateAccess = app.buttons["Use private recordings on this iPhone"]
+        XCTAssertTrue(privateAccess.waitForExistence(timeout: 10))
+        privateAccess.tap()
+        XCTAssertTrue(app.buttons["Record a thought"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Play audio"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Sign in"].exists)
+        XCTAssertFalse(app.buttons["Sync saved recordings"].exists)
+        app.terminate()
+        app.launchArguments = ["-uiTestTeenAge"]
+        app.launch()
+        XCTAssertTrue(privateAccess.waitForExistence(timeout: 10))
+        privateAccess.tap()
+        XCTAssertTrue(app.buttons["Play audio"].waitForExistence(timeout: 10))
+        app.buttons["Play audio"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(privateAccess.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Pause"].exists)
+    }
+
     // Read the synthetic text on screen without exposing passwords to VoiceOver.
     @MainActor
     private func assertVisible(_ expected: String, in app: XCUIApplication) throws {

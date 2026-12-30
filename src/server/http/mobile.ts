@@ -12,6 +12,12 @@ import { boundedBody } from "~/server/route-auth";
 import { speechInput, speechResponse } from "./voice";
 import { serveAudio } from "./audio";
 import { createLiveSession, liveBodyLimit, liveInput } from "./live";
+import {
+  cloudRestricted,
+  minorAgeBand,
+  recordMinorAgeBand,
+  requireCloudAccess,
+} from "../services/age-access";
 
 const login = z.object({
   email: z
@@ -25,7 +31,10 @@ const login = z.object({
 const emailOnly = login.pick({ email: true }).strict();
 const code = z.string().regex(/^\d{6}$/);
 const accountRoutes = {
-  "/signup": { action: "signup", schema: login.strict() },
+  "/signup": {
+    action: "signup",
+    schema: login.extend({ cloudAge: z.literal("adult") }).strict(),
+  },
   "/send-verification": { action: "send-verification", schema: emailOnly },
   "/verify-email": {
     action: "verify-email",
@@ -76,7 +85,8 @@ async function accountRequest(
   request: Request,
 ) {
   const { action, schema } = accountRoutes[path];
-  const input = schema.parse(await body(request));
+  const input: Record<string, unknown> = schema.parse(await body(request));
+  delete input.cloudAge;
   try {
     // Only login can issue a native session, even if the provider returns a token.
     await authAction(action, input);
@@ -141,20 +151,35 @@ export async function serveMobile(request: Request) {
       return await accountRequest(path, request);
     }
     if (path === "/login" && request.method === "POST") {
-      const input = login.parse(await body(request));
+      const { ageBand, ...input } = login
+        .extend({ ageBand: minorAgeBand.optional() })
+        .strict()
+        .parse(await body(request));
       const { token } = await authAction("login", input);
       const user = token ? await getSession(token) : null;
       if (!user) return json({ error: "Please sign in again." }, 401);
       if (!user.verified)
         return json({ error: "Verify your email before signing in." }, 403);
-      return json({ token, user });
+      if (ageBand) await recordMinorAgeBand(user.id, ageBand);
+      return json({
+        token,
+        user: {
+          ...user,
+          ...((await cloudRestricted(user.id))
+            ? { cloudRestricted: true }
+            : {}),
+        },
+      });
     }
     if (path === "/deletion-receipt") {
       if (request.method !== "POST") return json({ error: "Use POST." }, 405);
       if (searchParams.size)
         return json({ error: "Use the JSON body only." }, 400);
       const { owner, requestId } = z
-        .strictObject({ owner: z.string().min(1).max(512), requestId: z.uuidv4() })
+        .strictObject({
+          owner: z.string().min(1).max(512),
+          requestId: z.uuidv4(),
+        })
         .parse(await body(request));
       return json({ confirmed: await deletionConfirmed(owner, requestId) });
     }
@@ -168,11 +193,27 @@ export async function serveMobile(request: Request) {
     const caller = createCaller({ headers });
     if (path === "/session" && request.method === "GET")
       return json(await caller.auth.me());
+    if (path === "/age-access") {
+      const user = await caller.auth.me();
+      if (request.method === "POST") {
+        const { band } = z
+          .strictObject({ band: minorAgeBand })
+          .parse(await body(request));
+        await recordMinorAgeBand(user.id, band);
+        return json({ restricted: true });
+      }
+      if (request.method === "GET")
+        return json({ restricted: user.cloudRestricted === true });
+      return json({ error: "Use GET or POST." }, 405);
+    }
     if (path === "/plan" && plansEnabled()) {
       const user = await caller.auth.me();
+      await requireCloudAccess(user.id);
       if (request.method === "GET") return json(await accountPlan(user.id));
       if (request.method === "POST")
-        return json(await syncPurchase(user.id, purchaseInput.parse(await body(request))));
+        return json(
+          await syncPurchase(user.id, purchaseInput.parse(await body(request))),
+        );
       return json({ error: "Use GET or POST." }, 405);
     }
     if (path === "/delete-account") {
@@ -191,7 +232,10 @@ export async function serveMobile(request: Request) {
       return json(await caller.auth.logout());
     if (path === "/live" && request.method === "POST") {
       const user = await caller.auth.me();
-      const input = liveInput.strict().parse(await body(request, liveBodyLimit));
+      await requireCloudAccess(user.id);
+      const input = liveInput
+        .strict()
+        .parse(await body(request, liveBodyLimit));
       return json(await createLiveSession(user.id, input, request.signal), 201);
     }
     if (path === "/memos" && request.method === "GET") {
@@ -223,6 +267,7 @@ export async function serveMobile(request: Request) {
     }
     if (path === "/speech" && request.method === "POST") {
       const user = await caller.auth.me();
+      await requireCloudAccess(user.id);
       const input = speechInput.strict().parse(await body(request, 20000));
       return await speechResponse(user.id, input);
     }

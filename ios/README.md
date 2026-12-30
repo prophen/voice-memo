@@ -2,13 +2,11 @@
 
 An initial SwiftUI client, targeting iOS 17+, with native AAC recording and a shared Swift package suitable for a later Watch client. This is a development foundation, not an App Store release. The iPhone target passed an unsigned iOS Simulator build and a signed physical-device build with Xcode 27.2 on December 8, 2026. The signed app was installed and launched successfully on an iPhone 12 Pro Max using devicectl. After the mobile API deployment, the user confirmed sign-in, recording, sync, and transcript viewing on that iPhone, followed by successful short and extended lock-screen recording checks. These are user-reported physical-device results; no simulator runtime was installed at build verification time.
 
-## Local listening during an Apple age check outage
+## Age-aware access and private recordings
 
-On iOS 26.2 and later, **Listen on this iPhone** appears when the age service is unavailable and Keychain still holds the matching verified session. Face ID, Touch ID or the device passcode unlocks playback. Only readable audio for that account and server appears. Sign-in, sync, uploads and AI stay paused. **Lock** and backgrounding stop playback and require a fresh unlock. Signing out removes the saved session.
+The 1.0.1 review candidate separates the Apple age signal from Thoughtjar’s feature policy. See [age-assurance release checklist](../docs/AGE-ASSURANCE.md). Eligible teens can record, play and delete audio in an independent, device-only library without signing in. This library is not an upload queue, and aging into full access does not move its recordings to a cloud account. Users with a matching verified saved Keychain session can also unlock playback of their existing account’s local files. Face ID, Touch ID or the device passcode is required; backgrounding or lock stops playback and requires a fresh unlock. Account controls remain available for sign-out and password-confirmed deletion. The review candidate does not enable AI for known minors.
 
-A confirmed restriction or a declined age request blocks local listening across launches until a successful eligibility check. The app stores a restriction flag on the device, without saving an age range.
-
-For release testing, use a provisioned iPhone with saved audio. Check failed and cancelled device authentication, a successful unlock, backgrounding during playback and during authentication, and a retry after connectivity returns. Verify that a second account’s audio stays hidden and that missing files cause no downloads. Confirm that signing out removes the listening option. Simulator tests use synthetic audio and simulated authentication.
+Older iOS releases lacking the age framework use the conservative local-only fallback in this candidate. This is a product choice requiring owner review, not an assertion that California law requires blocking those clients. The synthetic Swift and UI fixtures do not establish Apple sandbox or physical-device behavior.
 
 ## Open and run
 
