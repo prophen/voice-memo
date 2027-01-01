@@ -154,6 +154,23 @@ import ThoughtjarCore
             pauseNextUpload = true
             return
         }
+        if OfflineAudioExport.listeningFixture {
+            let client = OfflineAudioExport.makeClient()
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let fixture = try! RecordingStore(root: folder)
+            api = client
+            store = fixture
+            recorder = nil
+            account = OfflineAudioExport.account
+            let sample = Bundle.main.url(forResource: "sample-memo", withExtension: "m4a")!
+            for owner in [OfflineAudioExport.account.id, "other"] {
+                var item = LocalRecording(ownerID: owner, server: client.baseURL.absoluteString)
+                item.phase = .pending
+                try! FileManager.default.copyItem(at: sample, to: fixture.audioURL(item))
+                try! fixture.save(item)
+            }
+            return
+        }
         if OfflineAudioExport.enabled {
             api = OfflineAudioExport.makeClient()
             store = nil; recorder = nil
@@ -496,6 +513,19 @@ import ThoughtjarCore
     }
     private var busyOrRecording: Bool { busy || recorder?.isRecording == true || recorder?.isFinalizing == true }
     var audioBlocked: Bool { callActive || busyOrRecording }
+    #if !LOCAL_UPLOAD && !LOCAL_PIP
+    var hasSavedListeningSession: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if OfflineAudioExport.listeningFixture, server == "https://export.invalid" {
+            return account == OfflineAudioExport.account && api?.accessSuspended == true
+        }
+        #endif
+        guard let api, api.accessSuspended, let account, account.verified,
+              let saved = try? KeychainSession.load(server: server) else { return false }
+        return saved.user.verified && saved.user.id == account.id &&
+            !saved.token.isEmpty && saved.token == api.token
+    }
+    #endif
     var browseBlocked: Bool { isSyncing || busyOrRecording }
     func playbackURL(for item: LocalRecording) -> URL? {
         guard let account else { return nil }
@@ -679,6 +709,9 @@ import ThoughtjarCore
     func toggleSample() {
         togglePlayback(.sample, local: nil, text: nil, api: nil, owner: nil) { _ in }
     }
+    func toggleLocal(_ id: UUID, file: URL) {
+        togglePlayback(.memo(id), local: file, text: nil, api: nil, owner: nil) { _ in }
+    }
     private func togglePlayback(_ selection: Item, local: URL?, text: String?, api: APIClient?, owner: String?, onFailure: @escaping (Error) -> Void) {
         guard !load.blocked, !MicrophoneCoordinator.shared.pipCallActive else { return }
         if item == selection, let player {
@@ -705,19 +738,19 @@ import ThoughtjarCore
                 try Task.checkCancellation()
                 audio = try AVAudioPlayer(data: data)
             case .memo(let id):
-                guard let api, let owner else { throw PlaybackFailure.preparation }
                 let saved = local.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
                 if let local = saved, !["webm", "ogg"].contains(local.pathExtension) {
                     audio = try AVAudioPlayer(contentsOf: local)
                     break
                 }
-                let key = "\(api.baseURL.absoluteString)|\(owner)|\(id)|\(api.token ?? "")"
+                let key = api.map { "\($0.baseURL.absoluteString)|\(owner ?? "")|\(id)|\($0.token ?? "")" }
                 let data: Data
-                if cacheKey == key, let cached { data = cached }
+                if let key, cacheKey == key, let cached { data = cached }
                 else {
                     let original: Data
                     if let saved { original = try Data(contentsOf: saved) }
-                    else { original = try await api.audio(id: id) }
+                    else if let api, owner != nil { original = try await api.audio(id: id) }
+                    else { throw PlaybackFailure.preparation }
                     try Task.checkCancellation()
                     let conversion = Task.detached(priority: .userInitiated) { try WebMPlayback.prepare(original) }
                     data = try await withTaskCancellationHandler {
@@ -726,7 +759,7 @@ import ThoughtjarCore
                 }
                 try Task.checkCancellation()
                 audio = try AVAudioPlayer(data: data)
-                cacheKey = key; cached = data
+                if let key { cacheKey = key; cached = data }
             }
             return audio
         } play: { [self] audio in

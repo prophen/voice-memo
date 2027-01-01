@@ -3,6 +3,33 @@ import Vision
 import UIKit
 
 final class SignInTypingTests: XCTestCase {
+    @MainActor
+    func testLocalListeningLocksOnBackground() throws {
+        guard #available(iOS 26.2, *) else { throw XCTSkip("Requires age checks") }
+        let app = XCUIApplication()
+        app.launchArguments.append("-uiTestListening")
+        app.launch()
+        let listen = app.buttons["Listen on this iPhone"]
+        XCTAssertTrue(listen.waitForExistence(timeout: 10))
+        listen.tap()
+        let play = app.buttons["Play audio"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "Play audio").count, 1)
+        XCTAssertFalse(app.buttons["Sign in"].exists)
+        XCTAssertFalse(app.buttons["Sync saved recordings"].exists)
+        play.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(listen.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Pause"].exists)
+        XCTAssertFalse(play.exists)
+        listen.tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        app.buttons["Lock"].tap()
+        XCTAssertTrue(listen.waitForExistence(timeout: 5))
+    }
+
     // Read the synthetic text on screen without exposing passwords to VoiceOver.
     @MainActor
     private func assertVisible(_ expected: String, in app: XCUIApplication) throws {
@@ -25,6 +52,7 @@ final class SignInTypingTests: XCTestCase {
     func testContinuousTypingThroughShowAndHide() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-uiTestNoAgeRequirement")
         app.launch()
         let password = app.secureTextFields["Password"]
         let show = app.buttons["Show password"]

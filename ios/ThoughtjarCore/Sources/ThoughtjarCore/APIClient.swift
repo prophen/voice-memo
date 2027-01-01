@@ -75,7 +75,19 @@ import Foundation
         }
     }
     #endif
-    private let session: URLSession
+    private let transport: URLSession
+    public var accessSuspended = false
+
+    private var session: URLSession {
+        get throws {
+            guard !accessSuspended else { throw CancellationError() }
+            return transport
+        }
+    }
+
+    public func cancelPendingRequests() async {
+        for task in await transport.allTasks { task.cancel() }
+    }
     public init(baseURL: URL, token: String? = nil, session: URLSession? = nil) throws {
         guard baseURL.scheme == "https", baseURL.host != nil,
               baseURL.user == nil, baseURL.password == nil,
@@ -88,7 +100,7 @@ import Foundation
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 180
-        self.session = session ?? URLSession(configuration: configuration)
+        self.transport = session ?? URLSession(configuration: configuration)
     }
     private func call<T: Decodable>(_ path: String, query: [URLQueryItem] = [], method: String = "GET", body: Data? = nil) async throws -> T {
         var url = baseURL.appending(path: "api/mobile/v1/" + path)
